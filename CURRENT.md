@@ -27,6 +27,16 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 规则检查改用 agent-kit 共用实现（#83，2026-11-30，Claude，agent-kit 深度梳理批阅单第 8 项，常浩 2026-11-27 批；已提交到 `claude/83-shared-check-rules`、PR #84 待常浩回「合并」、无需发布）
+
+- 时间：开工 `2026-11-30 11:25`（本轮接手变基与收尾；最初的改动在 11-28、11-29）。来由：规则检查只在 agent-kit `git-hooks/` 留一份，本仓库不再留副本。
+- 改了哪些文件：`.github/workflows/ci.yml`（检出 agent-kit 合并提交 `c8351074dfab12a2781d45f4f6f7f79cea97ad88` 跑共用规则检查，跑完删掉）；`scripts/hooks.json`（本仓库的扫描目录和依赖白名单）；删 `scripts/check-rules.mjs`、`tests/check-rules.test.mjs`；`package.json`（`npm test` 不再跑规则检查）；`server/src/index.ts`（`listen` 行补注释）；`AGENTS.md`、`docs/LESSONS.md`、`web/src/data/README.md`（指向旧脚本的说法改成共用实现）。
+- 测试：变基到 `a5234b8` 后 `npm test` 原样结果 vitest `Tests  175 passed (175)`、后端 `ℹ pass 130` / `ℹ fail 0`、交接格式 `ℹ pass 2` / `ℹ fail 0`；共用规则检查（`c8351074`）`通用规则检查通过`；`npm run typecheck` 退出码 0。
+- 验证：本机测试库与 CI；CI 以 PR 当前提交为准。
+- 截图：无。
+- 发布与回读：无需发布。
+- 与授权不一致之处、遗留问题、范围外发现：改了 `.github/`，属于合并执行器的例外，要常浩本人回「合并」。
+
 ## 返修 #21（PR #89 第 2 轮审查）：修复日程页条件返回后的 React hooks 顺序并补组件回归测试（2026-12-02，Antigravity，按审查方 claude 意见返修 PR #89；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
 
 - 时间：开工 `2026-12-02 03:50`。来由：按 PR #89 第二轮独立审查（claude）的 2 项 React hooks 违规意见返修。

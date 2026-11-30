@@ -34,7 +34,7 @@ npm run dev:server               # 只起后端（改代码自动重启）
 TRAINEE_HUB_DEMO=1 npm run dev:all  # 演示模式起开发环境：可经 /api/demo/login 切换示例身份；不设时业务接口一律 401（PRD 2.2）
 npm run db:up                    # 建库并启动开发库（幂等）；db:stop 停止；db:migrate 执行迁移（幂等）
 TRAINEE_HUB_DEMO=1 npm run db:seed  # 清空本机开发库、从头迁移、写入虚构示例数据（只在演示模式下运行，PRD 4.1）
-npm test                         # vitest + 后端测试（连真测试库，会先 db:up）+ 交接格式 + 通用规则，提交前跑
+npm test                         # vitest + 后端测试（连真测试库，会先 db:up）+ 交接格式，提交前跑；通用规则检查在 CI 上跑，本机用下面第三条
 npm run typecheck                # 前端与后端（server/tsconfig.json）的 tsc --noEmit
 node --test tests/*.test.mjs     # 交接格式
 node ~/Library/Application\ Support/agent-kit/runtime/git-hooks/check-rules.mjs .   # 只跑通用规则检查（共用实现在 agent-kit git-hooks/，本仓库设置在 scripts/hooks.json）
@@ -69,8 +69,7 @@ server/              后端（Node + TypeScript，Node 直接跑 .ts，不编译
   src/               入口 index.ts、HTTP 与来源校验 app.ts、统一授权入口 authorize.ts、演示模式 demo.ts、初始化脚本 seed.ts、连接池 db.ts、迁移 migrate.ts、测试 *.test.ts
   migrations/        数据库迁移（NNNN_名称.sql）
 scripts/
-  hooks/             提交、推送前钩子：只转发到 agent-kit 共用实现（git-hooks/）
-  hooks.json         本仓库的钩子设置：推送前跑哪些测试、规则检查扫哪些目录、依赖白名单
+  hooks.json         通用规则检查的本仓库设置：扫哪些目录、依赖白名单（实现在 agent-kit git-hooks/，本仓库没装 git 钩子）
   db.mjs             本机开发库：建、启、停、带连接串执行命令
   dev.mjs            npm run dev:all 一条命令起数据库、后端、前端
 tests/               node:test 测试
