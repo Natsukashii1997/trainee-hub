@@ -138,6 +138,9 @@ describe('首页（两种角色）与决策看板', () => {
     // 口头反馈的命令（C29）在第 6 页做，这里和示例数据一样直接写一条
     await pool.query("insert into feedback_item (trainee_id, source, milestone_id, content, verify_next, created_by, created_at) values ('u-lin', 'verbal', 'ms-1-1', '汇报先说结论', true, 'u-zhou', now() + interval '1 second')");
     await run(lin, 'C10', { milestoneId: 'ms-1-2', reason: '等试点班组' });
+    // 这条测试按今天算本周和培养第几天，前后十几条查询各自取 now()；离北京时间零点不到 1 分钟就先等过零点，免得中途跨天、跨周
+    const [{ left }] = (await pool.query(`select extract(epoch from date_trunc('day', now() at time zone 'Asia/Shanghai') + interval '1 day' - (now() at time zone 'Asia/Shanghai'))::float as left`)).rows;
+    if (left < 60) await new Promise(r => setTimeout(r, (left + 1) * 1000));
     // 本周三 10:00（北京时间）截止的只有 ms-1-1；林夏的其他里程碑、本周截止的任务和最晚开放的那条任务都挪到下周三（不算本周）。
     // 种子日期是写死的，按今天推日期，测试才不随今天是哪天变（#85）
     const week = (days: number) => `(((date_trunc('week', now() at time zone 'Asia/Shanghai'))::date + ${days})::timestamp at time zone 'Asia/Shanghai')`;
