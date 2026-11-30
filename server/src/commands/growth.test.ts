@@ -50,6 +50,8 @@ async function rejects(fn: () => Promise<unknown>, code: number, message: RegExp
 
 /** 北京时间的今天 */
 const TODAY = "(now() at time zone 'Asia/Shanghai')::date";
+/** 北京时间今天前后若干天，写成 YYYY-MM-DD：按今天推日期，测试不随日历失效（#85） */
+const bjDate = async (days: number) => (await one<{ d: string }>(`select to_char(${TODAY} + $1::int, 'YYYY-MM-DD') as d`, [days])).d;
 const submitAndPass = async (actor: Actor, target: Record<string, string>) => {
   const v = await run<{ submissionId: string; reviewerId: string }>(actor, 'C06', { ...target, url: 'https://feishu.cn/docx/v1' });
   const r = await run<{ reviewId: string }>(zhou, 'C08', { submissionId: v.submissionId, grade: '达标' });
@@ -112,14 +114,14 @@ describe('C17 指定或更换带教', () => {
   });
 
   test('指定新的项目带教（之前没有）：不结束任何关系', async () => {
-    const r = await run<{ endedIds: string[] }>(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'project', projectId: 'pj-1', startDate: '2026-11-01' });
+    const r = await run<{ endedIds: string[] }>(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'project', projectId: 'pj-1', startDate: await bjDate(-30) });
     assert.deepEqual(r.endedIds, []);
     assert.equal((await run<{ reviewerId: string }>(lin, 'C06', { milestoneId: 'ms-1-1', url: 'https://feishu.cn/docx/m1' })).reviewerId, 'u-wu');
   });
 
   test('反例：同一带教重复指定；已有更晚开始的关系；站与项目要对得上；角色不对；日期格式；管培生不能执行', async () => {
     await rejects(() => run(zhou, 'C17', { mentorId: 'u-zhou', traineeId: 'u-lin', scope: 'all' }), 409, /已经在这个范围/);
-    await run(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'all', startDate: '2030-01-01' });
+    await run(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'all', startDate: await bjDate(365) });
     await rejects(() => run(zhou, 'C17', { mentorId: 'u-zhou', traineeId: 'u-lin', scope: 'all' }), 409, /更晚开始/);
     await rejects(() => run(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'station', stationId: 's-xu-3' }), 400, /路径上的站/);
     await rejects(() => run(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'project', projectId: 'pj-2' }), 400, /不是该项目的成员/);
