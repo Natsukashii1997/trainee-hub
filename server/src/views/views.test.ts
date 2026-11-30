@@ -138,9 +138,14 @@ describe('首页（两种角色）与决策看板', () => {
     // 口头反馈的命令（C29）在第 6 页做，这里和示例数据一样直接写一条
     await pool.query("insert into feedback_item (trainee_id, source, milestone_id, content, verify_next, created_by, created_at) values ('u-lin', 'verbal', 'ms-1-1', '汇报先说结论', true, 'u-zhou', now() + interval '1 second')");
     await run(lin, 'C10', { milestoneId: 'ms-1-2', reason: '等试点班组' });
-    // 本周三 10:00（北京时间）截止的里程碑、下周的培养任务（不算本周）
-    await pool.query(`update milestone set due_at = ((date_trunc('week', now() at time zone 'Asia/Shanghai'))::date + 2 + time '10:00') at time zone 'Asia/Shanghai' where id = 'ms-1-1'`);
-    await pool.query(`update task_instance set due_at = ((date_trunc('week', now() at time zone 'Asia/Shanghai'))::date + 9 + time '10:00') at time zone 'Asia/Shanghai' where id = (select id from task_instance where path_id = 'p-lin' and status <> 'cancelled' and open_at <= now() order by due_at desc limit 1)`);
+    // 本周三 10:00（北京时间）截止的只有 ms-1-1；林夏的其他里程碑、本周截止的任务和最晚开放的那条任务都挪到下周三（不算本周）。
+    // 种子日期是写死的，按今天推日期，测试才不随今天是哪天变（#85）
+    const week = (days: number) => `(((date_trunc('week', now() at time zone 'Asia/Shanghai'))::date + ${days})::timestamp at time zone 'Asia/Shanghai')`;
+    const at10 = (days: number) => `${week(days)} + interval '10 hours'`;
+    await pool.query(`update milestone set due_at = ${at10(2)} where id = 'ms-1-1'`);
+    await pool.query(`update milestone set due_at = ${at10(9)} where id <> 'ms-1-1' and project_id in (select project_id from project_member where trainee_id = 'u-lin')`);
+    await pool.query(`update task_instance set due_at = ${at10(9)} where path_id = 'p-lin' and status <> 'cancelled'
+      and ((due_at >= ${week(0)} and due_at < ${week(7)}) or id = (select id from task_instance where path_id = 'p-lin' and status <> 'cancelled' and open_at <= now() order by due_at desc limit 1))`);
 
     let h = await view(lin, 'home');
     // 下一步：未完成的「修改再交」；当前里程碑就是它所在的那个，不再重复放进「做完接着做」
