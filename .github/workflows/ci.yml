@@ -21,13 +21,13 @@ jobs:
           cache: npm
       - run: npm ci
       # 通用规则检查只在 agent-kit 留一份（agent-kit#133），按固定的完整提交号检出（标签和分支都可能被移动）；本仓库的设置在 scripts/hooks.json。
-      # 这个提交落后于 agent-kit 当前版本时，agent-kit 的 doctor 会报。.agent-kit 不算进大改动的文件数。
+      # 这个提交落后于 agent-kit 当前版本时，agent-kit 的 doctor 会报。.agent-kit 不算进大改动的文件数，检查完就删掉，后面的步骤看不到它。
       - uses: actions/checkout@v4
         with:
           repository: Natsukashii1997/agent-kit
           ref: c8351074dfab12a2781d45f4f6f7f79cea97ad88 # agent-kit#141 合并提交
           path: .agent-kit
-      - run: echo .agent-kit/ >> .git/info/exclude && node .agent-kit/git-hooks/check-rules.mjs .
+      - run: echo .agent-kit/ >> .git/info/exclude && node .agent-kit/git-hooks/check-rules.mjs . && rm -rf .agent-kit
       # 后端测试要本机 PostgreSQL 16：ubuntu-latest（24.04）自带，装在 /usr/lib/postgresql/16/bin；scripts/db.mjs 默认找的是 Homebrew 路径
       - run: npm test
         env:
