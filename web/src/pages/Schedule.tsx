@@ -138,14 +138,29 @@ export function ScheduleWeek() {
   const [off, setOff] = useOffset('w');
   const [hidden, setHidden] = useState<string[]>([]);
   const [selId, setSelId] = useState<string | null>(null);
+  const [nextStationWorkdays, setNextStationWorkdays] = useState<number | null>(null);
 
-  if (role !== 'trainee' || !api.pathOf(me.id)) {
+  const hasAccess = role === 'trainee' && !!api.pathOf(me.id);
+  const now = api.now();
+  const w = hasAccess ? api.myWeek(me.id, me, off) : null;
+  const nextStationStartAt = w?.nextStation?.startAt;
+
+  useEffect(() => {
+    if (!hasAccess || !nextStationStartAt) { setNextStationWorkdays(null); return; }
+    let live = true;
+    setNextStationWorkdays(null);
+    api.calculateWorkday({ op: 'workdaysBetween', from: now, to: nextStationStartAt }).then(
+      n => { if (live) setNextStationWorkdays(n); },
+      () => { /* 原型无后端时沿用本地回退 */ },
+    );
+    return () => { live = false; };
+  }, [hasAccess, now, nextStationStartAt]);
+
+  if (!w) {
     return <NoAccess label="我的本周" to={DEFAULT_VIEW[role]} toLabel={role === 'mentor' ? '去看我带的人' : role === 'admin' ? '去看轮岗排期' : '去看团队活动'}
       why={<>「我的本周」按个人培养路径推算：在哪站第几周、哪天交什么、哪天换站。你没有在培的个人路径，所以这里没有内容。</>} />;
   }
 
-  const now = api.now();
-  const w = api.myWeek(me.id, me, off);
   const hiddenKinds = new Set(TYPE_GROUPS.filter(g => hidden.includes(g.key)).flatMap(g => g.kinds));
   const all = w.items.filter(i => WEEK_KINDS.has(i.kind));
   const shown = all.filter(i => !hiddenKinds.has(i.kind));
@@ -218,16 +233,6 @@ export function ScheduleWeek() {
   const thisWeekNow = station ? weekNo(bjYmd(station.startAt), bjYmd(station.endAt)) : 0;
   const switchIn = all.find(i => i.kind === 'switch');
   const prefix = off === 0 ? '这周' : off === 1 ? '下周' : off === -1 ? '上周' : `第 ${isoWeek(w.range[0])} 周`;
-  const [nextStationWorkdays, setNextStationWorkdays] = useState<number | null>(null);
-  useEffect(() => {
-    if (!w.nextStation) { setNextStationWorkdays(null); return; }
-    let live = true;
-    api.calculateWorkday({ op: 'workdaysBetween', from: now, to: w.nextStation.startAt }).then(
-      n => { if (live) setNextStationWorkdays(n); },
-      () => { /* 原型无后端时沿用本地回退 */ },
-    );
-    return () => { live = false; };
-  }, [now, w.nextStation?.startAt]);
   const nextStationGap = nextStationWorkdays ?? (w.nextStation ? workdaysBetween(now, w.nextStation.startAt, cal) : 0);
 
   return (
@@ -481,12 +486,27 @@ export function ScheduleRotation() {
   const { me, role } = useSession();
   const [view, setView] = useState<RotView>(role === 'mentor' ? 'mentor' : 'person');
   const [pick, setPick] = useState<{ id: string; info: BarInfo } | null>(null);
+  const [nextSwitchWorkdays, setNextSwitchWorkdays] = useState<number | null>(null);
   const rp = api.rotationPlan();
   const now = api.now();
   const showEval = role === 'admin' || role === 'mentor';
   const rotIds = useMemo(() => new Set(api.rotationModules().map(m => m.id)), []);
+  const hasPeriods = rp.periods.length > 0;
+  const nextSwitch = hasPeriods ? rp.switches.find(s => Date.parse(s.at) > Date.parse(now)) : undefined;
+  const nextSwitchAt = nextSwitch?.at;
 
-  if (!rp.periods.length) return <Shell label="轮岗排期"><PageHead title="轮岗排期" /><div className="card" style={{ marginTop: 20 }}><Empty size="lg" icon="route" title="还没有轮岗安排">期次启动、个人路径生成后，这里会按人排出六站。</Empty></div></Shell>;
+  useEffect(() => {
+    if (!hasPeriods || !nextSwitchAt) { setNextSwitchWorkdays(null); return; }
+    let live = true;
+    setNextSwitchWorkdays(null);
+    api.calculateWorkday({ op: 'workdaysBetween', from: now, to: nextSwitchAt }).then(
+      n => { if (live) setNextSwitchWorkdays(n); },
+      () => { /* 原型无后端时沿用本地回退 */ },
+    );
+    return () => { live = false; };
+  }, [hasPeriods, now, nextSwitchAt]);
+
+  if (!hasPeriods) return <Shell label="轮岗排期"><PageHead title="轮岗排期" /><div className="card" style={{ marginTop: 20 }}><Empty size="lg" icon="route" title="还没有轮岗安排">期次启动、个人路径生成后，这里会按人排出六站。</Empty></div></Shell>;
 
   const start = rp.periods[0].from, end = rp.periods[rp.periods.length - 1].to;
   const n = Math.ceil((daysBetween(start, end) + 1) / 7);
@@ -552,17 +572,6 @@ export function ScheduleRotation() {
   const byPeriod = rp.periods.map(p => ({
     p, crowded: rp.stats.crowded.filter(c => c.from === p.from), empty: rp.stats.empty.filter(c => c.from === p.from),
   })).filter(x => x.crowded.length || x.empty.length);
-  const nextSwitch = rp.switches.find(s => Date.parse(s.at) > Date.parse(now));
-  const [nextSwitchWorkdays, setNextSwitchWorkdays] = useState<number | null>(null);
-  useEffect(() => {
-    if (!nextSwitch) { setNextSwitchWorkdays(null); return; }
-    let live = true;
-    api.calculateWorkday({ op: 'workdaysBetween', from: now, to: nextSwitch.at }).then(
-      n => { if (live) setNextSwitchWorkdays(n); },
-      () => { /* 原型无后端时沿用本地回退 */ },
-    );
-    return () => { live = false; };
-  }, [now, nextSwitch?.at]);
   const nextEval = rp.assessments.filter(a => Date.parse(a.at) > Date.parse(now)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const futureIssues = byPeriod.filter(x => x.p.to >= t);
 

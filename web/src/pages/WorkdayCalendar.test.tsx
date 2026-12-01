@@ -4,9 +4,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { SessionProvider, ToastProvider } from '../components/ui';
+import { SessionProvider, ToastProvider, useSession } from '../components/ui';
+import * as api from '../data/api';
 import { WorkdayCalendar } from './Admin';
 import { HandoffNotes } from './Growth';
+import { ScheduleRotation, ScheduleWeek } from './Schedule';
 import type { WorkdayCalendarEntry } from '../data/server';
 import { addWorkdays, isWorkday, rollToWorkday, shiftWorkdays, workdaysBetween } from '../lib/workday';
 
@@ -33,8 +35,10 @@ interface StubOptions {
   holdMonth?: string;
 }
 
-function stubBackend(me: typeof ZHOU, options: StubOptions = {}) {
+function stubBackend(initialMe: typeof ZHOU, options: StubOptions = {}) {
+  let currentMe = initialMe;
   let rows = initialEntries();
+  const identities = [ZHOU, WU, LIN];
   const calls: { method: string; url: string; body?: Record<string, unknown> }[] = [];
   let releaseHeld: (() => void) | null = null;
 
@@ -44,8 +48,14 @@ function stubBackend(me: typeof ZHOU, options: StubOptions = {}) {
     calls.push({ method, url: input, body });
     const ok = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 
-    if (input === '/api/demo/identities') return ok({ identities: [ZHOU, WU, LIN] });
-    if (input === '/api/me') return ok({ me, demo: true });
+    if (input === '/api/demo/identities') return ok({ identities });
+    if (input === '/api/demo/login' && method === 'POST') {
+      const next = identities.find(i => i.id === body?.userId);
+      if (!next) return ok({ error: '身份不存在' }, 404);
+      currentMe = next;
+      return ok({ me: currentMe });
+    }
+    if (input === '/api/me') return ok({ me: currentMe, demo: true });
     if (input === '/api/views/todo') return ok({ result: { toReview: [], myActions: [], blockersToRespond: [], projectsToConfirm: [] } });
 
     if (input.startsWith('/api/workday-calendar')) {
@@ -75,7 +85,7 @@ function stubBackend(me: typeof ZHOU, options: StubOptions = {}) {
         if (rows.some(r => r.date === date)) return ok({ error: `${date} 已有记录` }, 409);
         const entry: WorkdayCalendarEntry = {
           date, workday: Boolean(body?.workday), name: String(body?.name),
-          isSample: false, updatedBy: me.id, updatedAt: '2026-12-01T00:00:00.000Z',
+          isSample: false, updatedBy: currentMe.id, updatedAt: '2026-12-01T00:00:00.000Z',
         };
         rows = [...rows, entry];
         return ok({ entry }, 201);
@@ -88,7 +98,7 @@ function stubBackend(me: typeof ZHOU, options: StubOptions = {}) {
         }
         const entry: WorkdayCalendarEntry = {
           date, workday: Boolean(body?.workday), name: String(body?.name),
-          isSample: false, updatedBy: me.id, updatedAt: '2026-12-01T00:00:00.000Z',
+          isSample: false, updatedBy: currentMe.id, updatedAt: '2026-12-01T00:00:00.000Z',
         };
         rows = [...rows.filter(r => r.date !== date), entry];
         return ok({ entry });
@@ -122,7 +132,7 @@ const mount = (initialPath = '/admin/calendar') => render(
   </MemoryRouter>,
 );
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
 test('管理员可按月查看示例日历、看到换站日标记，并执行新增、编辑、删除（示例推算走服务端）', async () => {
   const { calls } = stubBackend(ZHOU);
@@ -293,4 +303,128 @@ test('新增 2026-11-27 假期后，业务入口（交接要点页）走同一�
   expect(await within(dueSection).findByText('11.30 周一 18:00')).toBeTruthy();
   expect(within(dueSection).queryByText(/11\.27/)).toBeNull();
   expect(calls.some(c => c.method === 'POST' && c.url === '/api/workday-calendar/calculate' && c.body?.op === 'addWorkdays' && c.body?.workdays === 2)).toBe(true);
+});
+
+function IdentitySwitcher() {
+  const { switchTo } = useSession();
+  return (
+    <div>
+      <button type="button" onClick={() => void switchTo(LIN.id)}>切到管培生</button>
+      <button type="button" onClick={() => void switchTo(WU.id)}>切到带教</button>
+      <button type="button" onClick={() => void switchTo(ZHOU.id)}>切到管理员</button>
+    </div>
+  );
+}
+
+test('「我的本周」在演示模式下原地切换身份（管培生 ↔ 带教/管理员）不会因 hooks 数量变化崩溃', async () => {
+  const { calls } = stubBackend(LIN);
+  render(
+    <MemoryRouter initialEntries={['/schedule/week']}>
+      <SessionProvider>
+        <ToastProvider>
+          <IdentitySwitcher />
+          <ScheduleWeek />
+        </ToastProvider>
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+
+  // 初始为管培生（林夏）：正常渲染本周视图并调用服务端推算下一站工作日
+  expect(await screen.findByText(/下一站/)).toBeTruthy();
+  await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.url === '/api/workday-calendar/calculate' && c.body?.op === 'workdaysBetween')).toBe(true));
+
+  // 原地切到带教（吴桐）：走 NoAccess 提前返回，不崩溃
+  fireEvent.click(screen.getByRole('button', { name: '切到带教' }));
+  expect(await screen.findByText('「我的本周」不适用于你当前的身份')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '去看我带的人' })).toBeTruthy();
+
+  // 原地切到管理员（周颖）：仍正常展示 NoAccess
+  fireEvent.click(screen.getByRole('button', { name: '切到管理员' }));
+  expect(await screen.findByRole('link', { name: '去看轮岗排期' })).toBeTruthy();
+
+  // 原地切回管培生（林夏）：从提前返回切回完整渲染，不崩溃
+  const calcCountBefore = calls.filter(c => c.url === '/api/workday-calendar/calculate').length;
+  fireEvent.click(screen.getByRole('button', { name: '切到管培生' }));
+  expect(await screen.findByText(/下一站/)).toBeTruthy();
+  await waitFor(() => expect(calls.filter(c => c.url === '/api/workday-calendar/calculate').length).toBeGreaterThan(calcCountBefore));
+});
+
+test('「我的本周」从管理员身份切到管培生再切走也不会崩溃', async () => {
+  const { calls } = stubBackend(ZHOU);
+  render(
+    <MemoryRouter initialEntries={['/schedule/week']}>
+      <SessionProvider>
+        <ToastProvider>
+          <IdentitySwitcher />
+          <ScheduleWeek />
+        </ToastProvider>
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+
+  // 初始为管理员：先走 NoAccess 提前返回
+  expect(await screen.findByText('「我的本周」不适用于你当前的身份')).toBeTruthy();
+
+  // 原地切到管培生：切入完整渲染并走服务端推算
+  fireEvent.click(screen.getByRole('button', { name: '切到管培生' }));
+  expect(await screen.findByText(/下一站/)).toBeTruthy();
+  await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.url === '/api/workday-calendar/calculate' && c.body?.op === 'workdaysBetween')).toBe(true));
+
+  // 再切到带教：回到 NoAccess 不崩溃
+  fireEvent.click(screen.getByRole('button', { name: '切到带教' }));
+  expect(await screen.findByText('「我的本周」不适用于你当前的身份')).toBeTruthy();
+});
+
+test('「轮岗排期」在排期数据空 ↔ 非空之间切换时不会因 hooks 数量变化崩溃', async () => {
+  const { calls } = stubBackend(ZHOU);
+  const realPlan = api.rotationPlan();
+  const emptyPlan = { ...realPlan, periods: [], switches: [] };
+  let useEmpty = true;
+  const spy = vi.spyOn(api, 'rotationPlan').mockImplementation(() => (useEmpty ? emptyPlan : realPlan));
+
+  try {
+    const view = render(
+      <MemoryRouter initialEntries={['/schedule/rotation']}>
+        <SessionProvider>
+          <ToastProvider>
+            <ScheduleRotation />
+          </ToastProvider>
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    // 初始为空排期：走提前返回空状态
+    expect(await screen.findByText('还没有轮岗安排')).toBeTruthy();
+    expect(calls.some(c => c.url === '/api/workday-calendar/calculate')).toBe(false);
+
+    // 切换为非空排期：正常渲染甘特与下次换站，并调用服务端推算
+    useEmpty = false;
+    view.rerender(
+      <MemoryRouter initialEntries={['/schedule/rotation']}>
+        <SessionProvider>
+          <ToastProvider>
+            <ScheduleRotation />
+          </ToastProvider>
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+    expect((await screen.findAllByText('下次换站')).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/还有 \d+ 个工作日/)).toBeTruthy();
+    await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.url === '/api/workday-calendar/calculate' && c.body?.op === 'workdaysBetween')).toBe(true));
+
+    // 再切回空排期：不崩溃，恢复空状态
+    useEmpty = true;
+    view.rerender(
+      <MemoryRouter initialEntries={['/schedule/rotation']}>
+        <SessionProvider>
+          <ToastProvider>
+            <ScheduleRotation />
+          </ToastProvider>
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('还没有轮岗安排')).toBeTruthy();
+  } finally {
+    spy.mockRestore();
+  }
 });

@@ -27,6 +27,20 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 返修 #21（PR #89 第 2 轮审查）：修复日程页条件返回后的 React hooks 顺序并补组件回归测试（2026-12-02，Antigravity，按审查方 claude 意见返修 PR #89；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 03:50`。来由：按 PR #89 第二轮独立审查（claude）的 2 项 React hooks 违规意见返修。
+- 改了哪些文件：
+  - `web/src/pages/Schedule.tsx`：将 `ScheduleWeek` 中的 `useState(nextStationWorkdays)` 与 `useEffect` 挪到 `if (!w)` 提前返回之前（无权限或无下一站时在 effect 内清空并返回）；将 `ScheduleRotation` 中的 `useState(nextSwitchWorkdays)` 与 `useEffect` 挪到 `if (!hasPeriods)` 提前返回之前，并在顶部按需计算 `nextSwitch`，避免身份切换或排期空/非空切换时触发 React hooks 数量不匹配崩溃。
+  - `web/src/pages/WorkdayCalendar.test.tsx`：给测试桩补 `POST /api/demo/login` 并在 `afterEach` 清理 `localStorage`；新增 3 条回归测试覆盖「我的本周」管培生 ↔ 带教/管理员双向原地切换身份不崩溃，以及「轮岗排期」排期数据空 ↔ 非空切换不崩溃且正常触发服务端推算。
+  - `CURRENT.md`：顶部补记本轮交接。
+- 测试：`npm test` 原样结果：vitest `Test Files  16 passed (16)`、`Tests  184 passed (184)`；后端 `ℹ pass 147` / `ℹ fail 0`；交接格式与规则检查 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run typecheck` 通过；`npm run build` 通过（`✓ built in 342ms`）。
+- 验证：本机隔离测试库（`127.0.0.1:5433` `trainee_hub_test`）跑全量前后端测试、类型检查与构建；前端 vitest + jsdom 覆盖身份双向切换与排期空/非空切换。
+- 截图：无（未开启浏览器预览）。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：同类排查了本 PR 改动的全部前端组件（`web/src/pages/Schedule.tsx`、`web/src/pages/Growth.tsx`、`web/src/pages/Admin.tsx` 中的 `HandoffPage`、`StationDrawer`、`WorkdayCalendar` 等全部 hooks 调用），确认其余 hooks 均位于组件顶部提前返回之前。
+- 本轮新坑：无。
+
 ## 返修 #21（PR #89）：统一服务端工作日推算、修复切月旧数据与编辑复活、强制时区并保留换站日标记（2026-12-02，Antigravity，续做 PR #89 审查意见；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
 
 - 时间：开工 `2026-12-02 03:29`。来由：按 PR #89 第一轮独立审查（codex）的 5 项必改意见返修。
