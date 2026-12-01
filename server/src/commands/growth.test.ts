@@ -5,6 +5,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import type pg from 'pg';
 import type { Actor, CommandId } from '../authorize.ts';
 import { createPool } from '../db.ts';
+import { effectiveSql } from '../mentor.ts';
 import { resetDemo } from '../seed.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
 import { CommandError, runCommand } from './index.ts';
@@ -141,6 +142,50 @@ describe('C17 指定或更换带教', () => {
     assert.equal(await count(), before);
     assert.equal((await one<{ end_date: string | null }>("select end_date from mentorship where id = 'mt-1'")).end_date, null);
   });
+
+  test('先核验身份再读业务对象：没资格的人传无效目标也只得到 403，看不到对象校验结果', async () => {
+    await rejects(() => run(lin, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'project', projectId: 'pj-2' }), 403, /管培生不能执行/);
+    await rejects(() => run(lin, 'C17', { mentorId: 'u-x', traineeId: 'u-nobody', scope: 'team' }), 403, /管培生不能执行/);
+    await rejects(() => run(wu, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'project', projectId: 'pj-2' }), 403, /只有管理者能执行/);
+    await rejects(() => run(wu, 'C17', { traineeId: 'u-nobody', scope: 'station', startDate: '11/12' }), 403, /只有管理者能执行/);
+  });
+
+  test('当天换走再换回原带教：可以执行；当天只有最后一条生效，之后提交按它推出评审人', async () => {
+    await run(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'all' });
+    const back = await run<{ endedIds: string[] }>(zhou, 'C17', { mentorId: 'u-zhou', traineeId: 'u-lin', scope: 'all' });
+    assert.equal(back.endedIds.length, 1); // 只结束吴桐那条，mt-1 当天已被接替
+    const live = await pool.query(`select m.mentor_id from mentorship m where m.trainee_id = 'u-lin' and m.scope = 'all' and ${effectiveSql('m')}`);
+    assert.deepEqual(live.rows.map(r => r.mentor_id), ['u-zhou']);
+    assert.equal((await run<{ reviewerId: string }>(lin, 'C06', { milestoneId: 'ms-1-1', url: 'https://feishu.cn/docx/m1' })).reviewerId, 'u-zhou');
+    await rejects(() => run(zhou, 'C17', { mentorId: 'u-zhou', traineeId: 'u-lin', scope: 'all' }), 409, /已经在这个范围/);
+  });
+
+  test('并发：两个窗口同时首次为同一管培生的同一范围指定带教，只留一条生效关系', async () => {
+    const input = (mentorId: string) => ({ mentorId, traineeId: 'u-lin', scope: 'project', projectId: 'pj-1' });
+    // 用表锁把两条命令都卡在「查已有关系」之前，等两条都在等锁了再放开，让竞争每次都发生
+    const gate = await pool.connect();
+    let results: PromiseSettledResult<unknown>[];
+    try {
+      await gate.query('begin');
+      await gate.query('lock table mentorship in exclusive mode');
+      const pending = Promise.allSettled([run(zhou, 'C17', input('u-wu')), run(zhou, 'C17', input('u-zhou'))]);
+      for (let i = 0; ; i++) {
+        const { n } = (await pool.query<{ n: number }>("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows[0];
+        if (n >= 2) break;
+        if (i > 200) throw new Error('两条命令没有都进入等锁');
+        await new Promise(r => setTimeout(r, 10));
+      }
+      await gate.query('commit');
+      results = await pending;
+    } finally {
+      gate.release();
+    }
+    assert.deepEqual(results.map(r => r.status), ['fulfilled', 'fulfilled']);
+    const rows = (await pool.query(`select m.end_date is null as open, ${effectiveSql('m')} as live from mentorship m where m.trainee_id = 'u-lin' and m.scope = 'project' and m.project_id = 'pj-1'`)).rows;
+    assert.equal(rows.length, 2);
+    assert.equal(rows.filter(r => r.open).length, 1);
+    assert.equal(rows.filter(r => r.live).length, 1);
+  });
 });
 
 describe('C18 维护能力项', () => {
@@ -167,7 +212,6 @@ describe('C18 维护能力项', () => {
     await rejects(() => run(zhou, 'C18', { description: 'x' }), 400, /缺少「能力项名称」/);
     await rejects(() => run(zhou, 'C18', { retire: true }), 400, /停用时要指定/);
     await rejects(() => run(zhou, 'C18', { itemId: 'ci-x', name: 'x' }), 404, /没有这个能力项/);
-    await rejects(() => run(wu, 'C18', { name: '数据分析' }), 403, /只有管理者能执行「维护能力项」/);
     await rejects(() => run(lin, 'C18', { name: '新能力' }), 403, /管培生不能执行「维护能力项」/);
   });
 });

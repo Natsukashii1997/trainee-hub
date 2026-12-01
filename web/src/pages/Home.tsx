@@ -12,6 +12,7 @@ import { TODO_RULE_LABEL, type Todo, type User } from '../data/types';
 import { daysSince, fmtCn, fmtDate, fmtDue, fmtTime, fmtWeekday, isoWeek } from '../lib/time';
 import { addDays, atBj, bjYmd } from '../lib/workday';
 import { MenteeGrid, SCHEDULE_CSS, cdParts } from './Schedule';
+import { ROLES_PATH } from './adminPaths';
 
 /* 首页（PRD 3.1）：首屏按角色切换，焦点取自己「待办」里最急的两件；下方放团队动态。 */
 
@@ -65,7 +66,7 @@ function FocusCard({ todo, me, primary, area }: { todo: Todo; me: User; primary:
     case 'R10': act = { to: '/admin/review', label: '去审核' }; break;
     case 'R11': act = { to: '/ai/submit', label: '去修改' }; break;
     case 'R12': act = { to: '/todo', label: '去处理' }; break;
-    case 'R01': act = { to: '/admin/members', label: '去分配' }; break;
+    case 'R01': act = { to: ROLES_PATH, label: '去分配' }; break;
   }
   const cls = primary ? 'btn pri sm' : 'btn sec sm';
   const pill: [Tone, string] = !todo.dueAt ? ['plain', '期限待定'] : late ? ['due', task && me.role === 'trainee' ? '已逾期' : '已超时'] : [dueToday ? 'due' : 'plain', fmtDue(todo.dueAt, now)];

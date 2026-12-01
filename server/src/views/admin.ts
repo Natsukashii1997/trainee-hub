@@ -1,6 +1,8 @@
 // 管理区的查询（v3.0 第 7 页 M1「成员与带教关系」，issue #48）：只给管理者（PRD 2.1、4.2 C17）。
-// 带教关系是带教信息的唯一来源（PRD 2.4），这里直接读 mentorship，不存副本；状态按北京时间今天推出。
+// 带教关系是带教信息的唯一来源（PRD 2.4），这里直接读 mentorship，不存副本；状态按北京时间今天、用 mentor.ts 的 effectiveSql 推出
+// （换带教当天旧关系已不生效，显示为已结束）。
 import type { Actor } from '../authorize.ts';
+import { effectiveSql } from '../mentor.ts';
 import { currentStation, type Db, need, q, TODAY } from './shared.ts';
 
 export type RelationState = 'active' | 'future' | 'ended';
@@ -16,10 +18,6 @@ export interface Relation {
   state: RelationState;
 }
 
-// 换带教当天，旧关系的结束日 = 新关系的开始日，按 mentor.ts 两条都算生效、取较晚开始的那条；页面上旧的那条直接显示为已结束
-const SUCCESSOR = `select 1 from mentorship n where n.id <> m.id and n.trainee_id = m.trainee_id and n.scope = m.scope
-  and n.station_id is not distinct from m.station_id and n.project_id is not distinct from m.project_id and n.start_date = m.end_date`;
-
 /** 成员列表（角色、管理权限、期次、当前站）、每人的带教关系（范围、起止），以及指定带教时可选的带教、站、项目 */
 export async function members(db: Db, actor: Actor) {
   need(actor, { adminOnly: true });
@@ -32,8 +30,7 @@ export async function members(db: Db, actor: Actor) {
     `select m.id, m.mentor_id as "mentorId", mu.name as "mentorName", m.trainee_id as "traineeId", tu.name as "traineeName", m.scope,
             m.station_id as "stationId", md.name as "stationName", m.project_id as "projectId", p.name as "projectName",
             to_char(m.start_date, 'YYYY-MM-DD') as "startDate", to_char(m.end_date, 'YYYY-MM-DD') as "endDate",
-            case when m.end_date < ${TODAY} or (m.end_date <= ${TODAY} and exists (${SUCCESSOR})) then 'ended'
-                 when m.start_date > ${TODAY} then 'future' else 'active' end as state
+            case when m.start_date > ${TODAY} then 'future' when ${effectiveSql('m')} then 'active' else 'ended' end as state
      from mentorship m join app_user mu on mu.id = m.mentor_id join app_user tu on tu.id = m.trainee_id
      left join personal_module s on s.id = m.station_id left join module md on md.id = s.module_id
      left join project p on p.id = m.project_id
@@ -41,8 +38,11 @@ export async function members(db: Db, actor: Actor) {
   const stations = await q<{ userId: string; id: string; no: number; name: string; startDate: string; endDate: string }>(db,
     `select p.user_id as "userId", s.id, s.no, md.name, to_char(s.start_date, 'YYYY-MM-DD') as "startDate", to_char(s.end_date, 'YYYY-MM-DD') as "endDate"
      from personal_module s join personal_path p on p.id = s.path_id join module md on md.id = s.module_id order by s.no`);
-  const projects = await q<{ traineeId: string; id: string; name: string; status: string }>(db,
-    `select pm.trainee_id as "traineeId", p.id, p.name, p.status from project_member pm join project p on p.id = pm.project_id order by p.created_at, p.id`);
+  // 项目带教只按主责管培生的项目带教关系推出评审人（mentor.ts projectMentor），页面要据此说明普通成员的项目带教不改派评审
+  const projects = await q<{ traineeId: string; id: string; name: string; status: string; role: 'lead' | 'member'; leadName: string | null }>(db,
+    `select pm.trainee_id as "traineeId", p.id, p.name, p.status, pm.role,
+            (select u.name from project_member l join app_user u on u.id = l.trainee_id where l.project_id = p.id and l.role = 'lead') as "leadName"
+     from project_member pm join project p on p.id = pm.project_id order by p.created_at, p.id`);
 
   const list = [];
   for (const u of users) {

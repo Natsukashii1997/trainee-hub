@@ -137,8 +137,9 @@ describe('统一授权入口', () => {
     }
   });
 
-  test('发起方是管理者的命令（C17、C18）和管理区查询：只有有管理权限的带教能用（PRD 2.1、4.2）', () => {
-    assert.deepEqual([...ADMIN_COMMANDS].sort(), ['C17', 'C18']);
+  test('C17 指定或更换带教和管理区查询：只有有管理权限的带教能用（PRD 2.1、4.2）；C18 推后到 M2，带教仍可执行', () => {
+    assert.deepEqual([...ADMIN_COMMANDS], ['C17']);
+    assert.equal(authorize(wu, { kind: 'command', command: 'C18' }).ok, true);
     for (const command of ADMIN_COMMANDS) {
       assert.equal(authorize(zhou, { kind: 'command', command, traineeIds: ['u-xu'] }).ok, true, command);
       assert.deepEqual(authorize(wu, { kind: 'command', command, traineeIds: ['u-xu'] }), { ok: false, status: 403, reason: `只有管理者能执行「${COMMANDS[command]}」` });

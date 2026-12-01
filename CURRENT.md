@@ -27,19 +27,20 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
-## 第 7 页「成员与带教关系」接通（2026-12-02，Claude，夜间批量会话按 #48 派来、不能提问；已提交到 `paios/night-2026-12-01-trainee-hub-48`、PR 待常浩验收与合并、无需发布）
+## 第 7 页「成员与带教关系」接通，按审查返修（2026-12-02，Claude，夜间批量会话按 #48 派来、不能提问；审查方 codex 提 11 处，已返修 10 处；已提交到 `paios/night-2026-12-01-trainee-hub-48`（PR #92）、未合并、无需发布）
 
-- 时间：开工 `2026-12-02 00:58`（收尾时按会话开始估记）。来由：#48 第 7 页（M1），接 C17；#48 写「开工第一步先问常浩沿用原型还是出三版」，本会话不能提问，按「沿用原型版式」做，写进 PR「代常浩定的」，等常浩确认。
+- 时间：开工 `2026-12-02 00:58`（收尾时按会话开始估记）；返修开工 `2026-12-02 01:30`。来由：#48 第 7 页（M1），接 C17；之后按 codex 审查意见返修。
 - 改了哪些文件：
-  - 后端：`server/src/authorize.ts`（新增 `ADMIN_COMMANDS`：发起方是管理者的 C17、C18 只有有管理权限的带教能执行；查询加 `adminOnly`）；新建 `server/src/views/admin.ts`（查询 `admin/members`：成员、角色、管理权限、期次、当前站、每人的带教关系含范围、对象、起止、状态，以及指定时可选的带教、站、项目；换带教当天旧关系显示为已结束）；`server/src/views/index.ts`（路由）。
-  - 后端测试：`server/src/auth.test.ts`（管理者命令与查询的授权）、`server/src/commands/growth.test.ts`（没有管理权限的带教执行 C17、C18 被拒、不落数据）、`server/src/views/views.test.ts`（成员查询 3 条）、`server/src/permissions-security.test.ts`（权限矩阵加 `admin/members`）。
-  - 前端：新建 `web/src/pages/Members.tsx`（按原型版式接后端，抽屉里发 C17）与 `Members.test.tsx`（4 条）；`web/src/main.tsx`（路由指向新页面）；`web/src/pages/Admin.tsx`（删旧原型 `MembersAdmin` 和只给它用的样式、常量；导出 `AdminSheet`；页签和两处文案「成员与角色」改为「成员与带教」）；`web/src/styles/app.css`（`mb-` 样式）；`web/src/data/actions.ts`、`web/src/data/README.md`（删掉没有调用方的 `setMainMentor`）。
-  - 文档：`docs/页面清单.md` 第 7 行、本节。
+  - 后端：`server/src/authorize.ts`（`ADMIN_COMMANDS` 只放 C17，C18 推后到 M2 另行评审；查询加 `adminOnly`）；`server/src/commands/index.ts`（执行命令前先按命令本身过一次授权，没资格的人不读、不校验任何业务对象，直接 403）；`server/src/mentor.ts`（新增 `effectiveSql`：结束日正好是这天、而这天有接替它的关系时，这条当天不再生效；三处推导评审人都改用它）；`server/src/views/shared.ts`（「我带的人」改用同一判定，换带教当天旧带教不再看到这位管培生的受阻和待确认立项）；`server/src/commands/growth.ts`（C17 先锁这位管培生再查已有关系，并发首次指定只留一条生效；结束日等于开始日的关系不再算现任，当天换走再换回原带教可以执行）；新建 `server/src/views/admin.ts`（查询 `admin/members`，状态按同一判定；项目带上成员角色和主责姓名）；`server/src/views/index.ts`（路由）。
+  - 后端测试：`auth.test.ts`、`commands/growth.test.ts`（先鉴权后读对象、当天换回原带教、并发首次指定；并发测试用表锁让两条命令必定同时卡住，去掉锁时会失败）、`views/views.test.ts`（成员查询 5 条，含换带教当天旧带教的待确认立项移走）、`permissions-security.test.ts`。
+  - 前端：新建 `web/src/pages/Members.tsx`（按所选开始日和 C17 的规则预告：更晚开始的关系会被拒绝、所选带教已在带都不能提交，否则写明哪段在开始日结束；项目带教分主责和普通成员说明会不会改派评审；只有一位带教时不显示范围区分，只能指定全程带教）和 `Members.test.tsx`（10 条：全程、某站、项目各自提交后刷新，旧关系结束、新关系显示；按开始日预告；普通成员说明；单带教；拦截）；`web/src/pages/Admin.tsx`（旧原型改名为 `RolesAdmin`「角色分配（演示）」，去掉主带教下拉，地址 `/admin/roles`；导出 `AdminSheet`）；新建 `web/src/pages/adminPaths.ts`（`ROLES_PATH`）；`Home.tsx`、`Todo.tsx` 的「去分配」改指 `ROLES_PATH`；新建 `web/src/pages/Roles.test.tsx`（2 条）；`web/src/main.tsx`（两条路由）；`web/src/styles/app.css`（`mb-` 样式）；`web/src/data/actions.ts`、`web/src/data/README.md`（删掉没有调用方的 `setMainMentor`）。
+  - 文档：`docs/页面清单.md` 第 7 行（版式未定、等常浩选）、本节。
 - 测试：见 PR 正文（`npm test` 与 `npm run typecheck` 原样结果）。
-- 验证：独立的临时数据库（`TRAINEE_HUB_HOME` 指会话临时目录、端口 5467，跑完已停并删除），没有碰 5433 上的开发库；演示模式起前后端，Chromium 1440×900 用真实点击走：周颖看列表 → 给许诺把「渠道转化复盘」的项目带教从吴桐换成周颖 → 列表和抽屉里旧关系显示为已结束（11.01 – 12.02）→ 重复指定被后端拒绝，原因留在抽屉 → 吴桐、林夏请求查询和 C17 都是 403，吴桐打开页面被拦下。第一轮看出站名多拼了「岗」（显示成「销售岗岗」），已修；第二轮通过，页面无横向溢出。
-- 截图：`~/Library/Application Support/trainee-hub/evidence/2026-12-02-48/`：`1-管理者-成员列表.png`、`2-更换项目带教-抽屉.png`、`3-更换后-成员列表.png`、`4-更换后-抽屉历史.png`、`5-普通带教-被拦下.png`。
+- 验证：独立的临时数据库（`TRAINEE_HUB_HOME` 指会话临时目录、端口 5467），没有碰 5433 上的开发库；演示模式起前后端，测试用 Chromium 1440×900 真实点击：给许诺的普通成员项目看说明 → 主责项目换周颖 → 当天换回吴桐成功 → 林夏全程排 12.20 起换吴桐，再选今天时提示会被拒绝、按钮不可点 → 吴桐、林夏发 C17（含无效目标）都是 403 → 角色分配演示页能打开。示例数据里演示身份周颖不是 R01 待办的负责人，浏览器里看不到「去分配」，链接改由组件测试覆盖。结论：替身通过，常浩的演示验收未做。
+- 截图与证据：`~/Library/Application Support/trainee-hub/evidence/2026-12-02-48/round2/`：截图 `1-成员列表.png`、`2-普通成员项目带教说明.png`、`3-更晚开始的关系-提示会被拒绝.png`、`4-角色分配演示页.png`；浏览器输出 `browser.log`；停服核对 `ports-before.txt`、`dev.pid`、`ports-after-start.txt`、`stop.txt`。第一轮的截图在上一级目录。
 - 发布与回读：未发布（无需发布）。
-- 与授权不一致之处、遗留问题、范围外发现：① 版式没问常浩，沿用原型，等确认；要重出三版时只换前端，查询和授权不用动。② 验收（12.2 第 3 步）要常浩用演示数据走一遍。③ 管理区其他页（期次、轮岗排期、路径模板等）仍是 B 级原型，前端按管理权限拦，服务端没有对应查询；首页带教视角的 R01「去分配」仍链到本页，本页已没有分配角色（属于第 8 页）。④ 停临时环境时用了 `pkill -f` 按命令名停进程（全局坑 G-32 提醒过）；起环境前 5320、5325 没有在监听，5433 的开发库进程停前停后都在，未见误杀，但不能完全排除。
+- 停服：按启动时记下的 npm 进程编号（29177）和它的进程树（29194、29201、29202、29203）停，临时库用 `TRAINEE_HUB_HOME` 指向的数据目录停；停后 5320、5325、5467 无监听，5433 开发库仍在（见 `stop.txt`）。第一次 kill 因 zsh 不拆分字符串变量没生效，按同一批编号重停，已记在 `stop.txt`。第一轮用 `pkill -f` 按命令名停过（全局坑 G-32），那一轮停服范围无法完全确认。
+- 与授权不一致之处、遗留问题、范围外发现：① 版式未定：抽屉是新区块，按 #48 和总纲 12.2 要出三版让常浩挑；夜间会话不能提问，也不能定新的视觉方向，所以没做，PR 不能合并，等常浩选。② 常浩用演示数据验收（12.2 第 3 步）未做。③ C18 只有管理者能执行，留给 M2 单独评审。④ 管理区其他页仍是 B 级原型，服务端没有对应查询。
 - 本轮新坑：无。
 
 ## 修 #85：首页「本周」测试不再随今天是哪天变（2026-11-30，Claude，agent-kit 深度梳理第 8 项会话派来，任务点名修 #85 并合并；已提交到 `claude/85-week-test-dates`、PR 待合并、无需发布）

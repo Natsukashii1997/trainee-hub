@@ -7,10 +7,11 @@ import {
 } from '../components/ui';
 import { Gantt, GanttLegend, type GanttCol, type GanttRow } from '../components/schedule';
 import * as api from '../data/api';
-import type { Asset, AssetType, CompletionMode, DeadlineRule, Frequency, Line, Output, Station, TaskTemplate } from '../data/types';
+import type { Asset, AssetType, CompletionMode, DeadlineRule, Frequency, Line, Output, Role, Station, TaskTemplate, User } from '../data/types';
 import { COMPLETION_LABEL, ROLE_LABEL, STATION_POS_LABEL } from '../data/types';
 import { addDays, atBj, bjYmd, calendarEntry, daysBetween, isWorkday, weekdayOf, workdaysBetween, addWorkdays } from '../lib/workday';
 import { daysSince, fmtCn, fmtDate, fmtDateTime, fmtFull, fmtTime, fmtWeekday, isoWeek } from '../lib/time';
+import { ROLES_PATH } from './adminPaths';
 
 /* 管理后台（PRD 第 3 节「管理后台」分组、2、4.1、4.5、9）。只给管理员；正式版由服务端拒绝其他角色，这里是原型演示。
    页面只读写 data/api；业务规则（重排、改派、可见性）都在数据层。 */
@@ -19,7 +20,7 @@ import { daysSince, fmtCn, fmtDate, fmtDateTime, fmtFull, fmtTime, fmtWeekday, i
 type Group = 'pending' | 'plan' | 'path' | 'system';
 const GROUPS: Record<Group, { label: string; tabs: { to: string; label: string; tag?: string }[] }> = {
   pending: { label: '待处理', tabs: [{ to: '/admin/review', label: '审核队列' }] },
-  plan: { label: '期次与排期', tabs: [{ to: '/admin/members', label: '成员与带教' }, { to: '/admin/cohort', label: '期次与启动' }, { to: '/admin/rotation', label: '轮岗排期' }, { to: '/admin/calendar', label: '工作日日历' }] },
+  plan: { label: '期次与排期', tabs: [{ to: '/admin/members', label: '成员与带教' }, { to: ROLES_PATH, label: '角色分配（演示）' }, { to: '/admin/cohort', label: '期次与启动' }, { to: '/admin/rotation', label: '轮岗排期' }, { to: '/admin/calendar', label: '工作日日历' }] },
   path: { label: '路径', tabs: [{ to: '/admin/path', label: '路径模板' }, { to: '/admin/rules', label: '周期任务规则' }] },
   system: { label: '内容与系统', tabs: [{ to: '/admin/ai', label: 'AI 与接入' }] },
 };
@@ -47,7 +48,7 @@ function Blocked() {
         <p>你现在是「{ROLE_LABEL[role]}」。正式版里，非管理员打开这里会被服务端直接拒绝（不返回任何数据），侧栏也不会出现入口；这里是原型演示，所以能看到这句说明。</p>
         <div className="ad-block-why">
           <div><Icon name="shield" /><span>可见性规则在服务端执行，不靠前端隐藏</span></div>
-          <div><Icon name="user" /><span>需要后台权限，请找管理员在「成员与带教」里调整</span></div>
+          <div><Icon name="user" /><span>需要后台权限，请找管理员在「角色分配」里调整</span></div>
         </div>
         <div className="row" style={{ justifyContent: 'center', gap: 8, marginTop: 22 }}>
           <Link className="btn sec" to="/"><Icon name="home" />回到首页</Link>
@@ -191,6 +192,104 @@ export function ReviewQueue() {
           <Empty size="lg" icon="shield" title="没有待审核的贡献" action={<Link className="btn sec sm" to="/ai/assets">去看资产库</Link>}>新的提交会出现在这里。{returned.length ? `还有 ${returned.length} 件已退回、等作者修改。` : ''}</Empty>
         </div>
       )}
+    </AdminSheet>
+  );
+}
+
+// 角色分配（演示）：角色指定、待分配新成员（R01）（PRD 2）。B 级原型，只读写前端示例数据；带教关系在「成员与带教」（A 级，C17）。
+// 首页、待办里 R01「去分配」指到这里，让示例待办能办结；正式的角色与首次登录属于第 8 页飞书登录。
+// =====================================================================
+const ROLES: Role[] = ['trainee', 'mentor', 'admin', 'colleague'];
+const DEMO_NEWCOMERS = ['江禾', '顾南', '林溪', '沈卓', '程一'];
+
+export function RolesAdmin() {
+  api.useDataVersion();
+  const { me } = useSession();
+  const say = useToast();
+  const [filter, setFilter] = useState<Role | 'all'>('all');
+  const [pickRole, setPickRole] = useState<Record<string, Role>>({});
+  const users = api.listUsers();
+  const r01 = api.allTodos().filter(x => x.rule === 'R01').map(x => ({ todo: x, user: api.findUser(x.subjectId) })).filter((x): x is { todo: typeof x.todo; user: User } => !!x.user);
+  const list = users.filter(u => filter === 'all' || u.role === filter);
+  const count = (r: Role) => users.filter(u => u.role === r).length;
+
+  const assign = (u: User, role: Role) => {
+    try { api.setRole(u.id, role, me); say(`${u.name} 设为${ROLE_LABEL[role]}，「待分配」已关闭`); } catch (e) { say(errText(e)); }
+  };
+  const changeRole = (u: User, role: Role) => {
+    try { api.setRole(u.id, role, me); say(`${u.name} 改为${ROLE_LABEL[role]}，看到的内容随之变化`); } catch (e) { say(errText(e)); }
+  };
+  const simulate = () => {
+    const n = users.filter(u => u.feishuOpenId?.startsWith('ou_demo_')).length;
+    const name = DEMO_NEWCOMERS[n % DEMO_NEWCOMERS.length];
+    try { api.firstLogin(`ou_demo_${n + 1}`, name); say(`${name} 首次飞书登录：不在预置名单里，默认是同事，已进「待分配」`); } catch (e) { say(errText(e)); }
+  };
+
+  return (
+    <AdminSheet group="plan" title="角色分配（演示）" action={<button type="button" className="btn sec" onClick={simulate}><Icon name="user" />模拟一次首次登录</button>}>
+      <PageHead
+        kicker={<>期次与排期<i aria-hidden="true" />{users.length} 人</>}
+        title={r01.length ? <>有 <em>{r01.length} 位新成员</em>等你分配角色</> : <>角色分配（演示）</>}
+        sub="演示用：只读写前端示例数据。只用飞书登录，新登录的人默认是同事；open_id 在预置名单里的人首次登录直接成为该期管培生。带教关系在「成员与带教」里指定。"
+        right={<><MetaPill>管培生 <b>{count('trainee')}</b></MetaPill><MetaPill>带教人 <b>{count('mentor')}</b></MetaPill><MetaPill>同事 <b>{count('colleague')}</b></MetaPill></>}
+      />
+
+      {r01.length > 0 && (
+        <section className="card ad-r01" aria-label="待分配新成员">
+          <CardHead title="待分配新成员" sub="规则 R01 · 首次登录且不在任何预置名单里" />
+          <div className="ad-r01-list">
+            {r01.map(({ todo, user: u }) => (
+              <div key={todo.id} className="ad-r01-row">
+                <Avatar name={u.name} color={u.color} />
+                <span className="grow1">
+                  <b>{u.name}</b>
+                  <small>{u.team} · {u.firstLoginAt ? `${fmtDateTime(u.firstLoginAt)} 首次登录` : '首次登录'} · <span className="mono">{u.feishuOpenId}</span></small>
+                </span>
+                <select className="select" style={{ width: 128, height: 34 }} aria-label={`${u.name} 的角色`} value={pickRole[u.id] ?? 'colleague'} onChange={e => setPickRole(p => ({ ...p, [u.id]: e.target.value as Role }))}>
+                  {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                </select>
+                <button type="button" className="btn pri sm" onClick={() => assign(u, pickRole[u.id] ?? 'colleague')}><Icon name="check" />确认角色</button>
+              </div>
+            ))}
+          </div>
+          <p className="ad-hint"><Icon name="info" size={13} />要让他成为管培生，正式版是把 open_id 加进期次的预置名单、生成个人路径，而不是只改角色。</p>
+        </section>
+      )}
+
+      <section className="card" style={{ marginTop: 12 }} aria-label="全部成员">
+        <CardHead title="全部成员" sub={`${list.length} 人`}>
+          <Segmented value={filter} onChange={setFilter} options={[{ value: 'all', label: '全部' }, ...ROLES.map(r => ({ value: r, label: ROLE_LABEL[r] }))]} />
+        </CardHead>
+        <table className="tbl">
+          <thead><tr><th style={{ width: 210 }}>成员</th><th style={{ width: 140 }}>角色</th><th>当前站 · 站带教</th><th style={{ width: 120 }}>最近活跃</th></tr></thead>
+          <tbody>
+            {list.map(u => {
+              const pos = u.role === 'trainee' ? api.currentPosition(u.id) : null;
+              return (
+                <tr key={u.id}>
+                  <td><Link to={`/team/${u.id}`} className="row" style={{ gap: 10 }}><Avatar name={u.name} color={u.color} size="sm" /><span><b>{u.name}</b><span className="s">{u.team}{u.line ? ` · ${u.line}` : ''}</span></span></Link></td>
+                  <td>
+                    <select className="select" style={{ height: 32, width: 118 }} aria-label={`${u.name} 的角色`} value={u.role} disabled={u.id === me.id} title={u.id === me.id ? '不能改自己的角色' : undefined} onChange={e => changeRole(u, e.target.value as Role)}>
+                      {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    {pos ? <span className="row" style={{ gap: 8 }}>
+                      <DomainTag domain={lineDomain(pos.module.line)} variant="dot">{pos.module.name}{pos.rotIndex >= 0 ? `岗 · 第 ${pos.week} 周` : ''}</DomainTag>
+                      <span className="muted" style={{ fontSize: 12 }}>站带教 {pos.station.stationMentorId ? nameOf(pos.station.stationMentorId) : <span className="ad-admin">未指定 · 管理员接</span>}</span>
+                    </span> : <span className="muted">—</span>}
+                  </td>
+                  <td className="num" style={{ textAlign: 'left', fontSize: 12 }}>{u.lastActiveAt ? fmtDateTime(u.lastActiveAt) : <span className="muted">未登录</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+      <div className="ad-foot">
+        <div className="note"><Icon name="info" /><span>这一页只演示角色分配。带教关系（全程、某一站、某个项目）在「成员与带教」里指定，带教权限按关系起止日推出，不靠改角色。</span></div>
+        <Link className="btn sec" to="/admin/members"><Icon name="swap" />去成员与带教</Link>
+      </div>
     </AdminSheet>
   );
 }
@@ -1093,6 +1192,11 @@ const CSS = `
 .ad-pre{max-height:220px;overflow:auto}
 .ad-decide{margin-top:18px;padding-top:16px;border-top:1px dashed var(--line2)}
 .ad-admin{color:var(--warn-ink);font-weight:500}
+.ad-r01{margin-top:20px;background:linear-gradient(180deg,rgba(255,255,255,.88),rgba(255,255,255,.7));box-shadow:var(--sh),var(--sh-in),inset 0 0 0 1.5px color-mix(in srgb,var(--acc) 22%,transparent)}
+.ad-r01-list{margin-top:12px;display:grid;gap:8px}
+.ad-r01-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--well);box-shadow:0 0 0 1px var(--line)}
+.ad-r01-row b{display:block;font-weight:600}
+.ad-r01-row small{display:block;font-size:11.5px;color:var(--mute)}
 .ad-hint{margin-top:12px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
 .ad-foot{margin-top:12px;display:flex;gap:12px;align-items:center}
 .ad-foot .note{flex:1}

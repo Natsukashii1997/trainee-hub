@@ -23,6 +23,7 @@ const AssetDetail = lazy(() => import('./pages/AI').then(m => ({ default: m.Asse
 const SubmitAsset = lazy(() => import('./pages/AI').then(m => ({ default: m.SubmitAsset })));
 const Profile = lazy(() => import('./pages/Team').then(m => ({ default: m.Profile })));
 const ReviewQueue = lazy(() => import('./pages/Admin').then(m => ({ default: m.ReviewQueue })));
+const RolesAdmin = lazy(() => import('./pages/Admin').then(m => ({ default: m.RolesAdmin })));
 const MembersAdmin = lazy(() => import('./pages/Members').then(m => ({ default: m.MembersAdmin })));
 const PathEditor = lazy(() => import('./pages/Admin').then(m => ({ default: m.PathEditor })));
 const CohortAdmin = lazy(() => import('./pages/Admin').then(m => ({ default: m.CohortAdmin })));
@@ -84,6 +85,7 @@ createRoot(document.getElementById('root')!).render(
               {/* 管理区：M1–M10（侧栏只对管理者显示） */}
               <Route path="admin" element={<Navigate to="/admin/members" replace />} />
               <Route path="admin/members" element={<MembersAdmin />} />
+              <Route path="admin/roles" element={<RolesAdmin />} />
               <Route path="admin/competencies" element={<Pending page="M2" />} />
               <Route path="admin/cohort" element={<CohortAdmin />} />
               <Route path="admin/path" element={<PathEditor />} />
