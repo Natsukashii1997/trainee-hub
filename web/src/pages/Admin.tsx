@@ -9,7 +9,7 @@ import { Gantt, GanttLegend, type GanttCol, type GanttRow } from '../components/
 import * as api from '../data/api';
 import type { Asset, AssetType, CompletionMode, DeadlineRule, Frequency, Line, Output, Role, Station, TaskTemplate, User } from '../data/types';
 import { COMPLETION_LABEL, ROLE_LABEL, STATION_POS_LABEL } from '../data/types';
-import { addDays, atBj, bjYmd, calendarEntry, daysBetween, isWorkday, rollToWorkday, weekdayOf, workdaysBetween, addWorkdays } from '../lib/workday';
+import { addDays, atBj, bjYmd, calendarEntry, daysBetween, isWorkday, weekdayOf, workdaysBetween } from '../lib/workday';
 import { daysSince, fmtDate, fmtDateTime, fmtFull, fmtTime, fmtWeekday, isoWeek } from '../lib/time';
 
 /* 管理后台（PRD 第 3 节「管理后台」分组、2、4.1、4.5、9）。只给管理员；正式版由服务端拒绝其他角色，这里是原型演示。
@@ -645,7 +645,17 @@ function StationDrawer({ station, onClose }: { station?: Station; onClose: () =>
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
   const [lastId, setLastId] = useState<string | undefined>(undefined);
-  if (station?.id !== lastId) { setLastId(station?.id); setMode(station && api.stationTimePos(station) === 'left' ? 'mentor' : 'postpone'); setDays(2); setOther(''); setMentor(null); setReason(''); setErr(''); }
+  const [serverWd, setServerWd] = useState<number | null>(null);
+  if (station?.id !== lastId) { setLastId(station?.id); setMode(station && api.stationTimePos(station) === 'left' ? 'mentor' : 'postpone'); setDays(2); setOther(''); setMentor(null); setReason(''); setErr(''); setServerWd(null); }
+  useEffect(() => {
+    if (!station) return;
+    let live = true;
+    api.calculateWorkday({ op: 'workdaysBetween', from: atBj(addDays(bjYmd(station.startAt), -1)), to: station.endAt }).then(
+      n => { if (live) setServerWd(n); },
+      () => { /* 原型无后端时沿用本地回退 */ },
+    );
+    return () => { live = false; };
+  }, [station?.id, station?.startAt, station?.endAt]);
   if (!station) return <Drawer open={false} onClose={onClose} title=""><span /></Drawer>;
 
   const s = station;
@@ -658,7 +668,7 @@ function StationDrawer({ station, onClose }: { station?: Station; onClose: () =>
   const rotIds = new Set(api.rotationModules().map(x => x.id));
   const swappable = api.stationsOf(s.userId).filter(x => x.id !== s.id && rotIds.has(x.moduleId) && api.stationTimePos(x) === 'upcoming');
   const crowd = api.rotationPlan().stats.crowded.find(c => c.moduleId === s.moduleId && c.userIds.includes(s.userId) && c.from <= bjYmd(s.endAt) && c.to >= bjYmd(s.startAt));
-  const wd = workdaysBetween(atBj(addDays(bjYmd(s.startAt), -1)), s.endAt, api.workdayCalendar());
+  const wd = serverWd ?? workdaysBetween(atBj(addDays(bjYmd(s.startAt), -1)), s.endAt, api.workdayCalendar());
   const mentorVal = mentor ?? s.stationMentorId ?? '';
   const otherVal = other || swappable[0]?.id || '';
 
@@ -749,17 +759,24 @@ function monthTitle(ym: string): string {
   return `${y} 年 ${m} 月`;
 }
 type CalendarForm = { mode: 'create' | 'edit'; date: string; workday: boolean; name: string };
+type CalcPreview = { reviewDue: string; nationalWorkdays: number; rolledDate: string };
+
+const REVIEW_EXAMPLE_FROM = atBj('2026-09-30', '18:00');
+const NATIONAL_EXAMPLE_FROM = atBj('2026-09-30');
+const NATIONAL_EXAMPLE_TO = atBj('2026-10-12');
+const ROLL_EXAMPLE_DATE = '2026-10-03';
 
 export function WorkdayCalendar() {
+  api.useDataVersion();
   const { actor, role } = useSession();
   const say = useToast();
   const isAdmin = actor ? actor.isAdmin : role === 'admin';
   const today = bjYmd(new Date().toISOString());
   const [month, setMonth] = useState<string>(() => today.slice(0, 7)); // 北京时间月份 YYYY-MM
   const [scope, setScope] = useState<'month' | 'all'>('month');
-  const [allEntries, setAllEntries] = useState<api.WorkdayCalendarEntry[]>([]);
-  const [monthEntries, setMonthEntries] = useState<api.WorkdayCalendarEntry[]>([]);
-  const [hasSample, setHasSample] = useState(false);
+  const [loadedAll, setLoadedAll] = useState<{ actorId?: string; entries: api.WorkdayCalendarEntry[]; hasSample: boolean } | null>(null);
+  const [loadedMonth, setLoadedMonth] = useState<{ actorId?: string; month: string; entries: api.WorkdayCalendarEntry[] } | null>(null);
+  const [calcPreview, setCalcPreview] = useState<{ actorId?: string; data: CalcPreview } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
   const [tick, setTick] = useState(0);
@@ -770,15 +787,33 @@ export function WorkdayCalendar() {
   const reload = useCallback(() => setTick(t => t + 1), []);
 
   useEffect(() => {
+    setForm(null);
+    setFormErr('');
+  }, [actor?.id]);
+
+  useEffect(() => {
     let live = true;
+    const requestedMonth = month;
+    const requestedActorId = actor?.id;
     setLoading(true);
     setLoadErr('');
-    Promise.all([api.fetchWorkdayCalendar(), api.fetchWorkdayCalendar({ month })]).then(
-      ([allRes, monthRes]) => {
+    Promise.all([
+      api.fetchWorkdayCalendar(),
+      api.fetchWorkdayCalendar({ month: requestedMonth }),
+      api.calculateWorkday({ op: 'addWorkdays', from: REVIEW_EXAMPLE_FROM, workdays: 2 }),
+      api.calculateWorkday({ op: 'workdaysBetween', from: NATIONAL_EXAMPLE_FROM, to: NATIONAL_EXAMPLE_TO }),
+      api.calculateWorkday({ op: 'rollToWorkday', date: ROLL_EXAMPLE_DATE, direction: 1 }),
+    ]).then(
+      ([allRes, monthRes, reviewDue, nationalWorkdays, rolledDate]) => {
         if (!live) return;
-        setAllEntries(allRes.entries);
-        setHasSample(allRes.hasSample);
-        setMonthEntries(monthRes.entries);
+        if (monthRes.month && monthRes.month !== requestedMonth) {
+          setLoadErr('返回月份与所选月份不一致，请重试');
+          setLoading(false);
+          return;
+        }
+        setLoadedAll({ actorId: requestedActorId, entries: allRes.entries, hasSample: allRes.hasSample });
+        setLoadedMonth({ actorId: requestedActorId, month: requestedMonth, entries: monthRes.entries });
+        setCalcPreview({ actorId: requestedActorId, data: { reviewDue, nationalWorkdays, rolledDate } });
         setLoading(false);
       },
       err => {
@@ -790,30 +825,43 @@ export function WorkdayCalendar() {
     return () => { live = false; };
   }, [actor?.id, month, tick]);
 
+  const allReady = !loadErr && loadedAll !== null && loadedAll.actorId === actor?.id;
+  const monthReady = !loadErr && loadedMonth !== null && loadedMonth.actorId === actor?.id && loadedMonth.month === month;
+  const allEntries = allReady ? loadedAll.entries : [];
+  const monthEntries = monthReady ? loadedMonth.entries : [];
+  const hasSample = allReady ? loadedAll.hasSample : false;
+  const preview = !loadErr && calcPreview !== null && calcPreview.actorId === actor?.id ? calcPreview.data : null;
+  const actionsDisabled = loading || !!loadErr || saving || !monthReady || !allReady;
+
   const holidays = useMemo(() => allEntries.filter(e => !e.workday), [allEntries]);
   const makeups = useMemo(() => allEntries.filter(e => e.workday), [allEntries]);
-  const monthsWithEntries = useMemo(() => [...new Set(allEntries.map(e => e.date.slice(0, 7)))], [allEntries]); // 北京时间日期字符串
+  // 快捷跳转按钮只做月份导航，切月失败时保留已有月份列表方便切回
+  const navEntries = loadedAll && loadedAll.actorId === actor?.id ? loadedAll.entries : [];
+  const monthsWithEntries = useMemo(() => [...new Set(navEntries.map(e => e.date.slice(0, 7)))], [navEntries]); // 北京时间日期字符串
   const displayed = scope === 'month' ? monthEntries : allEntries;
+  const switchDays = isAdmin ? new Set(api.rotationPlan().switches.map(s => bjYmd(s.at))) : new Set<string>();
 
   const openCreate = (date?: string) => {
+    if (!isAdmin || actionsDisabled) return;
     const target = date ?? `${month}-01`;
     const wk = weekdayOf(target) === 0 || weekdayOf(target) === 6;
     setForm({ mode: 'create', date: target, workday: wk, name: '' });
     setFormErr('');
   };
   const openEdit = (entry: api.WorkdayCalendarEntry) => {
+    if (!isAdmin || actionsDisabled) return;
     setForm({ mode: 'edit', date: entry.date, workday: entry.workday, name: entry.name });
     setFormErr('');
   };
   const onDayClick = (ymd: string) => {
-    if (!isAdmin) return;
+    if (!isAdmin || actionsDisabled) return;
     const hit = calendarEntry(ymd, monthEntries) as api.WorkdayCalendarEntry | undefined;
     if (hit) openEdit(hit);
     else openCreate(ymd);
   };
 
   const saveForm = async () => {
-    if (!form) return;
+    if (!form || actionsDisabled) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) { setFormErr('请选择有效日期'); return; }
     if (!form.name.trim()) { setFormErr('请填写假期或调休名称'); return; }
     setSaving(true);
@@ -838,6 +886,7 @@ export function WorkdayCalendar() {
   };
 
   const removeEntry = async (date: string, name: string) => {
+    if (actionsDisabled) return;
     setSaving(true);
     setFormErr('');
     try {
@@ -852,12 +901,6 @@ export function WorkdayCalendar() {
       setSaving(false);
     }
   };
-
-  // 按当前后端日历实时推算的示例
-  const reviewFrom = atBj('2026-09-30', '18:00');
-  const reviewDue = addWorkdays(reviewFrom, 2, allEntries);
-  const nationalWorkdays = workdaysBetween(atBj('2026-09-30'), atBj('2026-10-12'), allEntries);
-  const rolledDate = rollToWorkday('2026-10-03', 1, allEntries);
 
   return (
     <AdminSheet group="plan" title="工作日日历" allowReadOnly action={null}>
@@ -883,9 +926,12 @@ export function WorkdayCalendar() {
         <MonthBoard
           ym={month}
           entries={monthEntries}
+          switches={switchDays}
           today={today}
           isAdmin={isAdmin}
           loading={loading}
+          loadErr={loadErr}
+          disabled={actionsDisabled}
           monthsWithEntries={monthsWithEntries}
           onChangeMonth={setMonth}
           onDayClick={onDayClick}
@@ -897,6 +943,7 @@ export function WorkdayCalendar() {
             <span className="row"><i className="ad-sw mk">班</i>调休上班（工作日）</span>
             <span className="row"><i className="ad-sw we">六</i>周末（默认休息）</span>
             <span className="row"><i className="ad-sw td">5</i>今天（北京时间）</span>
+            {isAdmin && <span className="row"><i className="ad-sw sw">12<b /></i>换站日</span>}
           </div>
           {hasSample && (
             <div className="note warn" style={{ marginTop: 14 }}>
@@ -913,7 +960,7 @@ export function WorkdayCalendar() {
 
       <div className="bento" style={{ marginTop: 12 }}>
         <section className="card s7" aria-label="例外日">
-          <CardHead title="例外日" sub={scope === 'month' ? `${monthTitle(month)} · ${monthEntries.length} 条` : `全部 · ${allEntries.length} 条`}>
+          <CardHead title="例外日" sub={loadErr ? `${monthTitle(month)} · 读取失败` : loading && !monthReady ? `${monthTitle(month)} · 加载中…` : scope === 'month' ? `${monthTitle(month)} · ${monthEntries.length} 条` : `全部 · ${allEntries.length} 条`}>
             <div className="row" style={{ gap: 8 }}>
               <Segmented
                 label="查看范围"
@@ -925,13 +972,21 @@ export function WorkdayCalendar() {
                 ]}
               />
               {isAdmin && (
-                <button type="button" className="btn pri sm" onClick={() => openCreate()}>
+                <button type="button" className="btn pri sm" disabled={actionsDisabled} onClick={() => openCreate()}>
                   <Icon name="plus" />添加假期或调休
                 </button>
               )}
             </div>
           </CardHead>
-          {displayed.length > 0 ? (
+          {loadErr ? (
+            <Empty icon="alert" title="读取失败，暂不显示例外日">
+              所选月份数据尚未读取成功，已禁用编辑与删除；请点击上方「重试」重新加载。
+            </Empty>
+          ) : loading && ((scope === 'month' && !monthReady) || !allReady) ? (
+            <Empty icon="cal" title="正在读取例外日…">
+              正在拉取 {monthTitle(month)} 的工作日日历，请稍候。
+            </Empty>
+          ) : displayed.length > 0 ? (
             <table className="tbl">
               <thead>
                 <tr>
@@ -959,8 +1014,8 @@ export function WorkdayCalendar() {
                     {isAdmin && (
                       <td style={{ textAlign: 'right' }}>
                         <span className="ad-cal-actions">
-                          <button type="button" className="btn sec sm" onClick={() => openEdit(e)} disabled={saving}>编辑</button>
-                          <button type="button" className="btn sec sm" onClick={() => void removeEntry(e.date, e.name)} disabled={saving}>删除</button>
+                          <button type="button" className="btn sec sm" onClick={() => openEdit(e)} disabled={actionsDisabled}>编辑</button>
+                          <button type="button" className="btn sec sm" onClick={() => void removeEntry(e.date, e.name)} disabled={actionsDisabled}>删除</button>
                         </span>
                       </td>
                     )}
@@ -976,22 +1031,30 @@ export function WorkdayCalendar() {
         </section>
 
         <section className="card s5" aria-label="按当前日历推算">
-          <CardHead title="按当前日历推算" sub="实时结果" />
+          <CardHead title="按当前日历推算" sub={loadErr ? '推算失败' : loading || !preview ? '推算中…' : '服务端实时推算'} />
           <div className="stack" style={{ gap: 10, marginTop: 12 }}>
             <div className="well ad-calc">
               <span className="lbl"><Tile icon="pen" domain="ment" size="sm" />点评期限（+2 个工作日，保留时分）</span>
               <b>2026-09-30 18:00 提交</b>
-              <p>推算期限：<b className="num">{fmtDate(reviewDue)} {fmtWeekday(reviewDue)} {fmtTime(reviewDue)}</b>（自动跳过国庆假期）</p>
+              <p>
+                推算期限：
+                {preview ? <><b className="num">{fmtDate(preview.reviewDue)} {fmtWeekday(preview.reviewDue)} {fmtTime(preview.reviewDue)}</b>（自动跳过国庆假期）</> : <span className="muted">{loadErr ? '读取失败，暂无法推算' : '推算中…'}</span>}
+              </p>
             </div>
             <div className="well ad-calc">
               <span className="lbl"><Tile icon="cal" domain="exam" size="sm" />跨长假工作日数</span>
               <b>2026-09-30 至 2026-10-12</b>
-              <p>区间内实际有 <b className="num">{nationalWorkdays} 个工作日</b>（调休上班的周末计入工作日）</p>
+              <p>
+                {preview ? <>区间内实际有 <b className="num">{preview.nationalWorkdays} 个工作日</b>（调休上班的周末计入工作日）</> : <span className="muted">{loadErr ? '读取失败，暂无法推算' : '推算中…'}</span>}
+              </p>
             </div>
             <div className="well ad-calc">
               <span className="lbl"><Tile icon="flag" domain="grow" size="sm" />滚算到最近工作日</span>
               <b>2026-10-03 往后滚</b>
-              <p>最近工作日：<b className="num">{rolledDate}（周{WD[(weekdayOf(rolledDate) + 6) % 7]}）</b></p>
+              <p>
+                最近工作日：
+                {preview ? <b className="num">{preview.rolledDate}（周{WD[(weekdayOf(preview.rolledDate) + 6) % 7]}）</b> : <span className="muted">{loadErr ? '读取失败，暂无法推算' : '推算中…'}</span>}
+              </p>
             </div>
           </div>
         </section>
@@ -1005,13 +1068,13 @@ export function WorkdayCalendar() {
         footer={form && (
           <div className="row" style={{ width: '100%', gap: 8 }}>
             {form.mode === 'edit' && (
-              <button type="button" className="btn sec" disabled={saving} onClick={() => void removeEntry(form.date, form.name)}>
+              <button type="button" className="btn sec" disabled={actionsDisabled} onClick={() => void removeEntry(form.date, form.name)}>
                 <Icon name="trash" />删除
               </button>
             )}
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
               <button type="button" className="btn sec" disabled={saving} onClick={() => setForm(null)}>取消</button>
-              <button type="button" className="btn pri" disabled={saving} onClick={() => void saveForm()}>
+              <button type="button" className="btn pri" disabled={actionsDisabled} onClick={() => void saveForm()}>
                 {saving ? '保存中…' : '保存'}
               </button>
             </div>
@@ -1070,13 +1133,16 @@ export function WorkdayCalendar() {
 }
 
 function MonthBoard({
-  ym, entries, today, isAdmin, loading, monthsWithEntries, onChangeMonth, onDayClick,
+  ym, entries, switches, today, isAdmin, loading, loadErr, disabled, monthsWithEntries, onChangeMonth, onDayClick,
 }: {
   ym: string;
   entries: api.WorkdayCalendarEntry[];
+  switches: Set<string>;
   today: string;
   isAdmin: boolean;
   loading: boolean;
+  loadErr: string;
+  disabled: boolean;
   monthsWithEntries: string[];
   onChangeMonth: (next: string) => void;
   onDayClick: (ymd: string) => void;
@@ -1100,7 +1166,7 @@ function MonthBoard({
           <button type="button" className="btn sec sm" aria-label="下个月" onClick={() => onChangeMonth(shiftMonth(ym, 1))}>
             下个月<Icon name="right" />
           </button>
-          <span className="muted num" style={{ fontSize: 12.5 }}>{loading ? '加载中…' : `${work} 个工作日`}</span>
+          <span className="muted num" style={{ fontSize: 12.5 }}>{loading ? '加载中…' : loadErr ? '读取失败' : `${work} 个工作日`}</span>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <input
@@ -1131,17 +1197,20 @@ function MonthBoard({
           if (!d) return <span key={i} className="ad-cal-empty" />;
           const e = calendarEntry(d, entries) as api.WorkdayCalendarEntry | undefined;
           const wk = weekdayOf(d) === 0 || weekdayOf(d) === 6;
-          const cls = ['ad-cal-cell', e && !e.workday && 'hol', e?.workday && 'mk', !e && wk && 'we', d === today && 'td', isAdmin && 'editable'].filter(Boolean).join(' ');
-          const label = e ? `${d} ${e.name}（${e.workday ? '调休上班' : '法定假期'}）` : `${d}（${wk ? '周末休息' : '工作日'}）`;
+          const sw = switches.has(d);
+          const cls = ['ad-cal-cell', e && !e.workday && 'hol', e?.workday && 'mk', !e && wk && 'we', d === today && 'td', sw && 'sw', isAdmin && !disabled && 'editable'].filter(Boolean).join(' ');
+          const baseLabel = e ? `${d} ${e.name}（${e.workday ? '调休上班' : '法定假期'}）` : `${d}（${wk ? '周末休息' : '工作日'}）`;
+          const label = sw ? `${baseLabel} · 换站日` : baseLabel;
           const inner = (
             <>
               <span className="ad-cal-day num">{+d.slice(8)}</span>
               {e ? <span className="ad-cal-badge">{e.workday ? '班' : '休'}</span> : null}
-              {e ? <span className="ad-cal-name" title={e.name}>{e.name}</span> : <span className="ad-cal-name muted">{wk ? '休' : ''}</span>}
+              {sw && <span className="ad-cal-sw" aria-hidden="true" />}
+              {e ? <span className="ad-cal-name" title={e.name}>{e.name}</span> : <span className="ad-cal-name muted">{sw ? '换站' : wk ? '休' : ''}</span>}
             </>
           );
           return isAdmin ? (
-            <button key={d} type="button" className={cls} aria-label={label} title={label} onClick={() => onDayClick(d)}>{inner}</button>
+            <button key={d} type="button" className={cls} aria-label={label} title={label} disabled={disabled} onClick={() => onDayClick(d)}>{inner}</button>
           ) : (
             <span key={d} className={cls} aria-label={label} title={label}>{inner}</span>
           );
@@ -1583,12 +1652,14 @@ const CSS = `
 .ad-cal-empty{height:58px}
 .ad-cal-cell{position:relative;height:58px;padding:7px 8px;border-radius:12px;background:var(--well);box-shadow:0 0 0 1px var(--line);display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;text-align:left;transition:background var(--t),box-shadow var(--t)}
 .ad-cal-cell.editable:hover{background:#fff;box-shadow:0 0 0 1.5px var(--acc)}
+.ad-cal-cell:disabled{opacity:.65;cursor:not-allowed}
 .ad-cal-cell.we{background:rgba(21,25,38,.025);color:var(--faint)}
 .ad-cal-cell.hol{background:var(--exam-soft);color:var(--exam-ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--exam) 24%,transparent)}
 .ad-cal-cell.mk{background:var(--ment-soft);color:var(--ment-ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--ment) 24%,transparent)}
 .ad-cal-cell.td{box-shadow:inset 0 0 0 1.5px var(--acc)}
 .ad-cal-day{font-size:13px;font-weight:600;line-height:1}
 .ad-cal-badge{position:absolute;top:6px;right:7px;font-size:10px;font-weight:700}
+.ad-cal-sw{position:absolute;right:7px;bottom:7px;width:6px;height:6px;border-radius:50%;background:var(--acc)}
 .ad-cal-name{font-size:11px;line-height:1.2;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ad-cal-actions{display:inline-flex;gap:6px}
 .ad-ver{margin-top:18px;align-items:center}

@@ -27,6 +27,20 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 返修 #21（PR #89）：统一服务端工作日推算、修复切月旧数据与编辑复活、强制时区并保留换站日标记（2026-12-02，Antigravity，续做 PR #89 审查意见；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 03:29`。来由：按 PR #89 第一轮独立审查（codex）的 5 项必改意见返修。
+- 改了哪些文件：
+  - `server/src/workday.ts`、`server/src/workday.test.ts`：`parseIso` 新增 `isValidIsoWithTz` 校验，要求时刻带显式时区（`Z` 或 `±HH:MM`）且为合法公历日期，消除无时区字符串按部署机器时区解释的偏差；补 `UTC` / `America/Los_Angeles` / `Asia/Shanghai` 子进程跨时区测试。
+  - `server/src/workdayCalendar.ts`、`server/src/app.ts`、`server/src/workdayCalendar.test.ts`：`PUT /api/workday-calendar/:date` 改为 `updateWorkdayCalendarEntry`，只更新现存记录，目标不存在或已被另一标签页删除时返回 404 且不写库不写事件；新增 `POST /api/workday-calendar/calculate` 统一服务端推算接口（支持 `addWorkdays` / `shiftWorkdays` / `workdaysBetween` / `rollToWorkday` / `isWorkday`），按数据库最新日历实时推算并补回归与复算集成测试。
+  - `web/src/data/server.ts`、`web/src/data/api.ts`、`web/src/data/README.md`、`web/src/pages/Admin.tsx`、`web/src/pages/Growth.tsx`、`web/src/pages/Schedule.tsx`、`web/src/pages/WorkdayCalendar.test.tsx`：前端新增 `calculateWorkday` 与 `fetchHandoverDueAt`；管理页「按当前日历推算」、排期调整抽屉、交接要点页（`HandoffPage`）及日程换站倒计时统一调用 `/api/workday-calendar/calculate`（无后端原型单测回退本地计算）；工作日日历页严格校验返回月份与所选月份一致，读取中或读取失败时不显示上月记录并禁用添加/编辑/删除与日历格点击；保留管理员视角的月历换站日标记与图例；补齐 6 项前端集成/回归测试（含新增 2026-11-27 假期后交接要点页复算为 11.30）。
+- 测试：`npm test` 原样结果：vitest `Test Files  16 passed (16)`、`Tests  181 passed (181)`；后端 `ℹ pass 147` / `ℹ fail 0`；交接格式与规则检查 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run typecheck` 通过；`npm run build` 通过（`✓ built in 334ms`）。
+- 验证：本机隔离测试库（`127.0.0.1:5433` `trainee_hub_test`）跑全量前后端测试与跨时区子进程测试；前端 vitest + jsdom 覆盖新增 11-27 假期后交接页复算、切月失败/加载中禁用、旧表单编辑 404、管理员换站日标记与非管理员隐藏。
+- 截图：无（未开启浏览器预览）。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：同类排查了 `server/src/commands/kit.ts`（已强制显式时区）及前端调用 `workdayCalendar()` / `workdaysBetween` 的业务页面（一并接入 `AdjustDrawer`、`HandoffPage`、`Schedule.tsx` 倒计时）；前端内存规则引擎 `web/src/data/rules.ts`、`actions.ts` 属同步 B 级原型数据层，未越界重构。
+- 本轮新坑：无。
+
 ## 完成 #21：工作日日历后端持久化、推算工具与管理页接通（2026-12-02，Antigravity，夜间任务授权完成 issue #21 并开 PR；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
 
 - 时间：开工 `2026-12-02 00:37`（`date '+%F %H:%M'` 记录）。来由：完成 GitHub issue #21「工作日日历」，为后续截止规则与顺延提供服务端真数据与统一北京时间工作日推算。

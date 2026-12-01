@@ -104,6 +104,7 @@ describe('权限校验：管理员可增删改，非管理员只能读', () => {
     for (const [method, path, body] of [
       ['GET', '/api/workday-calendar', undefined],
       ['POST', '/api/workday-calendar', { date: '2026-11-11', workday: false, name: '团建' }],
+      ['POST', '/api/workday-calendar/calculate', { op: 'addWorkdays', from: atBj('2026-11-25', '18:00'), workdays: 2 }],
       ['PUT', '/api/workday-calendar/2026-11-11', { workday: false, name: '团建' }],
       ['DELETE', '/api/workday-calendar/2026-10-01', undefined],
     ] as const) {
@@ -214,24 +215,91 @@ describe('管理员按月查看与增删改', () => {
     assert.equal((await call(true, '/api/workday-calendar/%E0%A4%A', { method: 'DELETE', cookie })).status, 400);
     assert.equal((await call(true, '/api/workday-calendar', { method: 'DELETE', cookie })).status, 405);
     assert.equal((await call(true, '/api/workday-calendar/2026-10-01', { method: 'POST', cookie, body: {} })).status, 405);
+    assert.equal((await call(true, '/api/workday-calendar/calculate', { method: 'GET', cookie })).status, 405);
+    assert.equal((await call(true, '/api/workday-calendar/calculate', { method: 'POST', cookie, body: { op: 'unknown' } })).status, 400);
+    assert.equal((await call(true, '/api/workday-calendar/calculate', { method: 'POST', cookie, body: { op: 'addWorkdays', from: '2026-11-05T18:00:00', workdays: 1 } })).status, 400);
+    assert.equal((await call(true, '/api/workday-calendar/calculate', { method: 'POST', cookie, body: { op: 'rollToWorkday', date: '2026-10-03', direction: 0 } })).status, 400);
+    assert.equal((await call(true, '/api/workday-calendar/calculate', { method: 'POST', cookie, body: { op: 'workdaysBetween', from: '2000-01-01T00:00:00Z', to: '2030-01-01T00:00:00Z' } })).status, 400);
+  });
+
+  test('回归：编辑已被删除或不存在的记录返回 404，不恢复该假期也不写事件', async () => {
+    const cookie = cookieOf('u-zhou');
+    // 模拟标签页 A 删除 2026-10-01
+    const del = await call(true, '/api/workday-calendar/2026-10-01', { method: 'DELETE', cookie });
+    assert.equal(del.status, 200);
+
+    const eventsBefore = (await pool.query<{ n: number }>('select count(*)::int as n from event_log')).rows[0].n;
+
+    // 模拟标签页 B 用旧编辑表单保存 2026-10-01
+    const stalePut = await call(true, '/api/workday-calendar/2026-10-01', {
+      method: 'PUT', cookie, body: { workday: false, name: '旧表单误恢复' },
+    });
+    assert.equal(stalePut.status, 404);
+    assert.match(String(stalePut.body.error), /不存在|已.*删除/);
+
+    // 对从未存在过的日期执行 PUT 同样返回 404 且不插入
+    const missingPut = await call(true, '/api/workday-calendar/2026-12-25', {
+      method: 'PUT', cookie, body: { workday: false, name: '未新增过' },
+    });
+    assert.equal(missingPut.status, 404);
+
+    // 确认未恢复也未写新事件
+    const stillGone = await pool.query("select 1 from workday_calendar where date in ('2026-10-01'::date, '2026-12-25'::date)");
+    assert.equal(stillGone.rows.length, 0);
+    assert.equal((await pool.query<{ n: number }>('select count(*)::int as n from event_log')).rows[0].n, eventsBefore);
   });
 });
 
-describe('日历改动后的生效边界', () => {
-  test('日历改动后新算出的期限按新日历，已经落成的任务与里程碑截止不自动改', async () => {
-    const cookie = cookieOf('u-zhou');
+describe('日历改动后的生效边界与统一推算接口', () => {
+  test('日历改动后统一推算接口与工具按新日历生效（含 11-27 假期使 11-25+2 顺延到 11-30），已落成任务截止不自动改', async () => {
+    const adminCookie = cookieOf('u-zhou');
+    const mentorCookie = cookieOf('u-wu');
+    const traineeCookie = cookieOf('u-lin');
     const tasksBefore = (await pool.query('select id, open_at, due_at from task_instance order by id')).rows;
     const milestonesBefore = (await pool.query('select id, original_due_at, due_at from milestone order by id')).rows;
 
-    // 改前：2026-11-12（周四）18:00 + 2 个工作日 = 2026-11-16（周一）18:00（中间 11-13 是周五，11-14/15 是周末）
+    // 改前：2026-11-25（周三）18:00 + 2 个工作日 = 2026-11-27（周五）18:00；所有已登录成员都能调统一推算接口
+    const beforeCalc = await call(true, '/api/workday-calendar/calculate', {
+      method: 'POST', cookie: mentorCookie, body: { op: 'addWorkdays', from: atBj('2026-11-25', '18:00'), workdays: 2 },
+    });
+    assert.equal(beforeCalc.status, 200);
+    assert.equal(beforeCalc.body.result, atBj('2026-11-27', '18:00'));
+
+    // 改前：2026-11-12（周四）18:00 + 2 个工作日 = 2026-11-16（周一）18:00
     assert.equal(await addWorkdaysWithDb(pool, atBj('2026-11-12', '18:00'), 2), atBj('2026-11-16', '18:00'));
     assert.equal(await workdaysBetweenWithDb(pool, atBj('2026-11-12'), atBj('2026-11-16')), 2);
 
-    // 管理员把 2026-11-13（周五）设为放假、把 2026-11-14（周六）设为调休上班，再把 2026-11-16（周一）设为放假
-    assert.equal((await call(true, '/api/workday-calendar', { method: 'POST', cookie, body: { date: '2026-11-13', workday: false, name: '公司休假' } })).status, 201);
-    assert.equal((await call(true, '/api/workday-calendar', { method: 'POST', cookie, body: { date: '2026-11-16', workday: false, name: '活动放假' } })).status, 201);
+    // 管理员新增 2026-11-27、2026-11-13、2026-11-16 假期
+    assert.equal((await call(true, '/api/workday-calendar', { method: 'POST', cookie: adminCookie, body: { date: '2026-11-27', workday: false, name: '公司休假' } })).status, 201);
+    assert.equal((await call(true, '/api/workday-calendar', { method: 'POST', cookie: adminCookie, body: { date: '2026-11-13', workday: false, name: '公司休假' } })).status, 201);
+    assert.equal((await call(true, '/api/workday-calendar', { method: 'POST', cookie: adminCookie, body: { date: '2026-11-16', workday: false, name: '活动放假' } })).status, 201);
 
-    // 改后：新算出的期限立即按新日历推算（跳过 11-13、11-14、11-15、11-16，第 1 个工作日是 11-17，第 2 个是 11-18）
+    // 改后：通过统一推算接口复算，2026-11-25 + 2 个工作日立即变为 2026-11-30（周一）
+    const afterCalc = await call(true, '/api/workday-calendar/calculate', {
+      method: 'POST', cookie: traineeCookie, body: { op: 'addWorkdays', from: atBj('2026-11-25', '18:00'), workdays: 2 },
+    });
+    assert.equal(afterCalc.status, 200);
+    assert.equal(afterCalc.body.result, atBj('2026-11-30', '18:00'));
+
+    const betweenCalc = await call(true, '/api/workday-calendar/calculate', {
+      method: 'POST', cookie: mentorCookie, body: { op: 'workdaysBetween', from: atBj('2026-11-25'), to: atBj('2026-11-30') },
+    });
+    assert.equal(betweenCalc.status, 200);
+    assert.equal(betweenCalc.body.result, 2);
+
+    const rollCalc = await call(true, '/api/workday-calendar/calculate', {
+      method: 'POST', cookie: mentorCookie, body: { op: 'rollToWorkday', date: '2026-11-27', direction: 1 },
+    });
+    assert.equal(rollCalc.status, 200);
+    assert.equal(rollCalc.body.result, '2026-11-30');
+
+    const isWdCalc = await call(true, '/api/workday-calendar/calculate', {
+      method: 'POST', cookie: mentorCookie, body: { op: 'isWorkday', date: '2026-11-27' },
+    });
+    assert.equal(isWdCalc.status, 200);
+    assert.equal(isWdCalc.body.result, false);
+
+    // 服务端工具同步按新日历推算
     assert.equal(await shiftWorkdaysWithDb(pool, '2026-11-12', 2), '2026-11-18');
     assert.equal(await addWorkdaysWithDb(pool, atBj('2026-11-12', '18:00'), 2), atBj('2026-11-18', '18:00'));
     assert.equal(await workdaysBetweenWithDb(pool, atBj('2026-11-12'), atBj('2026-11-16')), 0);

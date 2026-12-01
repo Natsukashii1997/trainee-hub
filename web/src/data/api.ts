@@ -14,6 +14,7 @@ import { canNudgeNow, dueAdjustmentsOf, lastNudge } from './actions';
 import { canReview, canSeeAssessment, canSeeHandover, canSeePrivate, canSeeTaskStatus, isRelatedMentor } from './visibility';
 import { progressOf } from './metrics';
 import { teamEventsAll, weekRange } from './schedule';
+import { calculateWorkday } from './server';
 import type { Asset, AssetType, EventLog, FeedItem, Role, TaskTemplate, User } from './types';
 
 export * from './model';
@@ -134,7 +135,14 @@ export function handoverCard(userId: string, viewer: User) {
   return stationsOf(userId).map(s => ({ station: s, module: moduleById(s.moduleId), note: handoverOf(s.id) }))
     .filter(x => x.note && canSeeHandover(viewer, x.note));
 }
+/** 原型内存回退版交接要点期限；业务页面应调用 fetchHandoverDueAt 走服务端统一工作日推算 */
 export const handoverDueAt = (stationId: string) => { const s = stationById(stationId); return s ? addWorkdays(s.endAt, 2, db.workdays) : undefined; };
+/** 服务端统一推算的交接要点期限（站结束后 2 个工作日，按最新 workday_calendar 表实时计算） */
+export async function fetchHandoverDueAt(stationId: string): Promise<string | undefined> {
+  const s = stationById(stationId);
+  if (!s) return undefined;
+  return calculateWorkday({ op: 'addWorkdays', from: s.endAt, workdays: 2 });
+}
 
 // ---------- 事件：动态、时间线 ----------
 const name = (id?: string) => (id ? userById(id)?.name ?? '' : '');

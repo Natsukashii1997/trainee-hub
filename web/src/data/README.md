@@ -72,7 +72,7 @@
 | `templateById(id?)` / `templatesOf(moduleId)` | 任务模板 | 4.1 |
 | `recurringRulesAll()` / `ruleById(id?)` | 周期任务规则 | 4.2 |
 | `workdayCalendar(): WorkdayEntry[]` | 工作日日历（原型示例内存数据） | 4.1 |
-| `fetchWorkdayCalendar(params?)` / `createWorkdayEntry` / `saveWorkdayEntry` / `deleteWorkdayEntry` | 后端工作日日历查询（支持 `month` / `from` / `to`）与管理员增删改（`server.ts`） | #21、R2 |
+| `fetchWorkdayCalendar(params?)` / `createWorkdayEntry` / `saveWorkdayEntry` / `deleteWorkdayEntry` / `calculateWorkday` | 后端工作日日历查询（支持 `month` / `from` / `to`）、管理员增删改（编辑仅更新现存记录）与统一工作日推算（`server.ts`） | #21、R2 |
 | `totalDays(): number` | 模板全程天数（191） | 3.1 |
 
 ## 读：路径与站
@@ -168,7 +168,7 @@
 |---|---|---|
 | `boardRows(viewer)` | 带教看板：`[{ user, station, module, stationMentorId, mainMentorId, progress, weekDone, weekTotal, lastReview, overdue, myTodos, prevHandover }]`；带教只看相关的人，管理员看全部 | 3.3 |
 | `handoverCard(userId, viewer)` | 档案顶部交接卡：历次站的交接要点 `[{ station, module, note }]` | 3.2 |
-| `handoverOf(stationId)` / `handoverDueAt(stationId)` | 某站的交接要点 / 交接要点期限（站后 2 个工作日） | 4.3 |
+| `handoverOf(stationId)` / `handoverDueAt(stationId)` / `fetchHandoverDueAt(stationId)` | 某站的交接要点 / 原型本地回退期限 / 服务端统一推算的交接要点期限（站后 2 个工作日） | 4.3、#21 |
 | `timelineOf(userId, viewer)` | 成长时间线：`[{ event, text }]`，按查看人权限过滤 | 3.2 |
 | `feedList(limit = 20): FeedItem[]` | 团队动态 = 事件日志的公开投影（资产上架、公告等） | 7 |
 | `eventText(e)` | 事件的中文描述 | 9 |

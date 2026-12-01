@@ -5,7 +5,10 @@
 import type pg from 'pg';
 import { type Actor, authorize } from './authorize.ts';
 import { CommandError, text } from './commands/kit.ts';
-import { isValidMonth, isValidYmd } from './workday.ts';
+import {
+  addWorkdaysWithDb, bjYmd, daysBetween, isValidIsoWithTz, isValidMonth, isValidYmd,
+  isWorkdayWithDb, rollToWorkdayWithDb, shiftWorkdaysWithDb, workdaysBetweenWithDb,
+} from './workday.ts';
 
 export interface WorkdayCalendarRecord {
   date: string;
@@ -144,8 +147,8 @@ export async function createWorkdayCalendarEntry(
   }
 }
 
-/** 管理员修改或保存某一天的假期/调休（存在则覆盖，不存在则新增；覆盖后不再标记为示例） */
-export async function upsertWorkdayCalendarEntry(
+/** 管理员修改某一天的已有假期/调休（只更新现存记录；记录不存在或已被删除时返回 404，修改后不再标记为示例） */
+export async function updateWorkdayCalendarEntry(
   pool: pg.Pool,
   actor: Actor | null,
   rawDate: string,
@@ -162,24 +165,26 @@ export async function upsertWorkdayCalendarEntry(
     const prev = (await tx.query<{ is_workday: boolean; name: string; is_sample: boolean }>(
       'select is_workday, name, is_sample from workday_calendar where date = $1::date for update',
       [date],
-    )).rows[0] ?? null;
+    )).rows[0];
+    if (!prev) {
+      throw new CommandError(404, `${date} 的假期或调休记录不存在（可能已被删除），请刷新后重试`);
+    }
     const { rows } = await tx.query<{ date: string; workday: boolean; name: string; isSample: boolean; updatedBy: string | null; updatedAt: Date }>(
-      `insert into workday_calendar (date, is_workday, name, is_sample, updated_by, updated_at)
-       values ($1::date, $2, $3, false, $4, now())
-       on conflict (date) do update
-       set is_workday = excluded.is_workday, name = excluded.name, is_sample = false, updated_by = excluded.updated_by, updated_at = now()
+      `update workday_calendar
+       set is_workday = $2, name = $3, is_sample = false, updated_by = $4, updated_at = now()
+       where date = $1::date
        returning ${SELECT_COLS}`,
       [date, workday, name, me.id],
     );
     await tx.query(
       'insert into event_log (type, subject_type, subject_id, actor_id, source, payload) values ($1, $2, $3, $4, $5, $6)',
       [
-        prev ? 'workday_calendar_update' : 'workday_calendar_create',
+        'workday_calendar_update',
         'workday_calendar',
         date,
         me.id,
         'web',
-        JSON.stringify({ date, workday, name, previous: prev ? { workday: prev.is_workday, name: prev.name, isSample: prev.is_sample } : null }),
+        JSON.stringify({ date, workday, name, previous: { workday: prev.is_workday, name: prev.name, isSample: prev.is_sample } }),
       ],
     );
     await tx.query('commit');
@@ -189,6 +194,68 @@ export async function upsertWorkdayCalendarEntry(
     throw e;
   } finally {
     tx.release();
+  }
+}
+
+const MAX_CALC_WORKDAYS = 1000;
+
+function parseIsoInput(raw: unknown, label: string): string {
+  if (typeof raw !== 'string' || !isValidIsoWithTz(raw.trim())) {
+    throw new CommandError(400, `「${label}」应为带显式时区的时间，如 2026-11-05T18:00:00+08:00`);
+  }
+  return raw.trim();
+}
+
+function parseOffsetInput(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) {
+    throw new CommandError(400, '「工作日偏移」应为整数');
+  }
+  if (Math.abs(raw) > MAX_CALC_WORKDAYS) {
+    throw new CommandError(400, `「工作日偏移」绝对值不能超过 ${MAX_CALC_WORKDAYS}`);
+  }
+  return raw;
+}
+
+/** 服务端统一工作日推算入口：按当前数据库工作日日历实时计算，所有已登录成员可调用 */
+export async function calculateWorkday(
+  db: pg.Pool | pg.PoolClient,
+  actor: Actor | null,
+  input: Record<string, unknown>,
+): Promise<{ op: string; result: string | number | boolean }> {
+  needRead(actor);
+  const op = input.op;
+  switch (op) {
+    case 'addWorkdays': {
+      const from = parseIsoInput(input.from, '起始时刻');
+      const workdays = parseOffsetInput(input.workdays);
+      return { op, result: await addWorkdaysWithDb(db, from, workdays) };
+    }
+    case 'shiftWorkdays': {
+      const date = parseDate(input.date);
+      const workdays = parseOffsetInput(input.workdays);
+      return { op, result: await shiftWorkdaysWithDb(db, date, workdays) };
+    }
+    case 'workdaysBetween': {
+      const from = parseIsoInput(input.from, '开始时刻');
+      const to = parseIsoInput(input.to, '结束时刻');
+      if (Math.abs(daysBetween(bjYmd(from), bjYmd(to))) > 3660) {
+        throw new CommandError(400, '开始与结束时刻间隔不能超过 10 年');
+      }
+      return { op, result: await workdaysBetweenWithDb(db, from, to) };
+    }
+    case 'rollToWorkday': {
+      const date = parseDate(input.date);
+      if (input.direction !== 1 && input.direction !== -1) {
+        throw new CommandError(400, '「滚动方向」应为 1（往后）或 -1（往前）');
+      }
+      return { op, result: await rollToWorkdayWithDb(db, date, input.direction) };
+    }
+    case 'isWorkday': {
+      const date = parseDate(input.date);
+      return { op, result: await isWorkdayWithDb(db, date) };
+    }
+    default:
+      throw new CommandError(400, '不支持的推算类型，应为 addWorkdays / shiftWorkdays / workdaysBetween / rollToWorkday / isWorkday');
   }
 }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Sheet } from '../components/Layout';
 import {
@@ -218,13 +218,24 @@ export function ScheduleWeek() {
   const thisWeekNow = station ? weekNo(bjYmd(station.startAt), bjYmd(station.endAt)) : 0;
   const switchIn = all.find(i => i.kind === 'switch');
   const prefix = off === 0 ? '这周' : off === 1 ? '下周' : off === -1 ? '上周' : `第 ${isoWeek(w.range[0])} 周`;
+  const [nextStationWorkdays, setNextStationWorkdays] = useState<number | null>(null);
+  useEffect(() => {
+    if (!w.nextStation) { setNextStationWorkdays(null); return; }
+    let live = true;
+    api.calculateWorkday({ op: 'workdaysBetween', from: now, to: w.nextStation.startAt }).then(
+      n => { if (live) setNextStationWorkdays(n); },
+      () => { /* 原型无后端时沿用本地回退 */ },
+    );
+    return () => { live = false; };
+  }, [now, w.nextStation?.startAt]);
+  const nextStationGap = nextStationWorkdays ?? (w.nextStation ? workdaysBetween(now, w.nextStation.startAt, cal) : 0);
 
   return (
     <Shell label="我的本周">
       <PageHead
         kicker={<>第 {isoWeek(w.range[0])} 周<i aria-hidden="true" />{fmtDate(w.range[0])} – {fmtDate(atBj(addDays(weekStart, 6)))}{off === 0 ? <><i aria-hidden="true" />本周</> : null}</>}
         title={switchIn ? <>{prefix}{fmtWeekday(switchIn.startAt)}<em>{switchIn.title.replace(/^换站 · /, '换')}</em></> : station ? <>{prefix}在<em>{w.module?.name}站第 {thisWeekNow} 周</em></> : <>{prefix}的安排</>}
-        sub={w.nextStation ? <>下一站 <b>{api.moduleById(w.nextStation.moduleId).name}站</b> · {fmtCn(w.nextStation.startAt)} {fmtWeekday(w.nextStation.startAt)}开始，还有 {Math.max(0, workdaysBetween(now, w.nextStation.startAt, cal))} 个工作日</> : undefined}
+        sub={w.nextStation ? <>下一站 <b>{api.moduleById(w.nextStation.moduleId).name}站</b> · {fmtCn(w.nextStation.startAt)} {fmtWeekday(w.nextStation.startAt)}开始，还有 {Math.max(0, nextStationGap)} 个工作日</> : undefined}
         right={<Pager unit="周" offset={off} onChange={n => { setOff(n); setSelId(null); }} />}
       />
       <div className="sx-cal" style={{ marginTop: 20 }}>
@@ -542,6 +553,16 @@ export function ScheduleRotation() {
     p, crowded: rp.stats.crowded.filter(c => c.from === p.from), empty: rp.stats.empty.filter(c => c.from === p.from),
   })).filter(x => x.crowded.length || x.empty.length);
   const nextSwitch = rp.switches.find(s => Date.parse(s.at) > Date.parse(now));
+  const [nextSwitchWorkdays, setNextSwitchWorkdays] = useState<number | null>(null);
+  useEffect(() => {
+    if (!nextSwitch) { setNextSwitchWorkdays(null); return; }
+    let live = true;
+    api.calculateWorkday({ op: 'workdaysBetween', from: now, to: nextSwitch.at }).then(
+      n => { if (live) setNextSwitchWorkdays(n); },
+      () => { /* 原型无后端时沿用本地回退 */ },
+    );
+    return () => { live = false; };
+  }, [now, nextSwitch?.at]);
   const nextEval = rp.assessments.filter(a => Date.parse(a.at) > Date.parse(now)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const futureIssues = byPeriod.filter(x => x.p.to >= t);
 
@@ -574,7 +595,7 @@ export function ScheduleRotation() {
           <div className="row"><Tile icon="swap" domain="acc" size="sm" /><b style={{ fontWeight: 600 }}>下次换站</b></div>
           {nextSwitch ? <>
             <div className="row" style={{ marginTop: 10, alignItems: 'baseline', gap: 6 }}><span className="bignum">{fmtDate(nextSwitch.at)}</span><span className="muted" style={{ fontSize: 12 }}>{fmtWeekday(nextSwitch.at)} · {nextSwitch.userIds.length} 人</span></div>
-            <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>还有 {workdaysBetween(now, nextSwitch.at, api.workdayCalendar())} 个工作日</p>
+            <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>还有 {nextSwitchWorkdays ?? workdaysBetween(now, nextSwitch.at, api.workdayCalendar())} 个工作日</p>
           </> : <p className="muted" style={{ fontSize: 12.5, marginTop: 10 }}>轮岗已全部结束</p>}
         </div>
         <div className="card s3 tight" style={{ padding: '14px 16px' }}>

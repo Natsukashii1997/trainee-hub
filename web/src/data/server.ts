@@ -79,6 +79,26 @@ export const saveWorkdayEntry = (date: string, input: { workday: boolean; name: 
 export const deleteWorkdayEntry = (date: string) =>
   call<{ deleted: true; date: string }>(`/api/workday-calendar/${encodeURIComponent(date)}`, { method: 'DELETE' });
 
+export type WorkdayCalcRequest =
+  | { op: 'addWorkdays'; from: string; workdays: number }
+  | { op: 'shiftWorkdays'; date: string; workdays: number }
+  | { op: 'workdaysBetween'; from: string; to: string }
+  | { op: 'rollToWorkday'; date: string; direction: 1 | -1 }
+  | { op: 'isWorkday'; date: string };
+
+/** 服务端统一工作日推算（POST /api/workday-calendar/calculate）：按数据库当前日历实时计算 */
+export function calculateWorkday(req: { op: 'addWorkdays'; from: string; workdays: number }): Promise<string>;
+export function calculateWorkday(req: { op: 'shiftWorkdays'; date: string; workdays: number }): Promise<string>;
+export function calculateWorkday(req: { op: 'workdaysBetween'; from: string; to: string }): Promise<number>;
+export function calculateWorkday(req: { op: 'rollToWorkday'; date: string; direction: 1 | -1 }): Promise<string>;
+export function calculateWorkday(req: { op: 'isWorkday'; date: string }): Promise<boolean>;
+export function calculateWorkday(req: WorkdayCalcRequest): Promise<string | number | boolean> {
+  return call<{ result: string | number | boolean }>('/api/workday-calendar/calculate', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  }).then(r => r.result);
+}
+
 /** 待办四类（PRD 第 11 节），顶栏计数用；字段详见后端 views/work.ts */
 export interface TodoView {
   toReview: unknown[];

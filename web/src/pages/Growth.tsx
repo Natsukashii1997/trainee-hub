@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Sheet } from '../components/Layout';
 import {
@@ -995,12 +995,23 @@ export function HandoffNotes() {
 }
 function HandoffPage({ stationId }: { stationId: string }) {
   api.useDataVersion();
-  const { me } = useSession();
+  const { me, actor } = useSession();
   const say = useToast();
   const s = api.stationById(stationId);
   const note = s ? api.handoverOf(s.id) : undefined;
   const [pts, setPts] = useState<string[]>(() => [0, 1, 2].map(i => note?.points[i] ?? ''));
   const [msg, setMsg] = useState('');
+  const [serverDue, setServerDue] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!s) return;
+    let live = true;
+    setServerDue(undefined);
+    api.fetchHandoverDueAt(s.id).then(
+      d => { if (live && d) setServerDue(d); },
+      () => { /* 原型无后端时沿用本地回退 */ },
+    );
+    return () => { live = false; };
+  }, [s?.id, s?.endAt, actor?.id]);
   if (!s) return <GrowthSheet title="交接要点"><div className="card"><Empty size="lg" icon="search" title="找不到这一站">链接可能已失效，从带教看板或待办里重新进入。</Empty></div></GrowthSheet>;
   const now = api.now();
   const owner = api.userById(s.userId);
@@ -1009,7 +1020,7 @@ function HandoffPage({ stationId }: { stationId: string }) {
   const writer = api.stationMentorOf(s);
   const nextMentor = next ? api.stationMentorOf(next) : undefined;
   const exempt = !!next && nextMentor === writer;
-  const due = api.handoverDueAt(s.id);
+  const due = serverDue ?? api.handoverDueAt(s.id);
   const pos = api.stationTimePos(s);
   const late = !note && !exempt && !!next && pos === 'left' && !!due && Date.parse(now) > Date.parse(due);
   const canView = note ? api.canSeeHandover(me, note) : me.role === 'admin' || (me.id !== s.userId && api.isRelatedMentor(me, s.userId));

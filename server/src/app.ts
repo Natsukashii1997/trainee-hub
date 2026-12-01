@@ -6,7 +6,7 @@ import { CommandError, isCommandId, runCommand } from './commands/index.ts';
 import { DEMO_COOKIE } from './demo.ts';
 import { currentMigration } from './migrate.ts';
 import { runView } from './views/index.ts';
-import { createWorkdayCalendarEntry, deleteWorkdayCalendarEntry, listWorkdayCalendar, upsertWorkdayCalendarEntry } from './workdayCalendar.ts';
+import { calculateWorkday, createWorkdayCalendarEntry, deleteWorkdayCalendarEntry, listWorkdayCalendar, updateWorkdayCalendarEntry } from './workdayCalendar.ts';
 
 export interface Health {
   ok: boolean;
@@ -194,6 +194,17 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
           throw e;
         }
       }
+      if (pathname === '/api/workday-calendar/calculate') {
+        if (req.method !== 'POST') return send(res, 405, { error: '只支持 POST' });
+        const body = await readJson(req);
+        if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
+        try {
+          return send(res, 200, await calculateWorkday(pool, actor, body));
+        } catch (e) {
+          if (e instanceof CommandError) return send(res, e.status, { error: e.message });
+          throw e;
+        }
+      }
       if (pathname.startsWith('/api/workday-calendar/')) {
         const rawParam = pathname.slice('/api/workday-calendar/'.length);
         if (!rawParam || rawParam.includes('/')) return send(res, 404, { error: '没有这个接口' });
@@ -207,7 +218,7 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
           if (req.method === 'PUT') {
             const body = await readJson(req);
             if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
-            return send(res, 200, { entry: await upsertWorkdayCalendarEntry(pool, actor, dateParam, body) });
+            return send(res, 200, { entry: await updateWorkdayCalendarEntry(pool, actor, dateParam, body) });
           }
           if (req.method === 'DELETE') {
             return send(res, 200, await deleteWorkdayCalendarEntry(pool, actor, dateParam));

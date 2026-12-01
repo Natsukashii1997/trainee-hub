@@ -43,15 +43,25 @@ export function isValidMonth(ym: string): boolean {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(ym);
 }
 
+const ISO_WITH_TZ = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d+))?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+/** 校验带显式时区的 ISO 8601 时刻（避免无时区字符串按部署机器时区解释） */
+export function isValidIsoWithTz(iso: string): boolean {
+  const m = ISO_WITH_TZ.exec(iso);
+  if (!m || !isValidYmd(m[1])) return false;
+  return !Number.isNaN(Date.parse(iso));
+}
+
 function assertYmd(ymd: string): number {
   if (!isValidYmd(ymd)) throw new Error(`无效日期：${ymd}`);
   return Date.parse(`${ymd}T00:00:00Z`);
 }
 
 function parseIso(iso: string): number {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) throw new Error(`无效时刻：${iso}`);
-  return ms;
+  if (!isValidIsoWithTz(iso)) {
+    throw new Error(`无效时刻（需带显式时区，如 2026-11-05T18:00:00+08:00 或 Z）：${iso}`);
+  }
+  return Date.parse(iso);
 }
 
 const msYmd = (ms: number) => new Date(ms).toISOString().slice(0, 10); // 北京时间：毫秒已是北京自然日零点

@@ -1,8 +1,9 @@
-// 服务端工作日推算单元测试（issue #21）：跨周末、跨国庆长假、调休周末、负偏移、北京时间零点前后边界。
+// 服务端工作日推算单元测试（issue #21）：跨周末、跨国庆长假、调休周末、负偏移、北京时间零点前后边界、跨部署时区一致性。
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { describe, test } from 'node:test';
 import {
-  addDays, addWorkdays, atBj, bjHm, bjYmd, calendarEntry, daysBetween, isValidMonth, isValidYmd,
+  addDays, addWorkdays, atBj, bjHm, bjYmd, calendarEntry, daysBetween, isValidIsoWithTz, isValidMonth, isValidYmd,
   isWorkday, mondayOf, rollToWorkday, SAMPLE_WORKDAY_CALENDAR, shiftWorkdays, weekdayOf, workdaysBetween,
 } from './workday.ts';
 
@@ -121,5 +122,50 @@ describe('服务端工作日推算（北京时间）', () => {
     assert.equal(isValidMonth('2026-13'), false);
     assert.throws(() => isWorkday('2026-02-30', CAL), /无效日期/);
     assert.throws(() => shiftWorkdays('2026-11-05', 1.5, CAL), /整数/);
+    // 时刻必须带显式时区且为合法公历日期，拒绝无时区字符串避免受部署时区影响
+    assert.equal(isValidIsoWithTz('2026-11-05T18:00:00+08:00'), true);
+    assert.equal(isValidIsoWithTz('2026-11-05T10:00:00Z'), true);
+    assert.equal(isValidIsoWithTz('2026-11-05T18:00:00'), false);
+    assert.equal(isValidIsoWithTz('2026-11-05 18:00:00'), false);
+    assert.equal(isValidIsoWithTz('2026-11-05'), false);
+    assert.equal(isValidIsoWithTz('2026-02-30T10:00:00Z'), false);
+    assert.throws(() => addWorkdays('2026-11-05T18:00:00', 1, CAL), /显式时区/);
+    assert.throws(() => bjYmd('2026-11-05T18:00:00'), /显式时区/);
+    assert.throws(() => workdaysBetween('2026-11-05T18:00:00', '2026-11-06T18:00:00+08:00', CAL), /显式时区/);
+  });
+
+  test('跨部署时区一致：UTC / America/Los_Angeles / Asia/Shanghai 下结果完全相同且一律拒绝无时区输入', () => {
+    const script = `
+      import { addWorkdays, atBj, SAMPLE_WORKDAY_CALENDAR as CAL, workdaysBetween } from './server/src/workday.ts';
+      const out = {
+        tz: process.env.TZ,
+        bjOffset: addWorkdays('2026-11-05T18:00:00+08:00', 1, CAL),
+        utcIso: addWorkdays('2026-11-05T10:00:00Z', 1, CAL),
+        negOffset: addWorkdays('2026-11-05T05:00:00-05:00', 1, CAL),
+        midnightBetween: workdaysBetween('2026-11-06T15:59:59Z', '2026-11-08T16:00:00Z', CAL),
+        naiveRejected: false,
+      };
+      try {
+        addWorkdays('2026-11-05T18:00:00', 1, CAL);
+      } catch {
+        out.naiveRejected = true;
+      }
+      console.log(JSON.stringify(out));
+    `;
+    const expected = atBj('2026-11-06', '18:00');
+    for (const tz of ['UTC', 'America/Los_Angeles', 'Asia/Shanghai']) {
+      const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        env: { ...process.env, TZ: tz },
+        encoding: 'utf8',
+      }).trim();
+      const res = JSON.parse(stdout) as {
+        tz: string; bjOffset: string; utcIso: string; negOffset: string; midnightBetween: number; naiveRejected: boolean;
+      };
+      assert.equal(res.bjOffset, expected, `${tz}: +08:00`);
+      assert.equal(res.utcIso, expected, `${tz}: Z`);
+      assert.equal(res.negOffset, expected, `${tz}: -05:00`);
+      assert.equal(res.midnightBetween, 1, `${tz}: midnight boundary`);
+      assert.equal(res.naiveRejected, true, `${tz}: reject naive ISO`);
+    }
   });
 });
