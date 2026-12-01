@@ -78,26 +78,29 @@ export function Login() {
 }
 
 // =====================================================================
-// 还没做的页面：写明在第 3 步哪张 issue 实现（页面清单编号）
+// 还没做的页面（页面清单编号）：第一阶段要做的写明在哪张 issue 实现；
+// v3.0 冻结的（issue 为 null）不出现在导航里，路由先留着，第二阶段前重切时再定（总纲 12.3）
 // =====================================================================
-const PENDING: Record<string, { title: string; level: 'A' | 'B' | 'C'; issue: number; crumbs: Crumb[]; desc: string }> = {
-  P1: { title: '项目列表', level: 'A', issue: 45, crumbs: [{ label: '项目实践' }], desc: '项目名称、状态、主责、当前节点、受阻标记、项目带教；可创建项目。' },
-  P2: { title: '项目详情', level: 'A', issue: 45, crumbs: [{ label: '项目实践', to: '/projects' }], desc: '基本信息与验收条件、成员与项目带教、关键节点列表、关联的培养任务、最近反馈。' },
-  T5: { title: '阶段复盘', level: 'B', issue: 49, crumbs: [{ label: '培养成长' }], desc: '自评 5 问、带教结论；自动汇总项目、成果、反馈和证据覆盖。' },
-  K2: { title: '知识资料', level: 'B', issue: 49, crumbs: [{ label: '知识与工具', to: '/knowledge' }], desc: '资料卡片、四维标签筛选；模板与 SOP 筛选视图。' },
-  K3: { title: '业务案例', level: 'B', issue: 49, crumbs: [{ label: '知识与工具', to: '/knowledge' }], desc: '案例列表与详情：来源项目、方法、验证结果、已知限制。' },
-  K5: { title: 'FAQ', level: 'C', issue: 50, crumbs: [{ label: '知识与工具', to: '/knowledge' }], desc: '带教机器人审核入库的问答，随机器人接口一起做；骨架期只放占位。' },
-  M2: { title: '能力项', level: 'A', issue: 48, crumbs: [{ label: '管理', to: '/admin' }], desc: '能力项列表与版本；维护能力项（C18）。' },
+const PENDING: Record<string, { title: string; level: 'A' | 'B' | 'C'; issue: number | null; crumbs: Crumb[]; desc: string }> = {
+  P1: { title: '项目列表', level: 'A', issue: 74, crumbs: [{ label: '项目实践' }], desc: '项目名称、状态、主责、当前里程碑、受阻标记、项目带教；可创建项目。' },
+  P2: { title: '项目详情', level: 'A', issue: 73, crumbs: [{ label: '项目实践', to: '/projects' }], desc: '项目目标与验收条件、里程碑列表与状态；新建里程碑时写任务标准；项目结论与结项。' },
+  T5: { title: '阶段复盘', level: 'B', issue: null, crumbs: [{ label: '培养成长' }], desc: '自评 5 问、带教结论；自动汇总项目、成果、反馈和证据覆盖。' },
+  K2: { title: '知识资料', level: 'B', issue: null, crumbs: [{ label: '知识与工具' }], desc: '资料卡片、四维标签筛选；模板与 SOP 筛选视图。' },
+  K3: { title: '业务案例', level: 'B', issue: null, crumbs: [{ label: '知识与工具' }], desc: '案例列表与详情：来源项目、方法、验证结果、已知限制。' },
+  K5: { title: 'FAQ', level: 'C', issue: null, crumbs: [{ label: '知识与工具' }], desc: '带教机器人审核入库的问答，随机器人接口一起做。' },
+  M2: { title: '能力项', level: 'A', issue: null, crumbs: [{ label: '管理', to: '/admin' }], desc: '能力项列表与版本；维护能力项（C18）。' },
 };
 
 export function Pending({ page }: { page: keyof typeof PENDING }) {
   const p = PENDING[page];
   return (
     <Sheet crumbs={[...p.crumbs, { label: p.title }]}>
-      <PageHead kicker={<>{page}<i aria-hidden="true" />{p.level} 级</>} title={p.title} sub={p.desc} right={<MetaPill>第 3 步 #{p.issue}</MetaPill>} />
+      <PageHead kicker={<>{page}<i aria-hidden="true" />{p.level} 级</>} title={p.title} sub={p.desc} right={<MetaPill>{p.issue ? `#${p.issue}` : '第一阶段不做'}</MetaPill>} />
       <div className="bento">
         <section className="card s12" aria-label="还没做">
-          <Empty size="lg" icon="flag" title={`这一页在第 3 步 #${p.issue} 实现`}>导航已经按新结构排好，页面内容还没做。</Empty>
+          {p.issue
+            ? <Empty size="lg" icon="flag" title={`这一页在 #${p.issue} 实现`}>入口已经在导航里，页面内容还没做。</Empty>
+            : <Empty size="lg" icon="flag" title="第一阶段不做这一页">PRD v3.0 第一阶段只做任务闭环的 8 页，这一页先不出现在导航里，第二阶段前再定。</Empty>}
         </section>
       </div>
     </Sheet>

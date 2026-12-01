@@ -100,7 +100,6 @@ h1, h2, h3 { text-wrap: balance; }
 .nav a .t { width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--cs, var(--week-soft)); color: var(--ci, var(--week-ink)); }
 .nav a .t .ico { width: 14px; height: 14px; }
 .nav a.on { background: #fff; color: var(--ink); font-weight: 500; box-shadow: var(--sh-sm); }
-.nav a.dim { color: var(--mute); }
 .nav.sub a { height: 30px; font-size: 12.5px; }
 .nav.sub a .t { width: 22px; height: 22px; border-radius: 7px; }
 .nav.sub a .t .ico { width: 13px; height: 13px; }
@@ -111,7 +110,7 @@ h1, h2, h3 { text-wrap: balance; }
 .grp { margin: 18px 8px 6px; font-size: 11px; color: var(--mute); letter-spacing: .04em; }
 .grp.sm { margin: 10px 8px 3px; font-size: 10.5px; color: var(--faint); }
 .me { margin-top: 8px; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--r-lg); background: rgba(255,255,255,.7); box-shadow: 0 0 0 1px var(--line); transition: background var(--t); }
-.me:hover { background: #fff; }
+a.me:hover { background: #fff; }
 .me b { display: block; font-size: 13px; font-weight: 600; line-height: 1.3; }
 .me small { display: block; font-size: 11px; color: var(--mute); }
 
@@ -164,13 +163,6 @@ h1, h2, h3 { text-wrap: balance; }
 .ibtn { position: relative; width: 36px; height: 36px; border-radius: var(--r-md); display: grid; place-items: center; background: var(--glass-hi); box-shadow: var(--sh); color: var(--ink2); flex: none; transition: color var(--t), background var(--t); }
 .ibtn:hover { color: var(--ink); background: #fff; }
 .ibtn .badge { position: absolute; top: 8px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--due); box-shadow: 0 0 0 2px #fff; }
-/* 顶栏切面入口（日程、待办） */
-.tbtn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 10px 0 11px; border-radius: var(--r-md); background: var(--glass-hi); box-shadow: var(--sh); color: var(--ink2); font-size: 13px; white-space: nowrap; flex: none; transition: color var(--t), background var(--t), box-shadow var(--t); }
-.tbtn:hover { color: var(--ink); background: #fff; }
-.tbtn .ico { width: 15px; height: 15px; }
-.tbtn .n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 7px; display: grid; place-items: center; font-family: var(--num); font-size: 11.5px; font-weight: 700; color: var(--ink2); background: rgba(21,25,38,.06); }
-.tbtn .n.hot { color: #fff; background: var(--acc); box-shadow: 0 4px 10px -3px rgba(74,78,216,.6); }
-.tbtn.on { background: #fff; color: var(--acc-ink); font-weight: 500; box-shadow: 0 0 0 1.5px rgba(74,78,216,.35), 0 6px 16px -8px rgba(74,78,216,.5); }
 
 /* 二级标签（页面内导航） */
 .tabs { margin-top: 18px; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: rgba(21,25,38,.05); align-self: flex-start; }
