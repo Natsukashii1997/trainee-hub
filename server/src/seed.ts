@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import type { Actor } from './authorize.ts';
 import { runCommand } from './commands/index.ts';
+import { linkError } from './commands/kit.ts';
 import { createPool } from './db.ts';
 import { LOCK_KEY, migrate } from './migrate.ts';
 
@@ -109,6 +110,12 @@ export async function seedDemo(client: pg.PoolClient, inTransaction = false): Pr
     // 人员
     for (const u of USERS)
       await q("insert into app_user (id, name, role, is_admin, cohort_id, joined_on) values ($1, $2, $3, $4, case when $3 = 'trainee' then 'c-demo' end, $5)", [u.id, u.name, u.role, u.isAdmin, COHORT_START]);
+    const demoLogUrls = ['https://example.feishu.cn/docx/demo-lin-log', 'https://example.feishu.cn/docx/demo-xu-log'];
+    for (const logUrl of demoLogUrls) {
+      const problem = linkError(logUrl, 'log');
+      if (problem) throw new Error(problem);
+    }
+    await q("update app_user set log_url = case id when 'u-lin' then $1 when 'u-xu' then $2 end where id in ('u-lin', 'u-xu')", demoLogUrls);
 
     // 个人路径、站、培养任务
     for (const [user, stations] of Object.entries(STATIONS)) {
