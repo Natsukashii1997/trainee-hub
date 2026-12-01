@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import type pg from 'pg';
 import { createApp } from './app.ts';
-import { type Actor, authorize, COMMANDS, type CommandId, readScope } from './authorize.ts';
+import { type Actor, ADMIN_COMMANDS, authorize, COMMANDS, type CommandId, readScope } from './authorize.ts';
 import { createPool } from './db.ts';
 import { DEMO_COOKIE, resolveDemo } from './demo.ts';
 import { resetDemo } from './seed.ts';
@@ -128,12 +128,24 @@ describe('统一授权入口', () => {
     assert.equal(authorize(null, { kind: 'command', command: 'C01' }).ok, false);
   });
 
-  test('带教（含没有管理权限的）可执行全部命令、读全部数据', () => {
+  test('带教（含没有管理权限的）可执行发起方不是管理者的全部命令、读全部数据', () => {
     for (const actor of [zhou, wu]) {
-      for (const command of all) assert.equal(authorize(actor, { kind: 'command', command, traineeIds: ['u-xu'] }).ok, true, command);
+      for (const command of all.filter(c => !ADMIN_COMMANDS.has(c))) assert.equal(authorize(actor, { kind: 'command', command, traineeIds: ['u-xu'] }).ok, true, command);
       assert.equal(authorize(actor, { kind: 'read', traineeIds: ['u-lin', 'u-xu'] }).ok, true);
+      assert.equal(authorize(actor, { kind: 'read', mentorOnly: true }).ok, true);
       assert.equal(readScope(actor), null);
     }
+  });
+
+  test('发起方是管理者的命令（C17、C18）和管理区查询：只有有管理权限的带教能用（PRD 2.1、4.2）', () => {
+    assert.deepEqual([...ADMIN_COMMANDS].sort(), ['C17', 'C18']);
+    for (const command of ADMIN_COMMANDS) {
+      assert.equal(authorize(zhou, { kind: 'command', command, traineeIds: ['u-xu'] }).ok, true, command);
+      assert.deepEqual(authorize(wu, { kind: 'command', command, traineeIds: ['u-xu'] }), { ok: false, status: 403, reason: `只有管理者能执行「${COMMANDS[command]}」` });
+    }
+    assert.equal(authorize(zhou, { kind: 'read', adminOnly: true }).ok, true);
+    assert.deepEqual(authorize(wu, { kind: 'read', adminOnly: true }), { ok: false, status: 403, reason: '只有管理者能查看' });
+    assert.deepEqual(authorize(lin, { kind: 'read', adminOnly: true }), { ok: false, status: 403, reason: '只有管理者能查看' });
   });
 
   test('管培生执行带教命令被拒绝', () => {

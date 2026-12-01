@@ -1,6 +1,7 @@
 // A 级页面的查询入口（PRD 8.4、10.2、第 11 节；issue #42）：GET /api/views/…
 // 全部直接查事实对象，不存副本；每个查询都先过统一授权入口（shared.ts 的 need），列表用 readScope 裁剪。
 import type { Actor } from '../authorize.ts';
+import { members } from './admin.ts';
 import { path, profile, taskDetail, timeline } from './growth.ts';
 import { milestoneDetail, projectDetail, projectList } from './projects.ts';
 import { type Db, notFound } from './shared.ts';
@@ -22,6 +23,7 @@ const ROUTES: [RegExp, View][] = [
   [/^tasks\/([^/]+)$/, taskDetail],
   [/^people\/([^/]+)$/, profile],
   [/^people\/([^/]+)\/timeline$/, timeline],
+  [/^admin\/members$/, members],
 ];
 
 /** 执行一个查询；没有这个查询时抛 404 */

@@ -310,6 +310,55 @@ describe('成长档案与成长时间线', () => {
   });
 });
 
+describe('成员与带教关系（第 7 页 M1，issue #48）', () => {
+  const byId = (body: Any, id: string) => body.members.find((m: Any) => m.id === id);
+  const rel = (list: Any[]) => list.map((r: Any) => [r.id, r.scope, r.mentorId, r.state]);
+
+  test('管理者看到全部成员、每人的带教关系（范围、对象、起止、状态）和可选的带教、站、项目', async () => {
+    const v = await view(zhou, 'admin/members');
+    assert.match(v.today, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(pick(v.members, 'id').sort(), ['u-lin', 'u-wu', 'u-xu', 'u-zhou']);
+    assert.deepEqual(pick(v.mentors, 'id').sort(), ['u-wu', 'u-zhou']);
+    const lin_ = byId(v, 'u-lin');
+    assert.deepEqual([lin_.role, lin_.isAdmin, lin_.cohort], ['trainee', false, '2026 秋季班（示例）']);
+    assert.deepEqual(rel(lin_.relations), [['mt-1', 'all', 'u-zhou', 'active']]);
+    assert.deepEqual(pick(lin_.projects, 'id'), ['pj-1']);
+    assert.ok(lin_.stations.length > 0 && lin_.stations.every((s: Any) => s.id.startsWith('s-lin-')));
+    const xu_ = byId(v, 'u-xu');
+    assert.deepEqual(rel(xu_.relations), [['mt-2', 'all', 'u-zhou', 'active'], ['mt-3', 'station', 'u-wu', 'ended'], ['mt-4', 'project', 'u-wu', 'active']]);
+    const mt3 = xu_.relations[1];
+    assert.deepEqual([mt3.stationId, mt3.startDate, mt3.endDate], ['s-xu-3', '2026-10-15', '2026-11-11']);
+    assert.ok(mt3.stationName);
+    assert.equal(xu_.relations[2].projectName, '渠道转化复盘');
+    assert.deepEqual(pick(xu_.projects, 'id').sort(), ['pj-1', 'pj-2']);
+    // 带教一行只列在带的关系（已结束的不列）
+    const wu_ = byId(v, 'u-wu');
+    assert.deepEqual([wu_.role, wu_.isAdmin, wu_.station], ['mentor', false, null]);
+    assert.deepEqual(rel(wu_.relations), [['mt-4', 'project', 'u-wu', 'active']]);
+    assert.deepEqual(rel(byId(v, 'u-zhou').relations), [['mt-1', 'all', 'u-zhou', 'active'], ['mt-2', 'all', 'u-zhou', 'active']]);
+  });
+
+  test('更换带教后：旧关系当天显示为已结束，新关系生效；以后开始的显示为将开始', async () => {
+    await run(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'all' });
+    const v = await view(zhou, 'admin/members');
+    const lin_ = byId(v, 'u-lin');
+    assert.deepEqual(lin_.relations.map((r: Any) => [r.mentorId, r.state]), [['u-wu', 'active'], ['u-zhou', 'ended']]);
+    assert.equal(lin_.relations[1].endDate, v.today);
+    assert.equal(lin_.relations[0].endDate, null);
+    const tomorrow = (await pool.query("select to_char((now() at time zone 'Asia/Shanghai')::date + 1, 'YYYY-MM-DD') as d")).rows[0].d;
+    await run(zhou, 'C17', { mentorId: 'u-zhou', traineeId: 'u-xu', scope: 'project', projectId: 'pj-2', startDate: tomorrow });
+    const xu_ = byId(await view(zhou, 'admin/members'), 'u-xu');
+    const pj2 = xu_.relations.filter((r: Any) => r.projectId === 'pj-2').map((r: Any) => [r.mentorId, r.state, r.startDate, r.endDate]);
+    assert.deepEqual(pj2, [['u-zhou', 'future', tomorrow, null], ['u-wu', 'active', '2026-11-01', tomorrow]]);
+  });
+
+  test('只有管理者能看：管培生、没有管理权限的带教都被拒绝', async () => {
+    await denied(() => view(lin, 'admin/members'), 403, /只有管理者能查看/);
+    await denied(() => view(xu, 'admin/members'), 403, /只有管理者能查看/);
+    await denied(() => view(wu, 'admin/members'), 403, /只有管理者能查看/);
+  });
+});
+
 describe('查询都经过统一授权入口', () => {
   test('管培生只能看自己的数据和自己参与的项目', async () => {
     await denied(() => view(lin, 'people/u-xu'), 403, /只能查看自己的数据/);

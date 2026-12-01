@@ -23,7 +23,7 @@ const AssetDetail = lazy(() => import('./pages/AI').then(m => ({ default: m.Asse
 const SubmitAsset = lazy(() => import('./pages/AI').then(m => ({ default: m.SubmitAsset })));
 const Profile = lazy(() => import('./pages/Team').then(m => ({ default: m.Profile })));
 const ReviewQueue = lazy(() => import('./pages/Admin').then(m => ({ default: m.ReviewQueue })));
-const MembersAdmin = lazy(() => import('./pages/Admin').then(m => ({ default: m.MembersAdmin })));
+const MembersAdmin = lazy(() => import('./pages/Members').then(m => ({ default: m.MembersAdmin })));
 const PathEditor = lazy(() => import('./pages/Admin').then(m => ({ default: m.PathEditor })));
 const CohortAdmin = lazy(() => import('./pages/Admin').then(m => ({ default: m.CohortAdmin })));
 const RotationAdmin = lazy(() => import('./pages/Admin').then(m => ({ default: m.RotationAdmin })));

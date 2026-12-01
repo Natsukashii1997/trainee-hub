@@ -199,7 +199,6 @@
 | `postponeStation(stationId, workdays, reason, actor)` | 管理员；已开始的站只顺延结束日，之后各站一起后移；未开始的任务按新日期重排、留痕 | 4.1、4.5 |
 | `swapStations(stationIdA, stationIdB, reason, actor)` | 管理员；两站都未开始，交换时间段，任务随站重排 | 4.1、4.5 |
 | `changeStationMentor(stationId, mentorId \| undefined, reason, actor)` | 管理员；换站带教或后补，未关闭的 R02、R06、R08、R09 改派 | 4.2 |
-| `setMainMentor(userId, mentorId \| undefined, actor)` | 管理员；空 = 管理员担任 | 2 |
 | `stopTraining(userId, reason, actor)` | 管理员；中止培养，待办撤销、指标剔除 | 3.4、13 |
 | `setRole(userId, role, actor?)` | 管理员指定角色（关闭 R01） | 2 |
 | `firstLogin(openId, name): User` | 模拟首次飞书登录：预置名单里的人直接成为管培生，否则是同事（进 R01） | 2 |
@@ -228,7 +227,7 @@
 | `timeProgress(userId)` | `progressOf(userId).time` |
 | `moduleState(userId, moduleId)` | `stationTimePos(station)` + `stationSettle(station)`，或 `stationsProgress(userId)` |
 | `onTimeRate(offset)` | `onTimePassRate()`（口径已改为 PRD 13 新口径） |
-| `setMentor(userId, mentorId)` | `changeStationMentor` / `setMainMentor` |
+| `setMentor(userId, mentorId)` | `changeStationMentor`；全程（主）带教改由后端 C17 指定（成员与带教页，A 级） |
 | `assignRotation(...)` | `postponeStation` / `swapStations` / `changeStationMentor` |
 | `calendarOf(userId)` | 跟岗、1:1 一期不进工作台；用 `myWeek` / `myMentees` |
 | `nextEvent` | `nextTeamEvent()` |

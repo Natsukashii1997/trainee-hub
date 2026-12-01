@@ -1,7 +1,8 @@
 // 统一授权入口（PRD 2.3、16）：所有业务命令和查询都先经过 authorize()，第二轮的对象级规则（PRD 下篇 R1）也只加在这里。
-// 骨架期只有两条规则：
-//   1. 带教（含管理者）可执行全部命令、读取全部数据；
-//   2. 管培生只能执行「发起方」含管培生的命令（PRD 4.2），且只能针对与本人相关的对象；
+// 骨架期只有三条规则：
+//   1. 带教（含管理者）可执行全部命令、读取全部数据，只有「发起方」是管理者的命令和只给管理者看的查询除外；
+//   2. 「发起方」是管理者的命令（PRD 4.2：C17、C18）和管理区的查询，只有有管理权限的带教能用（PRD 2.1）；
+//   3. 管培生只能执行「发起方」含管培生的命令（PRD 4.2），且只能针对与本人相关的对象；
 //      查询只返回本人的数据、本人参与的项目和全员可见的内容。
 
 export interface Actor {
@@ -25,11 +26,15 @@ export type CommandId = keyof typeof COMMANDS;
 /** 「发起方」列里含管培生（含项目成员、主责管培生、行动负责人）的命令 */
 const TRAINEE_COMMANDS = new Set<CommandId>(['C01', 'C03', 'C04', 'C06', 'C07', 'C09', 'C10', 'C12', 'C14', 'C19']);
 
+/** 「发起方」只有管理者的命令（PRD 4.2） */
+export const ADMIN_COMMANDS = new Set<CommandId>(['C17', 'C18']);
+
 export type Access =
   /** 执行业务命令；traineeIds 是这个对象相关的管培生（如项目成员、任务所属人），新建时可不传 */
   | { kind: 'command'; command: CommandId; traineeIds?: string[] }
-  /** 读某位或某几位管培生的个人数据；不传 traineeIds 表示全员可见的内容；mentorOnly 表示只给带教看的内容（如决策看板） */
-  | { kind: 'read'; traineeIds?: string[]; mentorOnly?: boolean };
+  /** 读某位或某几位管培生的个人数据；不传 traineeIds 表示全员可见的内容；mentorOnly 表示只给带教看的内容（如决策看板）；
+      adminOnly 表示只给管理者看的内容（如成员与带教关系） */
+  | { kind: 'read'; traineeIds?: string[]; mentorOnly?: boolean; adminOnly?: boolean };
 
 export type Decision = { ok: true } | { ok: false; status: 401 | 403; reason: string };
 
@@ -38,7 +43,12 @@ const deny = (status: 401 | 403, reason: string): Decision => ({ ok: false, stat
 /** 唯一的授权判断 */
 export function authorize(actor: Actor | null, access: Access): Decision {
   if (!actor) return deny(401, '未登录');
-  if (actor.role === 'mentor') return { ok: true };
+  if (actor.role === 'mentor') {
+    if (actor.isAdmin) return { ok: true };
+    if (access.kind === 'command' && ADMIN_COMMANDS.has(access.command)) return deny(403, `只有管理者能执行「${COMMANDS[access.command]}」`);
+    if (access.kind === 'read' && access.adminOnly) return deny(403, '只有管理者能查看');
+    return { ok: true };
+  }
 
   const related = !access.traineeIds || access.traineeIds.includes(actor.id);
   if (access.kind === 'command') {
@@ -46,6 +56,7 @@ export function authorize(actor: Actor | null, access: Access): Decision {
     if (!related) return deny(403, '只能操作与自己相关的对象');
     return { ok: true };
   }
+  if (access.adminOnly) return deny(403, '只有管理者能查看');
   if (access.mentorOnly) return deny(403, '只有带教能查看');
   if (!related) return deny(403, '只能查看自己的数据');
   return { ok: true };

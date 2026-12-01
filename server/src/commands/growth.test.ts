@@ -35,6 +35,7 @@ beforeEach(() => resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url));
 const lin: Actor = { id: 'u-lin', name: '林夏', role: 'trainee', isAdmin: false };
 const xu: Actor = { id: 'u-xu', name: '许诺', role: 'trainee', isAdmin: false };
 const zhou: Actor = { id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true };
+const wu: Actor = { id: 'u-wu', name: '吴桐', role: 'mentor', isAdmin: false };
 
 const run = <T = Record<string, unknown>>(actor: Actor | null, command: CommandId, input: Record<string, unknown>) => runCommand(pool, actor, command, input) as Promise<T>;
 const one = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await pool.query(sql, params)).rows[0] as T;
@@ -132,6 +133,14 @@ describe('C17 指定或更换带教', () => {
     await rejects(() => run(zhou, 'C17', { mentorId: 'u-wu', traineeId: 'u-xu', scope: 'team' }), 400, /范围只能是/);
     await rejects(() => run(lin, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'all' }), 403, /管培生不能执行/);
   });
+
+  test('只有管理者能执行：没有管理权限的带教被拒绝，关系和事件都不变（PRD 4.2）', async () => {
+    const count = async () => (await one<{ n: number }>("select (select count(*) from mentorship)::int + (select count(*) from event_log where type = 'C17')::int as n")).n;
+    const before = await count();
+    await rejects(() => run(wu, 'C17', { mentorId: 'u-wu', traineeId: 'u-lin', scope: 'all' }), 403, /只有管理者能执行「指定或更换带教」/);
+    assert.equal(await count(), before);
+    assert.equal((await one<{ end_date: string | null }>("select end_date from mentorship where id = 'mt-1'")).end_date, null);
+  });
 });
 
 describe('C18 维护能力项', () => {
@@ -158,6 +167,7 @@ describe('C18 维护能力项', () => {
     await rejects(() => run(zhou, 'C18', { description: 'x' }), 400, /缺少「能力项名称」/);
     await rejects(() => run(zhou, 'C18', { retire: true }), 400, /停用时要指定/);
     await rejects(() => run(zhou, 'C18', { itemId: 'ci-x', name: 'x' }), 404, /没有这个能力项/);
+    await rejects(() => run(wu, 'C18', { name: '数据分析' }), 403, /只有管理者能执行「维护能力项」/);
     await rejects(() => run(lin, 'C18', { name: '新能力' }), 403, /管培生不能执行「维护能力项」/);
   });
 });

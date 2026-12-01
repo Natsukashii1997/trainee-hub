@@ -268,16 +268,6 @@ export function changeStationMentor(stationId: string, mentorId: string | undefi
   commit();
 }
 
-/** 设或取消主带教（空 = 管理员担任） */
-export function setMainMentor(userId: string, mentorId: string | undefined, actor: User) {
-  if (!isAdmin(actor)) fail('只有管理员能指定主带教');
-  const p = pathOf(userId) ?? fail('还没有个人路径');
-  const from = p.mainMentorId;
-  p.mainMentorId = mentorId;
-  logEvent({ type: 'path.mainMentorChanged', subjectType: 'path', subjectId: p.id, personId: userId, actorId: actor.id, source: 'web', visibility: 'restricted', payload: { from, to: mentorId } });
-  commit();
-}
-
 /** 中止培养：未关闭的待办全部撤销，指标分母剔除 */
 export function stopTraining(userId: string, reason: string, actor: User) {
   if (!isAdmin(actor)) fail('只有管理员能操作');
