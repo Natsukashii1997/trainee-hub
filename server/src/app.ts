@@ -6,6 +6,7 @@ import { CommandError, isCommandId, runCommand } from './commands/index.ts';
 import { DEMO_COOKIE } from './demo.ts';
 import { currentMigration } from './migrate.ts';
 import { runView } from './views/index.ts';
+import { calculateWorkday, createWorkdayCalendarEntry, deleteWorkdayCalendarEntry, listWorkdayCalendar, updateWorkdayCalendarEntry } from './workdayCalendar.ts';
 
 export interface Health {
   ok: boolean;
@@ -107,7 +108,8 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
     try {
       const refused = checkSource(req);
       if (refused) return send(res, 403, { error: refused });
-      const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const { pathname } = url;
       if (pathname === '/api/health') {
         if (req.method !== 'GET') return send(res, 405, { error: '只支持 GET' });
         const health = await readHealth(pool);
@@ -165,6 +167,67 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
           return send(res, 200, { result: await runView(pool, actor as Actor, pathname.slice('/api/views/'.length)) });
         } catch (e) {
           if (e instanceof CommandError) return send(res, e.status, { error: e.message });
+          throw e;
+        }
+      }
+      // 工作日日历（issue #21）：所有已登录成员可读（可按 month / from / to 过滤）；只有管理员可增删改
+      if (pathname === '/api/workday-calendar') {
+        try {
+          if (req.method === 'GET') {
+            return send(res, 200, await listWorkdayCalendar(pool, actor, {
+              month: url.searchParams.get('month'),
+              from: url.searchParams.get('from'),
+              to: url.searchParams.get('to'),
+            }));
+          }
+          if (req.method === 'POST') {
+            const body = await readJson(req);
+            if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
+            return send(res, 201, { entry: await createWorkdayCalendarEntry(pool, actor, body) });
+          }
+          return send(res, 405, { error: '只支持 GET 或 POST' });
+        } catch (e) {
+          if (e instanceof CommandError) return send(res, e.status, { error: e.message });
+          const code = (e as { code?: string }).code;
+          if (code === '23505') return send(res, 409, { error: '这一天已有记录，同一天只能有一条' });
+          if (code?.startsWith('23')) return send(res, 409, { error: '数据不符合约束，没有写入' });
+          throw e;
+        }
+      }
+      if (pathname === '/api/workday-calendar/calculate') {
+        if (req.method !== 'POST') return send(res, 405, { error: '只支持 POST' });
+        const body = await readJson(req);
+        if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
+        try {
+          return send(res, 200, await calculateWorkday(pool, actor, body));
+        } catch (e) {
+          if (e instanceof CommandError) return send(res, e.status, { error: e.message });
+          throw e;
+        }
+      }
+      if (pathname.startsWith('/api/workday-calendar/')) {
+        const rawParam = pathname.slice('/api/workday-calendar/'.length);
+        if (!rawParam || rawParam.includes('/')) return send(res, 404, { error: '没有这个接口' });
+        let dateParam: string;
+        try {
+          dateParam = decodeURIComponent(rawParam);
+        } catch {
+          return send(res, 400, { error: '日期的 URL 编码不合法' });
+        }
+        try {
+          if (req.method === 'PUT') {
+            const body = await readJson(req);
+            if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
+            return send(res, 200, { entry: await updateWorkdayCalendarEntry(pool, actor, dateParam, body) });
+          }
+          if (req.method === 'DELETE') {
+            return send(res, 200, await deleteWorkdayCalendarEntry(pool, actor, dateParam));
+          }
+          return send(res, 405, { error: '只支持 PUT 或 DELETE' });
+        } catch (e) {
+          if (e instanceof CommandError) return send(res, e.status, { error: e.message });
+          const code = (e as { code?: string }).code;
+          if (code?.startsWith('23')) return send(res, 409, { error: '数据不符合约束，没有写入' });
           throw e;
         }
       }

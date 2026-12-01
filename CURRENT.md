@@ -27,6 +27,45 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 返修 #21（PR #89 第 2 轮审查）：修复日程页条件返回后的 React hooks 顺序并补组件回归测试（2026-12-02，Antigravity，按审查方 claude 意见返修 PR #89；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 03:50`。来由：按 PR #89 第二轮独立审查（claude）的 2 项 React hooks 违规意见返修。
+- 改了哪些文件：
+  - `web/src/pages/Schedule.tsx`：将 `ScheduleWeek` 中的 `useState(nextStationWorkdays)` 与 `useEffect` 挪到 `if (!w)` 提前返回之前（无权限或无下一站时在 effect 内清空并返回）；将 `ScheduleRotation` 中的 `useState(nextSwitchWorkdays)` 与 `useEffect` 挪到 `if (!hasPeriods)` 提前返回之前，并在顶部按需计算 `nextSwitch`，避免身份切换或排期空/非空切换时触发 React hooks 数量不匹配崩溃。
+  - `web/src/pages/WorkdayCalendar.test.tsx`：给测试桩补 `POST /api/demo/login` 并在 `afterEach` 清理 `localStorage`；新增 3 条回归测试覆盖「我的本周」管培生 ↔ 带教/管理员双向原地切换身份不崩溃，以及「轮岗排期」排期数据空 ↔ 非空切换不崩溃且正常触发服务端推算。
+  - `CURRENT.md`：顶部补记本轮交接。
+- 测试：`npm test` 原样结果：vitest `Test Files  16 passed (16)`、`Tests  184 passed (184)`；后端 `ℹ pass 147` / `ℹ fail 0`；交接格式与规则检查 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run typecheck` 通过；`npm run build` 通过（`✓ built in 342ms`）。
+- 验证：本机隔离测试库（`127.0.0.1:5433` `trainee_hub_test`）跑全量前后端测试、类型检查与构建；前端 vitest + jsdom 覆盖身份双向切换与排期空/非空切换。
+- 截图：无（未开启浏览器预览）。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：同类排查了本 PR 改动的全部前端组件（`web/src/pages/Schedule.tsx`、`web/src/pages/Growth.tsx`、`web/src/pages/Admin.tsx` 中的 `HandoffPage`、`StationDrawer`、`WorkdayCalendar` 等全部 hooks 调用），确认其余 hooks 均位于组件顶部提前返回之前。
+- 本轮新坑：无。
+
+## 返修 #21（PR #89）：统一服务端工作日推算、修复切月旧数据与编辑复活、强制时区并保留换站日标记（2026-12-02，Antigravity，续做 PR #89 审查意见；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 03:29`。来由：按 PR #89 第一轮独立审查（codex）的 5 项必改意见返修。
+- 改了哪些文件：
+  - `server/src/workday.ts`、`server/src/workday.test.ts`：`parseIso` 新增 `isValidIsoWithTz` 校验，要求时刻带显式时区（`Z` 或 `±HH:MM`）且为合法公历日期，消除无时区字符串按部署机器时区解释的偏差；补 `UTC` / `America/Los_Angeles` / `Asia/Shanghai` 子进程跨时区测试。
+  - `server/src/workdayCalendar.ts`、`server/src/app.ts`、`server/src/workdayCalendar.test.ts`：`PUT /api/workday-calendar/:date` 改为 `updateWorkdayCalendarEntry`，只更新现存记录，目标不存在或已被另一标签页删除时返回 404 且不写库不写事件；新增 `POST /api/workday-calendar/calculate` 统一服务端推算接口（支持 `addWorkdays` / `shiftWorkdays` / `workdaysBetween` / `rollToWorkday` / `isWorkday`），按数据库最新日历实时推算并补回归与复算集成测试。
+  - `web/src/data/server.ts`、`web/src/data/api.ts`、`web/src/data/README.md`、`web/src/pages/Admin.tsx`、`web/src/pages/Growth.tsx`、`web/src/pages/Schedule.tsx`、`web/src/pages/WorkdayCalendar.test.tsx`：前端新增 `calculateWorkday` 与 `fetchHandoverDueAt`；管理页「按当前日历推算」、排期调整抽屉、交接要点页（`HandoffPage`）及日程换站倒计时统一调用 `/api/workday-calendar/calculate`（无后端原型单测回退本地计算）；工作日日历页严格校验返回月份与所选月份一致，读取中或读取失败时不显示上月记录并禁用添加/编辑/删除与日历格点击；保留管理员视角的月历换站日标记与图例；补齐 6 项前端集成/回归测试（含新增 2026-11-27 假期后交接要点页复算为 11.30）。
+- 测试：`npm test` 原样结果：vitest `Test Files  16 passed (16)`、`Tests  181 passed (181)`；后端 `ℹ pass 147` / `ℹ fail 0`；交接格式与规则检查 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run typecheck` 通过；`npm run build` 通过（`✓ built in 334ms`）。
+- 验证：本机隔离测试库（`127.0.0.1:5433` `trainee_hub_test`）跑全量前后端测试与跨时区子进程测试；前端 vitest + jsdom 覆盖新增 11-27 假期后交接页复算、切月失败/加载中禁用、旧表单编辑 404、管理员换站日标记与非管理员隐藏。
+- 截图：无（未开启浏览器预览）。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：同类排查了 `server/src/commands/kit.ts`（已强制显式时区）及前端调用 `workdayCalendar()` / `workdaysBetween` 的业务页面（一并接入 `AdjustDrawer`、`HandoffPage`、`Schedule.tsx` 倒计时）；前端内存规则引擎 `web/src/data/rules.ts`、`actions.ts` 属同步 B 级原型数据层，未越界重构。
+- 本轮新坑：无。
+
+## 完成 #21：工作日日历后端持久化、推算工具与管理页接通（2026-12-02，Antigravity，夜间任务授权完成 issue #21 并开 PR；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 00:37`（`date '+%F %H:%M'` 记录）。来由：完成 GitHub issue #21「工作日日历」，为后续截止规则与顺延提供服务端真数据与统一北京时间工作日推算。
+- 改了哪些文件：`server/migrations/0005_workday_calendar.sql`（新建 `workday_calendar` 表：`date` 主键保证同一天只有一条、`is_workday`、`name` 非空、`is_sample` 示例标记及维护留痕）；`server/src/workday.ts`（新建服务端北京时间工作日推算工具 `isWorkday` / `shiftWorkdays` / `addWorkdays` / `rollToWorkday` / `workdaysBetween`、`isValidYmd` / `isValidMonth`、数据库实时推算辅助及 2026 Q4–2027 年初示例数据常量）；`server/src/seed.ts`（`seedDemo` 写入标明 `is_sample = true` 的示例假期与调休数据）；`server/src/authorize.ts`（统一授权入口新增 `kind: 'admin'` 管理员写权限判断，普通带教与管培生均 403）；`server/src/workdayCalendar.ts` 与 `server/src/app.ts`（新增 `/api/workday-calendar` 按月/按范围读取与管理员增删改接口，写操作入 `event_log`、不自动改动已落成任务/里程碑截止）；`server/src/workday.test.ts` 与 `server/src/workdayCalendar.test.ts`（覆盖跨周末、跨国庆、调休周末、负偏移、北京时间零点边界、表约束、权限矩阵与日历改动生效边界）；`web/src/data/server.ts`、`web/src/data/README.md`、`web/src/pages/Admin.tsx`、`web/src/pages/WorkdayCalendar.test.tsx`（`/admin/calendar` 接真实后端，支持按月查看、快捷跳转、示例标记与管理员抽屉增删改，非管理员只读查看）。
+- 测试：`npm test` 原样结果：vitest `Test Files  16 passed (16)` `Tests  177 passed (177)`；后端 `ℹ pass 145` / `ℹ fail 0`；交接格式与规则检查 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run typecheck` 通过；`npm run build` 通过（`✓ built in 382ms`）。
+- 验证：本机隔离测试库（`127.0.0.1:5433` `trainee_hub_test`）跑全量前后端测试与构建；前端页面经 vitest + jsdom 测试管理员增删改与非管理员只读。
+- 截图：无（按 V3 柔光既有组件改造原 `/admin/calendar` 页，未开启浏览器预览）。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：① PRD v2.1/v3.0 未给工作日日历分配 Cxx 命令号，因此新增 `/api/workday-calendar` REST 接口并在 `authorize.ts` 新增 `kind: 'admin'`，保留既有 20 条命令与骨架测试不冲突；② 同类搜索检查了 `web/src/lib/workday.ts`、`server/src/commands/growth.ts` 与所有 `workdayCalendar` 引用，前端其余 B 级原型页仍读内存示例数据，本次不越界改动，`growth.ts` 日期校验属安全审计 L01 待常浩定，本次未动。
+- 本轮新坑：无。
+
 ## 修 #85：首页「本周」测试不再随今天是哪天变（2026-11-30，Claude，agent-kit 深度梳理第 8 项会话派来，任务点名修 #85 并合并；已提交到 `claude/85-week-test-dates`、PR 待合并、无需发布）
 
 - 时间：开工 `2026-11-30 10:20`。来由：11-30 起 main 上 `views.test.ts`「管培生首页 v3.0」失败（种子 ms-1-2 截止 `2026-12-04` 落进本周），挡住所有 PR 的 CI，包括 #84。

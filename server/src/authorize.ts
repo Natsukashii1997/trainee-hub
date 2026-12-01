@@ -29,7 +29,9 @@ export type Access =
   /** 执行业务命令；traineeIds 是这个对象相关的管培生（如项目成员、任务所属人），新建时可不传 */
   | { kind: 'command'; command: CommandId; traineeIds?: string[] }
   /** 读某位或某几位管培生的个人数据；不传 traineeIds 表示全员可见的内容；mentorOnly 表示只给带教看的内容（如决策看板） */
-  | { kind: 'read'; traineeIds?: string[]; mentorOnly?: boolean };
+  | { kind: 'read'; traineeIds?: string[]; mentorOnly?: boolean }
+  /** 管理员维护类写操作（如工作日日历增删改，issue #21）：必须有管理权限（isAdmin = true） */
+  | { kind: 'admin'; action?: string };
 
 export type Decision = { ok: true } | { ok: false; status: 401 | 403; reason: string };
 
@@ -38,6 +40,10 @@ const deny = (status: 401 | 403, reason: string): Decision => ({ ok: false, stat
 /** 唯一的授权判断 */
 export function authorize(actor: Actor | null, access: Access): Decision {
   if (!actor) return deny(401, '未登录');
+  if (access.kind === 'admin') {
+    if (!actor.isAdmin) return deny(403, access.action ? `只有管理员可以${access.action}` : '需要管理员权限');
+    return { ok: true };
+  }
   if (actor.role === 'mentor') return { ok: true };
 
   const related = !access.traineeIds || access.traineeIds.includes(actor.id);

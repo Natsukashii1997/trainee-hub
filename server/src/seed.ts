@@ -9,6 +9,7 @@ import type { Actor } from './authorize.ts';
 import { runCommand } from './commands/index.ts';
 import { createPool } from './db.ts';
 import { LOCK_KEY, migrate } from './migrate.ts';
+import { SAMPLE_WORKDAY_CALENDAR } from './workday.ts';
 
 /** 能不能运行初始化脚本：不能时返回中文原因，能时返回 null */
 export function demoRefusal(env: Record<string, string | undefined>, url: string | undefined): string | null {
@@ -157,6 +158,11 @@ export async function seedDemo(client: pg.PoolClient, inTransaction = false): Pr
     // 能力项：季度答辩的「4+1 主线」（起始框架，可增删）
     const items = ['公司、行业与导师侧认知', '用户与服务链路认知', '实际项目推进与交付', '营销线', 'AI 使用与人机协同'];
     for (const [i, name] of items.entries()) await q('insert into competency_item (id, no, name) values ($1, $2, $3)', [`ci-${i + 1}`, i + 1, name]);
+
+    // 工作日日历示例数据（2026 Q4–2027 年初：中秋、国庆、调休、元旦；标明为示例）
+    for (const w of SAMPLE_WORKDAY_CALENDAR) {
+      await q('insert into workday_calendar (date, is_workday, name, is_sample) values ($1::date, $2, $3, true)', [w.date, w.workday, w.name]);
+    }
 
     // 事件日志：示例数据本身也留痕，来源记为初始化脚本
     await q("insert into event_log (type, subject_type, subject_id, actor_id, source, project_id, occurred_at) values ('C01', 'project', 'pj-1', 'u-lin', 'script', 'pj-1', '2026-10-19T02:00:00Z'), ('C02', 'project', 'pj-1', 'u-zhou', 'script', 'pj-1', '2026-10-20T02:00:00Z'), ('C01', 'project', 'pj-2', 'u-xu', 'script', 'pj-2', '2026-11-06T02:00:00Z')");

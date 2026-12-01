@@ -50,6 +50,55 @@ export const view = <T>(route: string) => call<{ result: T }>(`/api/views/${rout
 export const command = <T = Record<string, unknown>>(id: string, input: Record<string, unknown>) =>
   call<{ result: T }>(`/api/commands/${id}`, { method: 'POST', body: JSON.stringify(input) }).then(r => r.result);
 
+/** 工作日日历例外（issue #21）：后端 workday_calendar 表 */
+export interface WorkdayCalendarEntry {
+  date: string;
+  workday: boolean;
+  name: string;
+  isSample: boolean;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+export interface WorkdayCalendarResponse {
+  entries: WorkdayCalendarEntry[];
+  hasSample: boolean;
+  month: string | null;
+}
+export const fetchWorkdayCalendar = (params?: { month?: string; from?: string; to?: string }) => {
+  const qs = new URLSearchParams();
+  if (params?.month) qs.set('month', params.month);
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return call<WorkdayCalendarResponse>(`/api/workday-calendar${suffix}`);
+};
+export const createWorkdayEntry = (input: { date: string; workday: boolean; name: string }) =>
+  call<{ entry: WorkdayCalendarEntry }>('/api/workday-calendar', { method: 'POST', body: JSON.stringify(input) }).then(r => r.entry);
+export const saveWorkdayEntry = (date: string, input: { workday: boolean; name: string }) =>
+  call<{ entry: WorkdayCalendarEntry }>(`/api/workday-calendar/${encodeURIComponent(date)}`, { method: 'PUT', body: JSON.stringify(input) }).then(r => r.entry);
+export const deleteWorkdayEntry = (date: string) =>
+  call<{ deleted: true; date: string }>(`/api/workday-calendar/${encodeURIComponent(date)}`, { method: 'DELETE' });
+
+export type WorkdayCalcRequest =
+  | { op: 'addWorkdays'; from: string; workdays: number }
+  | { op: 'shiftWorkdays'; date: string; workdays: number }
+  | { op: 'workdaysBetween'; from: string; to: string }
+  | { op: 'rollToWorkday'; date: string; direction: 1 | -1 }
+  | { op: 'isWorkday'; date: string };
+
+/** 服务端统一工作日推算（POST /api/workday-calendar/calculate）：按数据库当前日历实时计算 */
+export function calculateWorkday(req: { op: 'addWorkdays'; from: string; workdays: number }): Promise<string>;
+export function calculateWorkday(req: { op: 'shiftWorkdays'; date: string; workdays: number }): Promise<string>;
+export function calculateWorkday(req: { op: 'workdaysBetween'; from: string; to: string }): Promise<number>;
+export function calculateWorkday(req: { op: 'rollToWorkday'; date: string; direction: 1 | -1 }): Promise<string>;
+export function calculateWorkday(req: { op: 'isWorkday'; date: string }): Promise<boolean>;
+export function calculateWorkday(req: WorkdayCalcRequest): Promise<string | number | boolean> {
+  return call<{ result: string | number | boolean }>('/api/workday-calendar/calculate', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  }).then(r => r.result);
+}
+
 /** 待办四类（PRD 第 11 节），顶栏计数用；字段详见后端 views/work.ts */
 export interface TodoView {
   toReview: unknown[];
