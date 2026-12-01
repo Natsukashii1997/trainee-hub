@@ -94,11 +94,14 @@ const C17: Handler = async (tx, actor, input) => {
   if (projectId && !(await tx.query('select 1 from project_member where project_id = $1 and trainee_id = $2', [projectId, traineeId])).rows[0])
     throw new CommandError(400, '这位管培生不是该项目的成员');
 
-  // 同一管培生、同一范围、同一对象上还没结束的关系（没有结束日或结束日不早于新关系开始日），按新关系开始日结束
+  // 先锁住这位管培生（稳定存在的对象）：同一管培生的 C17 依次执行，两个窗口同时首次指定同一范围时，后一个能看到前一个写入的关系
+  await tx.query('select id from app_user where id = $1 for no key update', [traineeId]);
+  // 同一管培生、同一范围、同一对象上到新关系开始日还生效的关系（没有结束日或结束日晚于开始日），按新关系开始日结束。
+  // 结束日正好是开始日的关系已在那天被接替（mentor.ts effectiveSql），不算：当天换走再换回原带教可以执行
   const { rows: current } = await tx.query<{ id: string; mentor_id: string; start_date: string }>(
     `select id, mentor_id, to_char(start_date, 'YYYY-MM-DD') as start_date from mentorship
      where trainee_id = $1 and scope = $2 and station_id is not distinct from $3 and project_id is not distinct from $4
-       and (end_date is null or end_date >= $5::date) for update`,
+       and (end_date is null or end_date > $5::date) for update`,
     [traineeId, scope, stationId, projectId, startDate]);
   return {
     traineeIds: [traineeId],

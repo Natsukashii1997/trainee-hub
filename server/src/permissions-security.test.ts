@@ -30,7 +30,7 @@ after(async () => {
 
 const routes = [
   'home', 'todo', 'dashboard', 'projects', 'projects/pj-2', 'milestones/ms-2-1',
-  'path', 'path/u-xu', 'tasks/k-xu-6', 'people/u-xu', 'people/u-xu/timeline',
+  'path', 'path/u-xu', 'tasks/k-xu-6', 'people/u-xu', 'people/u-xu/timeline', 'admin/members',
 ];
 
 async function withApp(demo: boolean, check: (base: string) => Promise<void>) {
@@ -56,11 +56,11 @@ test('安全权限矩阵：非演示模式的全部查询与全部命令一律 4
 test('安全权限矩阵：本人、其他管培生、普通带教、管理者、未开通身份', async () => {
   await withApp(true, async base => {
     for (const [userId, expected] of [
-      ['u-lin', [200, 200, 403, 200, 403, 403, 200, 403, 403, 403, 403]],
-      ['u-xu', Array(11).fill(200).map((status, i) => i === 2 ? 403 : status)],
-      ['u-wu', Array(11).fill(200).map((status, i) => i === 6 ? 404 : status)],
-      ['u-zhou', Array(11).fill(200).map((status, i) => i === 6 ? 404 : status)],
-      ['u-unopened', Array(11).fill(401)],
+      ['u-lin', [200, 200, 403, 200, 403, 403, 200, 403, 403, 403, 403, 403]],
+      ['u-xu', Array(12).fill(200).map((status, i) => i === 2 || i === 11 ? 403 : status)],
+      ['u-wu', Array(12).fill(200).map((status, i) => i === 6 ? 404 : i === 11 ? 403 : status)],
+      ['u-zhou', Array(12).fill(200).map((status, i) => i === 6 ? 404 : status)],
+      ['u-unopened', Array(12).fill(401)],
     ] as [string, number[]][]) {
       for (const [i, route] of routes.entries()) {
         const response = await fetch(`${base}/api/views/${route}`, { headers: { cookie: `th_demo_user=${userId}` } });

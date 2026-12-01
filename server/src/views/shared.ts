@@ -3,6 +3,7 @@
 import type pg from 'pg';
 import { type Access, type Actor, authorize } from '../authorize.ts';
 import { CommandError } from '../commands/kit.ts';
+import { effectiveSql } from '../mentor.ts';
 
 export type Db = pg.Pool | pg.PoolClient;
 
@@ -30,10 +31,10 @@ export const relatedSubmissionSql = (s: string, p: string) => `(
   or exists (select 1 from task_instance t0 join personal_path pp0 on pp0.id = t0.path_id where t0.id = ${s}.task_id and pp0.user_id = ${p})
   or exists (select 1 from milestone m0 join project_member pm0 on pm0.project_id = m0.project_id where m0.id = ${s}.milestone_id and pm0.trainee_id = ${p}))`;
 
-/** 我带的人：与我有生效中带教关系（任何范围）的管培生 */
+/** 我带的人：与我有生效中带教关系（任何范围）的管培生；生效按 mentor.ts 的 effectiveSql（换带教当天旧带教不再算） */
 export async function menteeIds(db: Db, mentorId: string): Promise<string[]> {
   const rows = await q<{ id: string }>(db,
-    `select distinct trainee_id as id from mentorship where mentor_id = $1 and start_date <= ${TODAY} and (end_date is null or end_date >= ${TODAY}) order by 1`, [mentorId]);
+    `select distinct m.trainee_id as id from mentorship m where m.mentor_id = $1 and ${effectiveSql('m')} order by 1`, [mentorId]);
   return rows.map(r => r.id);
 }
 

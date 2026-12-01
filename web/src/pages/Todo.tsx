@@ -7,6 +7,7 @@ import type { Todo as TodoItem, TodoRule, User } from '../data/types';
 import { TODO_RULE_LABEL } from '../data/types';
 import { daysSince, fmtCn, fmtCountdown, fmtDate, fmtDateTime, fmtDue, fmtTime, fmtWeekday } from '../lib/time';
 import { bjYmd } from '../lib/workday';
+import { ROLES_PATH } from './adminPaths';
 
 /* 待办（顶栏切面，PRD 3.4）：待办 = 事件 × 规则。页面只查询、分组和跳转；生成、关闭、改派都在数据层。
    管理员另有「汇总」：有逾期的人、点评积压（按带教人），是汇总查询，不是待办。 */
@@ -63,7 +64,7 @@ function subjectLine(x: TodoItem): string {
 /** 点了跳到能完成它的页面 */
 function target(x: TodoItem, me: User): { to: string; label: string } {
   switch (x.rule) {
-    case 'R01': return { to: '/admin/members', label: '去分配' };
+    case 'R01': return { to: ROLES_PATH, label: '去分配' };
     case 'R02': return { to: `/growth/tasks/${x.subjectId}`, label: x.ownerId === me.id ? '去点评' : '看任务' };
     case 'R03': return { to: `/growth/tasks/${x.subjectId}`, label: '去修改' };
     case 'R04': return { to: `/growth/tasks/${x.subjectId}`, label: x.title.startsWith('今天的测验') ? '看轻测' : '去完成' };

@@ -729,3 +729,12 @@ pre.pre { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--
 .card.dark .ms-fb .chip:not(.acc):not(.warn):not(.ok):not(.due) { background: rgba(255,255,255,.12); color: #fff; }
 .card.dark .hd .sub { color: rgba(255,255,255,.66); }
 .card.dark .ms-fb .chip:not(.acc):not(.warn):not(.ok):not(.due) { background: rgba(255,255,255,.12); color: #fff; }
+
+/* ========== 成员与带教关系（PRD v3.0 第 7 页 M1，沿用原型「成员与角色」版式；类名前缀 mb-） ========== */
+.mb-tbl td { vertical-align: top; }
+.mb-rels { display: grid; gap: 6px; justify-items: start; }
+.mb-rel { display: inline-flex; align-items: center; gap: 8px; min-height: 22px; }
+.mb-rel .mb-obj { color: var(--ink2); }
+.mb-rel b { font-weight: 500; }
+.mb-rel small { font-size: 11.5px; color: var(--mute); }
+.mb-rel small.mb-future { color: var(--ment-ink); }
