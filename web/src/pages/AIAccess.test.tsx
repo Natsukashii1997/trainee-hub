@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { test, expect } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { test, expect, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { SessionProvider, ToastProvider } from '../components/ui';
 import { AIAccess } from './Admin';
@@ -37,4 +37,58 @@ test('AI 与接入：非管理员看到拦截说明', () => {
   expect(screen.getByText('管理后台只对管理员开放')).toBeTruthy();
   expect(screen.queryByText('无 · 本应用当前不调用 AI')).toBeNull();
   cleanup();
+});
+
+test('AI 与接入：管理员可勾选权限范围签发密钥（明文只显示一次）并吊销', async () => {
+  const issuedAt = '2026-12-01T02:00:00.000Z';
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url === '/api/demo/identities') return json({ identities: [{ id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }] });
+    if (url === '/api/me') return json({ me: { id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }, demo: true });
+    if (url === '/api/admin/bot-clients') {
+      return json({ clients: [{ clientKey: 'agumon', name: '亚古兽（常浩的企业分身）', keyConfigured: false, activeClientId: null, scopes: [], memberIds: null, issuedAt: null, lastCalledAt: null }] });
+    }
+    if (url === '/api/admin/bot-clients/issue' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { scopes: string[] };
+      expect(body.scopes).toEqual(['context:read', 'qa:write']);
+      return json({
+        client: { clientKey: 'agumon', name: '亚古兽（常浩的企业分身）', keyConfigured: true, activeClientId: 'bc-1', scopes: body.scopes, memberIds: null, issuedAt, lastCalledAt: null },
+        token: 'th_bot_once_secret_token',
+      });
+    }
+    if (url === '/api/admin/bot-clients/revoke' && init?.method === 'POST') {
+      return json({
+        client: { clientKey: 'agumon', name: '亚古兽（常浩的企业分身）', keyConfigured: false, activeClientId: null, scopes: [], memberIds: null, issuedAt: null, lastCalledAt: null },
+        revokedCount: 1,
+      });
+    }
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    mount('admin');
+    const openApi = screen.getByRole('region', { name: '对外开放' });
+    await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
+
+    // 取消勾选「送达与核对回执」后签发
+    const receiptsChk = within(openApi).getByLabelText(/送达与核对回执/);
+    fireEvent.click(receiptsChk);
+    fireEvent.click(within(openApi).getByRole('button', { name: '签发密钥' }));
+
+    await waitFor(() => expect(within(openApi).getByText('已配置')).toBeTruthy());
+    expect(within(openApi).getByText('th_bot_once_secret_token')).toBeTruthy();
+
+    // 隐藏一次性密钥
+    fireEvent.click(within(openApi).getByRole('button', { name: '我已保存，隐藏' }));
+    expect(within(openApi).queryByText('th_bot_once_secret_token')).toBeNull();
+
+    // 吊销密钥
+    fireEvent.click(within(openApi).getByRole('button', { name: '吊销' }));
+    await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
+    expect((within(openApi).getByRole('button', { name: '吊销' }) as HTMLButtonElement).disabled).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    cleanup();
+  }
 });

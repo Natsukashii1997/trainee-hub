@@ -57,7 +57,7 @@ export const AI_FEATURES: AiFeature[] = [
     who: { main: '提问人、带教', note: '已收录的进 Q&A 合集后全员可见，显示「由亚古兽生成 · 某人审核」' },
     access: 'Hermes 派单：亚古兽凭接口密钥写入',
     trace: '执行方、接入方式、模型、生成时间、审核人；缺执行方的接口拒收',
-    now: '未上线（PRD v2.1 D 阶段）；密钥未配置', switchNote: '在亚古兽的 Hermes 配置里切换，本页不可切',
+    now: '接口最小版已就绪（密钥在本页签发）；答疑审核页待接入', switchNote: '在亚古兽的 Hermes 配置里切换，本页不可切',
   },
   {
     id: 'feedback', name: '带教反馈草稿', where: '培养成长 · 评审', phase: '二期', aiOutput: true,
@@ -90,18 +90,28 @@ export const AI_FEATURES: AiFeature[] = [
   },
 ];
 
-/** 对外开放：外部程序连进来读写（PRD 第 10 节）。密钥只显示「已配置 / 未配置」 */
+/** 机器人接口最小版可逐项勾选的权限范围（PRD 第 14、15.5 节；与后端 authorize.ts 的 BOT_SCOPES 一致） */
+export type AiBotScope = 'context:read' | 'qa:write' | 'receipts:write';
+export const BOT_SCOPE_ITEMS: { scope: AiBotScope; label: string; kind: 'read' | 'write'; endpoint: string }[] = [
+  { scope: 'context:read', label: '成员当前工作上下文（站、培养节点、项目与里程碑）', kind: 'read', endpoint: 'GET /bot/v1/me/context' },
+  { scope: 'qa:write', label: '答疑记录与答案草稿（须带留痕）', kind: 'write', endpoint: 'POST /bot/v1/qa' },
+  { scope: 'receipts:write', label: '送达与核对回执', kind: 'write', endpoint: 'POST /bot/v1/receipts' },
+];
+
+/** 对外开放：外部程序连进来读写（PRD 第 14、15.2 节）。密钥只显示「已配置 / 未配置」 */
 export type AiOpenApi = {
+  clientKey: string;
   name: string; to: string; kind: string;
   keyConfigured: boolean; issuedAt: string | null; lastCalledAt: string | null;
   canRead: string[]; canWrite: string[]; closeHow: string;
 };
 export const AI_OPEN_APIS: AiOpenApi[] = [
   {
+    clientKey: 'agumon',
     name: '带教机器人接口', to: '亚古兽（常浩的企业分身）', kind: 'HTTP 接口，不是 MCP',
     keyConfigured: false, issuedAt: null, lastCalledAt: null,
-    canRead: ['成员与角色', '个人路径与当前任务', '即将到期和已逾期的任务', '某人今天的日程', '某位带教的待点评', '待推送的提醒'],
-    canWrite: ['答疑记录与答案草稿（须带留痕）', '送达回执', '以后：提交记录、周报、轻测成绩'],
+    canRead: ['成员当前工作上下文（站、培养节点、项目与里程碑）', '以后：待处理事项与提醒'],
+    canWrite: ['答疑记录与答案草稿（须带留痕）', '送达与核对回执', '以后：提交记录、评审决定、周报、轻测成绩'],
     closeHow: '本页「吊销」，立即失效',
   },
 ];

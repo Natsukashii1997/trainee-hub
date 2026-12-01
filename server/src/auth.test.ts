@@ -137,7 +137,7 @@ describe('统一授权入口', () => {
   });
 
   test('管培生执行带教命令被拒绝', () => {
-    for (const command of ['C02', 'C05', 'C08', 'C11', 'C13', 'C15', 'C16', 'C17', 'C18'] as CommandId[]) {
+    for (const command of ['C02', 'C05', 'C08', 'C11', 'C13', 'C15', 'C16', 'C17', 'C18', 'C23', 'C26'] as CommandId[]) {
       const d = authorize(lin, { kind: 'command', command });
       assert.equal(d.ok, false, command);
       assert.match(d.ok ? '' : d.reason, new RegExp(`管培生不能执行「${COMMANDS[command]}」`));
@@ -159,8 +159,29 @@ describe('统一授权入口', () => {
     assert.equal(readScope(lin), 'u-lin');
   });
 
-  test('20 条命令都登记了名字（v2.1 的 C01–C19，加 v3.0 第一阶段的 C40）', () => {
-    assert.equal(all.length, 20);
+  test('22 条命令都登记了名字（C01–C19、机器人最小版 C23/C26、v3.0 第一阶段 C40）', () => {
+    assert.equal(all.length, 22);
+    assert.equal(COMMANDS.C23, '写入答疑记录');
+    assert.equal(COMMANDS.C26, '记录送达');
     assert.equal(COMMANDS.C40, '验证反馈');
+  });
+
+  test('机器人与管理区权限判断', () => {
+    const bot: Actor = {
+      ...zhou,
+      bot: { clientId: 'bc-1', clientKey: 'agumon', scopes: ['context:read', 'qa:write'], memberIds: ['u-lin'] },
+    };
+    assert.equal(authorize(zhou, { kind: 'admin' }).ok, true);
+    assert.equal(authorize(wu, { kind: 'admin' }).ok, false);
+    assert.equal(authorize(lin, { kind: 'admin' }).ok, false);
+    assert.equal(authorize(bot, { kind: 'admin' }).ok, false);
+
+    assert.equal(authorize(bot, { kind: 'read', traineeIds: ['u-lin'], botScope: 'context:read' }).ok, true);
+    assert.equal(authorize(bot, { kind: 'read', traineeIds: ['u-xu'], botScope: 'context:read' }).ok, false);
+    assert.equal(authorize(bot, { kind: 'read', traineeIds: ['u-lin'] }).ok, false);
+    assert.equal(authorize(bot, { kind: 'command', command: 'C23', traineeIds: ['u-lin'] }).ok, true);
+    assert.equal(authorize(bot, { kind: 'command', command: 'C23', traineeIds: ['u-xu'] }).ok, false);
+    assert.equal(authorize(bot, { kind: 'command', command: 'C26', traineeIds: ['u-lin'] }).ok, false);
+    assert.equal(authorize(bot, { kind: 'command', command: 'C02', traineeIds: ['u-lin'] }).ok, false);
   });
 });

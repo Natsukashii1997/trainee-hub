@@ -27,6 +27,17 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 实现 #17：机器人接口最小版（亚古兽）（2026-12-02，Antigravity，夜间任务授权完成 issue #17 并开 PR；已提交到 `paios/night-2026-12-01-trainee-hub-17`、PR 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 00:37`（`date '+%F %H:%M'` 记录）。来由：完成 #17（PRD v2.1 第 14、15.2、15.5 节），提供亚古兽凭密钥读工作上下文、写答疑与答案草稿（C23）、写回送达与核对回执（C26）以及管理区「AI 与接入」密钥签发/吊销。
+- 改了哪些文件：`server/migrations/0007_bot_api.sql`（新建 `bot_client`、`qa_record`、`qa_answer`、`qa_receipt`，编号避开开放 PR 的 0005、0006）；`server/src/authorize.ts`（登记 C23/C26、机器人命令/权限范围/成员范围与管理者专属校验）；`server/src/commands/qa.ts`、`server/src/commands/index.ts`（实现 C23 答疑写入与幂等/留痕校验、C26 送达回执状态机与防覆盖，事件来源记 `bot`）；`server/src/bot.ts`、`server/src/app.ts`（密钥 SHA-256 哈希签发与吊销、Bearer 鉴权、越权与认证失败记 `event_log`、`GET /bot/v1/me/context`、`/bot/v1/qa`、`/bot/v1/receipts` 与 `/api/admin/bot-clients*`）；`web/src/data/server.ts`、`web/src/data/aiAccess.ts`、`web/src/pages/Admin.tsx`（管理区「AI 与接入」接通权限勾选、签发一次性明文展示、吊销与状态读取）；`server/src/bot.test.ts`、`server/src/auth.test.ts`、`web/src/data/aiAccess.test.ts`、`web/src/pages/AIAccess.test.tsx`（全链路与单测）；`docs/机器人接口.md`、`AGENTS.md`、`web/src/data/README.md`、本文件。
+- 测试：`npm run typecheck` 通过；`npm test` 原样结果 vitest `Tests  176 passed (176)`、后端 `ℹ pass 140` / `ℹ fail 0`、交接格式与规则 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run build` 通过。
+- 验证：本机 PostgreSQL 测试库（127.0.0.1:5433）连库跑全量测试，临时随机端口 HTTP 实测管理端签发/吊销与 `/bot/v1/*` 全流程；前端组件测试覆盖「AI 与接入」权限勾选、签发一次性明文展示与隐藏、吊销回退。
+- 截图：无。
+- 发布与回读：无需发布。
+- 与授权不一致之处、遗留问题、范围外发现：迁移编号取 `0007` 以避开当前开放 PR #88（`0005`）和 #87（`0006`）；`C24` 审核答案与 `C25` 归档审核属 #67，本票只建表和 C23/C26。
+- 本轮新坑：无。
+
 ## CI 检出的 agent-kit 升到 #187 合并提交（2026-12-02，Claude，agent-kit#186 会话转来：共用规则检查补了骨架多出的两条；已提交，PR #95 经审查一轮通过、2026-12-02 由合并执行器按策略合并为 `45dd42e`，合并后 main 上 CI 通过、无需发布）
 
 - 时间：开工 `2026-12-02 08:40`。来由：agent-kit#187 已合并（`5a2340a4931c91853db933279e6ea1be3fa8a5a4`），共用规则检查新增「只做电脑版」（本分支新加的窄屏断点、先手机后电脑的类、汉堡菜单、底部标签栏会被拦）和 origin/main 与 HEAD 没共同提交时报 nobase。

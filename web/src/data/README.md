@@ -183,7 +183,7 @@
 
 ## 读：AI 接入（PRD 15，`aiAccess.ts`）
 
-管理后台「AI 与接入」页的配置，工作台自己不调用 AI，所以全是说明性常量：`AI_DEFAULT_EXECUTOR`（`null` = 不调用 AI，页面不出切换）、`AI_EXECUTORS`（Claude、Codex，状态「未启用」）、`AI_FEATURES`（功能清单：读什么 / 谁做 / 写到哪 / 谁能看到，`outside` 标工作台外的一段）、`AI_OPEN_APIS`（带教机器人接口，密钥只有 `keyConfigured`）、`AI_DATA_OBJECTS`。改这里要同步 PRD 第 15 节和 AGENTS.md「AI 接入」，`aiAccess.test.ts` 会查功能名。
+管理后台「AI 与接入」页的配置，工作台自己不调用 AI，所以执行方与功能清单是说明性常量：`AI_DEFAULT_EXECUTOR`（`null` = 不调用 AI，页面不出切换）、`AI_EXECUTORS`（Claude、Codex，状态「未启用」）、`AI_FEATURES`（功能清单：读什么 / 谁做 / 写到哪 / 谁能看到，`outside` 标工作台外的一段）、`BOT_SCOPE_ITEMS`（机器人接口最小版可勾选的权限范围）、`AI_OPEN_APIS`（带教机器人接口默认配置，密钥只有 `keyConfigured`；运行时经 `server.ts` 的 `fetchBotClients` / `issueBotKey` / `revokeBotKey` 对接后端）、`AI_DATA_OBJECTS`。改这里要同步 PRD 第 15 节和 AGENTS.md「AI 接入」，`aiAccess.test.ts` 会查功能名与权限清单。
 
 ## 写操作（每个都会追加事件日志、重新推算待办）
 

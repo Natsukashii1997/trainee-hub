@@ -1432,8 +1432,72 @@ export function RulesAdmin() {
 const FEATURE_ICON: Record<api.AiFeature['id'], [IconName, Domain]> = { reco: ['spark', 'ai'], faq: ['doc', 'ment'], feedback: ['doc', 'ment'], summary: ['book', 'week'], quiz: ['quiz', 'exam'] };
 
 export function AIAccess() {
+  const { role } = useSession();
   const say = useToast();
   const [pick, setPick] = useState<api.AiFeature['id']>('faq');
+  const [liveClients, setLiveClients] = useState<Record<string, api.BotClientStatus>>({});
+  const [pickedScopes, setPickedScopes] = useState<Record<string, api.BotScope[]>>(() =>
+    Object.fromEntries(api.AI_OPEN_APIS.map(o => [o.clientKey, api.BOT_SCOPE_ITEMS.map(s => s.scope)])),
+  );
+  const [issuedToken, setIssuedToken] = useState<{ clientKey: string; token: string } | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (role !== 'admin') return;
+    let alive = true;
+    api.fetchBotClients().then(list => {
+      if (!alive) return;
+      const map: Record<string, api.BotClientStatus> = {};
+      for (const c of list) map[c.clientKey] = c;
+      setLiveClients(map);
+      setPickedScopes(prev => {
+        const next = { ...prev };
+        for (const c of list) if (c.keyConfigured && c.scopes.length) next[c.clientKey] = c.scopes;
+        return next;
+      });
+    }).catch(() => {
+      // 未连后端（如组件单测或离线原型）时退回静态说明，默认显示「未配置」
+    });
+    return () => { alive = false; };
+  }, [role]);
+
+  const toggleScope = (clientKey: string, scope: api.BotScope) => {
+    setPickedScopes(prev => {
+      const cur = prev[clientKey] ?? [];
+      return { ...prev, [clientKey]: cur.includes(scope) ? cur.filter(s => s !== scope) : [...cur, scope] };
+    });
+  };
+
+  const handleIssue = async (o: api.AiOpenApi) => {
+    const scopes = pickedScopes[o.clientKey] ?? [];
+    if (!scopes.length) { say('请至少勾选一项权限范围'); return; }
+    setBusyKey(o.clientKey);
+    try {
+      const res = await api.issueBotKey({ clientKey: o.clientKey, name: o.to, scopes });
+      setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
+      setIssuedToken({ clientKey: o.clientKey, token: res.token });
+      say('新密钥已签发，请立即复制保存（只显示这一次）');
+    } catch (e) {
+      say(errText(e));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRevoke = async (o: api.AiOpenApi) => {
+    setBusyKey(o.clientKey);
+    try {
+      const res = await api.revokeBotKey({ clientKey: o.clientKey });
+      setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
+      setIssuedToken(cur => (cur?.clientKey === o.clientKey ? null : cur));
+      say('密钥已吊销，立即失效');
+    } catch (e) {
+      say(errText(e));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const f = api.AI_FEATURES.find(x => x.id === pick)!;
   const steps: [string, api.AiFlowStep][] = [['读什么', f.read], ['谁做', f.exec], ['写到哪里', f.write], ['谁能看到', f.who]];
   const def = api.AI_DEFAULT_EXECUTOR;
@@ -1498,26 +1562,56 @@ export function AIAccess() {
           <p className="ax-foot">切换：{f.switchNote}。</p>
         </section>
 
-        {api.AI_OPEN_APIS.map(o => (
-          <section key={o.name} className="card s6" aria-label="对外开放">
-            <CardHead title="对外开放" sub="外部连进来读写">
-              <button type="button" className="btn xs sec" disabled={!o.keyConfigured}>吊销</button>
-              <button type="button" className="btn xs pri" onClick={() => say('原型演示：签发密钥随机器人接口一期上线，签发时只显示一次')}>签发密钥</button>
-            </CardHead>
-            <div className="ax-oh">
-              <div><b>{o.name}</b><small>{o.kind} · {o.to}</small></div>
-              {o.keyConfigured ? <StatusPill tone="ok" dot>已配置</StatusPill> : <StatusPill tone="warn" dot>未配置</StatusPill>}
-            </div>
-            <div className="ax-scope"><span className="chip info">能读 {o.canRead.length} 项</span><div className="ax-chips">{o.canRead.map(x => <span key={x} className="typ">{x}</span>)}</div></div>
-            <div className="ax-scope"><span className="chip grow">能写 {o.canWrite.length} 项</span><div className="ax-chips">{o.canWrite.map(x => <span key={x} className={x.includes('留痕') ? 'typ hot' : 'typ'}>{x}</span>)}</div></div>
-            <div className="ax-kv">
-              <div><span>签发时间</span><b>{o.issuedAt ? fmtDateTime(o.issuedAt) : '—'}</b></div>
-              <div><span>最近调用</span><b>{o.lastCalledAt ? fmtDateTime(o.lastCalledAt) : '—'}</b></div>
-              <div><span>在哪关掉</span><b>{o.closeHow}</b></div>
-            </div>
-            <p className="ax-foot">密钥只存哈希，这里只显示「已配置 / 未配置」；越权调用返回错误，并记进事件日志。</p>
-          </section>
-        ))}
+        {api.AI_OPEN_APIS.map(o => {
+          const live = liveClients[o.clientKey];
+          const configured = live ? live.keyConfigured : o.keyConfigured;
+          const issuedAt = live ? live.issuedAt : o.issuedAt;
+          const lastCalledAt = live ? live.lastCalledAt : o.lastCalledAt;
+          const scopes = pickedScopes[o.clientKey] ?? [];
+          const once = issuedToken?.clientKey === o.clientKey ? issuedToken.token : null;
+          const busy = busyKey === o.clientKey;
+          return (
+            <section key={o.clientKey} className="card s6" aria-label="对外开放">
+              <CardHead title="对外开放" sub="外部连进来读写">
+                <button type="button" className="btn xs sec" disabled={!configured || busy} onClick={() => void handleRevoke(o)}>吊销</button>
+                <button type="button" className="btn xs pri" disabled={busy} onClick={() => void handleIssue(o)}>{configured ? '重新签发密钥' : '签发密钥'}</button>
+              </CardHead>
+              <div className="ax-oh">
+                <div><b>{o.name}</b><small>{o.kind} · {o.to}</small></div>
+                {configured ? <StatusPill tone="ok" dot>已配置</StatusPill> : <StatusPill tone="warn" dot>未配置</StatusPill>}
+              </div>
+              {once && (
+                <div className="ax-once" role="status" aria-label="新签发的密钥">
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                    <b>新签发的密钥（只显示这一次）</b>
+                    <button type="button" className="btn xs ghost" onClick={() => setIssuedToken(null)}>我已保存，隐藏</button>
+                  </div>
+                  <CopyBox text={once} label="复制密钥" />
+                  <small>关闭或刷新后无法再查看；服务端只存哈希，重新签发会立即吊销旧密钥。</small>
+                </div>
+              )}
+              <div className="ax-pick">
+                <span className="ax-pick-l">签发权限范围（逐项勾选）</span>
+                <div className="ax-pick-list">
+                  {api.BOT_SCOPE_ITEMS.map(item => (
+                    <label key={item.scope} className="ax-chk">
+                      <input type="checkbox" checked={scopes.includes(item.scope)} onChange={() => toggleScope(o.clientKey, item.scope)} />
+                      <span><b>{item.label}</b><small className="mono">{item.endpoint}</small></span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="ax-scope"><span className="chip info">能读 {o.canRead.length} 项</span><div className="ax-chips">{o.canRead.map(x => <span key={x} className="typ">{x}</span>)}</div></div>
+              <div className="ax-scope"><span className="chip grow">能写 {o.canWrite.length} 项</span><div className="ax-chips">{o.canWrite.map(x => <span key={x} className={x.includes('留痕') ? 'typ hot' : 'typ'}>{x}</span>)}</div></div>
+              <div className="ax-kv">
+                <div><span>签发时间</span><b>{issuedAt ? fmtDateTime(issuedAt) : '—'}</b></div>
+                <div><span>最近调用</span><b>{lastCalledAt ? fmtDateTime(lastCalledAt) : '—'}</b></div>
+                <div><span>在哪关掉</span><b>{o.closeHow}</b></div>
+              </div>
+              <p className="ax-foot">密钥只存哈希，这里只显示「已配置 / 未配置」；越权调用返回错误，并记进事件日志。</p>
+            </section>
+          );
+        })}
 
         <section className="card s6" aria-label="数据对象">
           <CardHead title="数据对象" sub="只展示，不是 AI 产出，不进切换" />
@@ -1732,6 +1826,16 @@ const CSS = `
 .ax-oh{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:16px;background:var(--well);box-shadow:0 0 0 1px var(--line)}
 .ax-oh b{display:block;font-size:14.5px;font-weight:600}
 .ax-oh small{display:block;margin-top:2px;font-size:12px;color:var(--mute)}
+.ax-once{margin-top:12px;padding:12px 14px;border-radius:16px;background:var(--ai-soft);box-shadow:0 0 0 1px rgba(224,164,54,.35);display:grid;gap:6px}
+.ax-once b{font-size:12.5px;font-weight:600;color:var(--ai-ink)}
+.ax-once small{font-size:11.5px;color:var(--ai-ink);line-height:1.5}
+.ax-pick{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--well);box-shadow:0 0 0 1px var(--line);display:grid;gap:8px}
+.ax-pick-l{font-size:11.5px;color:var(--mute)}
+.ax-pick-list{display:grid;gap:6px}
+.ax-chk{display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer}
+.ax-chk input{margin-top:2px;accent-color:var(--acc)}
+.ax-chk b{display:block;font-size:12.5px;font-weight:500;color:var(--ink)}
+.ax-chk small{display:block;font-size:11px;color:var(--mute)}
 .ax-scope{margin-top:12px;display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:start}
 .ax-scope .chip{justify-self:start}
 .ax-scope .typ{background:#fff;box-shadow:0 0 0 1px var(--line)}

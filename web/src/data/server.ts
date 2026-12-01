@@ -98,3 +98,24 @@ export function calculateWorkday(req: WorkdayCalcRequest): Promise<string | numb
     body: JSON.stringify(req),
   }).then(r => r.result);
 }
+/** 机器人接口密钥状态（管理区「AI 与接入」用，PRD 15.2、15.5；只返回是否配置，不返回密钥明文或哈希） */
+export type BotScope = 'context:read' | 'qa:write' | 'receipts:write';
+
+export interface BotClientStatus {
+  clientKey: string;
+  name: string;
+  keyConfigured: boolean;
+  activeClientId: string | null;
+  scopes: BotScope[];
+  memberIds: string[] | null;
+  issuedAt: string | null;
+  lastCalledAt: string | null;
+}
+
+export const fetchBotClients = () => call<{ clients: BotClientStatus[] }>('/api/admin/bot-clients').then(r => r.clients);
+
+export const issueBotKey = (input: { clientKey?: string; name?: string; scopes: BotScope[]; memberIds?: string[] | null }) =>
+  call<{ client: BotClientStatus; token: string }>('/api/admin/bot-clients/issue', { method: 'POST', body: JSON.stringify(input) });
+
+export const revokeBotKey = (input: { clientKey?: string; clientId?: string }) =>
+  call<{ client: BotClientStatus; revokedCount: number }>('/api/admin/bot-clients/revoke', { method: 'POST', body: JSON.stringify(input) });

@@ -12,11 +12,12 @@ import { blockerHandlers } from './blocker.ts';
 import { conclusionHandlers } from './conclusion.ts';
 import { growthHandlers } from './growth.ts';
 import { projectHandlers } from './project.ts';
+import { qaHandlers } from './qa.ts';
 import { reviewHandlers } from './review.ts';
 
 export { CommandError } from './kit.ts';
 
-const HANDLERS: Partial<Record<CommandId, Handler>> = { ...projectHandlers, ...reviewHandlers, ...blockerHandlers, ...conclusionHandlers, ...growthHandlers };
+const HANDLERS: Partial<Record<CommandId, Handler>> = { ...projectHandlers, ...reviewHandlers, ...blockerHandlers, ...conclusionHandlers, ...growthHandlers, ...qaHandlers };
 
 export const isCommandId = (id: string): id is CommandId => Object.hasOwn(COMMANDS, id);
 
@@ -25,6 +26,7 @@ export async function runCommand(pool: pg.Pool, actor: Actor | null, command: Co
   const handler = HANDLERS[command];
   if (!handler) throw new CommandError(404, `命令「${COMMANDS[command]}」还没有实现`);
   if (!actor) throw new CommandError(401, '未登录');
+  const effectiveSource = actor.bot ? 'bot' : source;
   const tx = await pool.connect();
   try {
     await tx.query('begin');
@@ -35,9 +37,12 @@ export async function runCommand(pool: pg.Pool, actor: Actor | null, command: Co
     if (unmet) throw new CommandError(409, unmet);
     const { result, events } = await prepared.apply();
     for (const e of events) {
+      const payload = actor.bot
+        ? { ...(e.payload ?? {}), botClientId: actor.bot.clientId, botClientKey: actor.bot.clientKey }
+        : (e.payload ?? {});
       await tx.query(
         'insert into event_log (type, subject_type, subject_id, person_id, project_id, actor_id, source, payload) values ($1, $2, $3, $4, $5, $6, $7, $8)',
-        [e.type ?? command, e.subjectType, e.subjectId, e.personId ?? null, e.projectId ?? null, actor.id, source, JSON.stringify(e.payload ?? {})],
+        [e.type ?? command, e.subjectType, e.subjectId, e.personId ?? null, e.projectId ?? null, actor.id, effectiveSource, JSON.stringify(payload)],
       );
     }
     await tx.query('commit');
