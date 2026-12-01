@@ -10,14 +10,25 @@ function mount(role: string) {
   return render(<MemoryRouter initialEntries={['/admin/ai']}><SessionProvider><ToastProvider><Routes><Route path="/admin/ai" element={<AIAccess />} /></Routes></ToastProvider></SessionProvider></MemoryRouter>);
 }
 
-test('AI 与接入：不调用 AI 时默认执行方没有切换按钮，四块都在', () => {
-  mount('admin');
-  const exec = screen.getByRole('region', { name: '默认执行方' });
-  expect(within(exec).getByText('无 · 本应用当前不调用 AI')).toBeTruthy();
-  expect(within(exec).queryAllByRole('button')).toHaveLength(0);
-  for (const name of ['功能清单', '功能链路', '对外开放', '数据对象']) expect(screen.getByRole('region', { name })).toBeTruthy();
-  expect(within(screen.getByRole('region', { name: '对外开放' })).getByText('未配置')).toBeTruthy();
-  cleanup();
+test('AI 与接入：不调用 AI 时默认执行方没有切换按钮，四块都在；未读回密钥状态时显示状态未知并禁止操作', async () => {
+  const fetchMock = vi.fn(async () => { throw new Error('offline'); });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    mount('admin');
+    const exec = screen.getByRole('region', { name: '默认执行方' });
+    expect(within(exec).getByText('无 · 本应用当前不调用 AI')).toBeTruthy();
+    expect(within(exec).queryAllByRole('button')).toHaveLength(0);
+    for (const name of ['功能清单', '功能链路', '对外开放', '数据对象']) expect(screen.getByRole('region', { name })).toBeTruthy();
+    const openApi = screen.getByRole('region', { name: '对外开放' });
+    await waitFor(() => expect(within(openApi).getByText('状态未知')).toBeTruthy());
+    expect(within(openApi).queryByText('未配置')).toBeNull();
+    expect((within(openApi).getByRole('button', { name: '签发密钥' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(openApi).getByRole('button', { name: '吊销' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(openApi).getByRole('button', { name: '重新读取' })).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+    cleanup();
+  }
 });
 
 test('AI 与接入：点功能看链路，AI 产出那一段标在工作台外', () => {
@@ -39,8 +50,10 @@ test('AI 与接入：非管理员看到拦截说明', () => {
   cleanup();
 });
 
-test('AI 与接入：管理员可勾选权限范围签发密钥（明文只显示一次）并吊销', async () => {
+test('AI 与接入：读回状态后区分首次签发与轮换，轮换保留原成员范围，明文只显示一次并可吊销', async () => {
   const issuedAt = '2026-12-01T02:00:00.000Z';
+  const issueBodies: Record<string, unknown>[] = [];
+  const revokeBodies: Record<string, unknown>[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -50,14 +63,25 @@ test('AI 与接入：管理员可勾选权限范围签发密钥（明文只显�
       return json({ clients: [{ clientKey: 'agumon', name: '亚古兽（常浩的企业分身）', keyConfigured: false, activeClientId: null, scopes: [], memberIds: null, issuedAt: null, lastCalledAt: null }] });
     }
     if (url === '/api/admin/bot-clients/issue' && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { scopes: string[] };
-      expect(body.scopes).toEqual(['context:read', 'qa:write']);
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      issueBodies.push(body);
+      const isFirst = issueBodies.length === 1;
       return json({
-        client: { clientKey: 'agumon', name: '亚古兽（常浩的企业分身）', keyConfigured: true, activeClientId: 'bc-1', scopes: body.scopes, memberIds: null, issuedAt, lastCalledAt: null },
-        token: 'th_bot_once_secret_token',
+        client: {
+          clientKey: 'agumon',
+          name: '亚古兽（常浩的企业分身）',
+          keyConfigured: true,
+          activeClientId: isFirst ? 'bc-1' : 'bc-2',
+          scopes: body.scopes,
+          memberIds: isFirst ? ['u-lin'] : body.memberIds,
+          issuedAt,
+          lastCalledAt: null,
+        },
+        token: isFirst ? 'th_bot_once_secret_token_1' : 'th_bot_once_secret_token_2',
       });
     }
     if (url === '/api/admin/bot-clients/revoke' && init?.method === 'POST') {
+      revokeBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
       return json({
         client: { clientKey: 'agumon', name: '亚古兽（常浩的企业分身）', keyConfigured: false, activeClientId: null, scopes: [], memberIds: null, issuedAt: null, lastCalledAt: null },
         revokedCount: 1,
@@ -71,21 +95,38 @@ test('AI 与接入：管理员可勾选权限范围签发密钥（明文只显�
     const openApi = screen.getByRole('region', { name: '对外开放' });
     await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
 
-    // 取消勾选「送达与核对回执」后签发
+    // 首次签发：取消勾选「送达与核对回执」，带 expectedActiveClientId: null
     const receiptsChk = within(openApi).getByLabelText(/送达与核对回执/);
     fireEvent.click(receiptsChk);
     fireEvent.click(within(openApi).getByRole('button', { name: '签发密钥' }));
 
     await waitFor(() => expect(within(openApi).getByText('已配置')).toBeTruthy());
-    expect(within(openApi).getByText('th_bot_once_secret_token')).toBeTruthy();
+    expect(within(openApi).getByText('th_bot_once_secret_token_1')).toBeTruthy();
+    expect(within(openApi).getByText('限定 1 人（u-lin）')).toBeTruthy();
+    expect(issueBodies[0]).toMatchObject({
+      clientKey: 'agumon',
+      scopes: ['context:read', 'qa:write'],
+      expectedActiveClientId: null,
+      memberIds: null,
+    });
 
     // 隐藏一次性密钥
     fireEvent.click(within(openApi).getByRole('button', { name: '我已保存，隐藏' }));
-    expect(within(openApi).queryByText('th_bot_once_secret_token')).toBeNull();
+    expect(within(openApi).queryByText('th_bot_once_secret_token_1')).toBeNull();
 
-    // 吊销密钥
+    // 轮换密钥：按钮文案变为「轮换密钥」，带 expectedActiveClientId: 'bc-1' 且保留 memberIds: ['u-lin']
+    fireEvent.click(within(openApi).getByRole('button', { name: '轮换密钥' }));
+    await waitFor(() => expect(within(openApi).getByText('th_bot_once_secret_token_2')).toBeTruthy());
+    expect(issueBodies[1]).toMatchObject({
+      clientKey: 'agumon',
+      expectedActiveClientId: 'bc-1',
+      memberIds: ['u-lin'],
+    });
+
+    // 吊销密钥：带所见的 clientId: 'bc-2'
     fireEvent.click(within(openApi).getByRole('button', { name: '吊销' }));
     await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
+    expect(revokeBodies[0]).toMatchObject({ clientKey: 'agumon', clientId: 'bc-2' });
     expect((within(openApi).getByRole('button', { name: '吊销' }) as HTMLButtonElement).disabled).toBe(true);
   } finally {
     vi.unstubAllGlobals();

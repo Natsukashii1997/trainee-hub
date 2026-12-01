@@ -114,8 +114,13 @@ export interface BotClientStatus {
 
 export const fetchBotClients = () => call<{ clients: BotClientStatus[] }>('/api/admin/bot-clients').then(r => r.clients);
 
-export const issueBotKey = (input: { clientKey?: string; name?: string; scopes: BotScope[]; memberIds?: string[] | null }) =>
-  call<{ client: BotClientStatus; token: string }>('/api/admin/bot-clients/issue', { method: 'POST', body: JSON.stringify(input) });
+export const issueBotKey = (input: {
+  clientKey?: string;
+  name?: string;
+  scopes: BotScope[];
+  memberIds?: string[] | null;
+  expectedActiveClientId?: string | null;
+}) => call<{ client: BotClientStatus; token: string }>('/api/admin/bot-clients/issue', { method: 'POST', body: JSON.stringify(input) });
 
 export const revokeBotKey = (input: { clientKey?: string; clientId?: string }) =>
   call<{ client: BotClientStatus; revokedCount: number }>('/api/admin/bot-clients/revoke', { method: 'POST', body: JSON.stringify(input) });

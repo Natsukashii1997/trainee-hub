@@ -46,9 +46,19 @@ export const BOT_COMMAND_SCOPES: Partial<Record<CommandId, BotScope>> = {
 /** 「发起方」列里含管培生（含项目成员、主责管培生、行动负责人）的命令 */
 const TRAINEE_COMMANDS = new Set<CommandId>(['C01', 'C03', 'C04', 'C06', 'C07', 'C09', 'C10', 'C12', 'C14', 'C19']);
 
+/** PRD 4.2 发起方仅限机器人的命令（不能经网页带教会话绕过来源鉴权与回执权限） */
+export const BOT_ONLY_COMMANDS = new Set<CommandId>(['C26']);
+
+/** 关联对象的成员访问约束：项目/里程碑命中任一授权成员即可（any），个人对象如培养节点须全部命中（all） */
+export interface ObjectScope {
+  traineeIds: string[];
+  mode: 'any' | 'all';
+  label?: string;
+}
+
 export type Access =
-  /** 执行业务命令；traineeIds 是这个对象相关的管培生（如项目成员、任务所属人），新建时可不传 */
-  | { kind: 'command'; command: CommandId; traineeIds?: string[] }
+  /** 执行业务命令；traineeIds 是这个对象相关的管培生（如项目成员、任务所属人），新建时可不传；relatedScopes 校验关联对象的访问权 */
+  | { kind: 'command'; command: CommandId; traineeIds?: string[]; relatedScopes?: ObjectScope[] }
   /** 读某位或某几位管培生的个人数据；不传 traineeIds 表示全员可见的内容；mentorOnly 表示只给带教看的内容（如决策看板）；botScope 标明机器人读取所需的权限范围 */
   | { kind: 'read'; traineeIds?: string[]; mentorOnly?: boolean; botScope?: BotScope }
   /** 管理区专属操作（如工作日日历增删改、签发/吊销机器人密钥，PRD 15.2）：必须有管理权限（isAdmin = true） */
@@ -74,12 +84,23 @@ export function authorize(actor: Actor | null, access: Access): Decision {
       if (!needScope) return deny(403, `机器人不能执行「${COMMANDS[access.command]}」`);
       if (!scopes.includes(needScope)) return deny(403, `机器人密钥缺少权限「${needScope}」`);
       if (!memberAllowed) return deny(403, '机器人密钥无权操作该成员的数据');
+      if (memberIds !== null && access.relatedScopes?.length) {
+        for (const rel of access.relatedScopes) {
+          const ok = rel.mode === 'any'
+            ? rel.traineeIds.some(id => memberIds.includes(id))
+            : rel.traineeIds.length > 0 && rel.traineeIds.every(id => memberIds.includes(id));
+          if (!ok) return deny(403, `机器人密钥无权操作该${rel.label ?? '关联对象'}的数据`);
+        }
+      }
       return { ok: true };
     }
     if (!access.botScope) return deny(403, '机器人不能访问该查询');
     if (!scopes.includes(access.botScope)) return deny(403, `机器人密钥缺少权限「${access.botScope}」`);
     if (!memberAllowed) return deny(403, '机器人密钥无权查看该成员的数据');
     return { ok: true };
+  }
+  if (access.kind === 'command' && BOT_ONLY_COMMANDS.has(access.command)) {
+    return deny(403, `「${COMMANDS[access.command]}」只能由已授权的机器人接口调用`);
   }
   if (actor.role === 'mentor') return { ok: true };
 

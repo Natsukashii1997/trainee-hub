@@ -8,7 +8,7 @@ import type pg from 'pg';
 import { type Actor, authorize, BOT_SCOPES, type BotScope } from './authorize.ts';
 import { CommandError, ids, text } from './commands/kit.ts';
 import { projectMentor } from './mentor.ts';
-import { actions, blockedSql, currentMilestone, currentStation, menteeIds, q, userName } from './views/shared.ts';
+import { blockedSql, currentMilestone, currentStation, menteeIds, q, userName } from './views/shared.ts';
 
 export const DEFAULT_BOT_CLIENT_KEY = 'agumon';
 export const DEFAULT_BOT_CLIENT_NAME = '亚古兽（常浩的企业分身）';
@@ -124,10 +124,42 @@ export async function issueBotKey(
   const name = text(input, 'name', '接入方名称', false) ?? (clientKey === DEFAULT_BOT_CLIENT_KEY ? DEFAULT_BOT_CLIENT_NAME : clientKey);
   const scopes = parseScopes(input.scopes);
 
+  const hasExpected = Object.hasOwn(input, 'expectedActiveClientId');
+  let expectedActiveClientId: string | null | undefined;
+  if (hasExpected) {
+    const rawExpected = input.expectedActiveClientId;
+    if (rawExpected === null) {
+      expectedActiveClientId = null;
+    } else if (typeof rawExpected === 'string' && rawExpected.trim() !== '') {
+      expectedActiveClientId = rawExpected.trim();
+    } else {
+      throw new CommandError(400, '「预期生效密钥编号」应为 null 或非空文字');
+    }
+  }
+
   const tx = await pool.connect();
   try {
     await tx.query('begin');
-    const memberIds = await parseMemberIds(tx, input.memberIds);
+    await tx.query("select pg_advisory_xact_lock(hashtext('bot_client:' || $1))", [clientKey]);
+    const activeRows = (await tx.query<{ id: string; member_ids: string[] | null }>(
+      'select id, member_ids from bot_client where client_key = $1 and revoked_at is null for update',
+      [clientKey],
+    )).rows;
+    const currentActive = activeRows[0] ?? null;
+
+    if (hasExpected) {
+      if (expectedActiveClientId === null && currentActive !== null) {
+        throw new CommandError(409, '该接入方已有生效密钥，请刷新状态后确认轮换');
+      }
+      if (typeof expectedActiveClientId === 'string' && currentActive?.id !== expectedActiveClientId) {
+        throw new CommandError(409, '生效密钥状态已变化，请刷新后再操作');
+      }
+    }
+
+    const memberIds = Object.hasOwn(input, 'memberIds')
+      ? await parseMemberIds(tx, input.memberIds)
+      : (currentActive?.member_ids ?? null);
+
     const prev = await tx.query<{ id: string }>(
       'update bot_client set revoked_by = $2, revoked_at = now() where client_key = $1 and revoked_at is null returning id',
       [clientKey, actor!.id],
@@ -185,7 +217,11 @@ export async function revokeBotKey(
         [row.id, actor!.id, JSON.stringify({ clientKey: row.client_key, name: row.name })],
       );
     }
-    const targetKey = res.rows[0]?.client_key ?? clientKey;
+    let targetKey = res.rows[0]?.client_key ?? clientKey;
+    if (!res.rows.length && clientId) {
+      const lookup = (await tx.query<{ client_key: string }>('select client_key from bot_client where id = $1', [clientId])).rows[0];
+      if (lookup) targetKey = lookup.client_key;
+    }
     const client = await statusOfClient(tx, targetKey, targetKey === DEFAULT_BOT_CLIENT_KEY ? DEFAULT_BOT_CLIENT_NAME : targetKey);
     await tx.query('commit');
     return { client, revokedCount: res.rows.length };
@@ -195,6 +231,25 @@ export async function revokeBotKey(
   } finally {
     tx.release();
   }
+}
+
+/** 在业务事务内复核机器人密钥仍处于生效态，并加 FOR SHARE 锁与吊销/轮换串行化 */
+export async function verifyBotInTx(tx: pg.PoolClient, actor: Actor): Promise<void> {
+  if (!actor.bot) return;
+  const { rows } = await tx.query<{
+    revoked_at: Date | null;
+    issuer_stopped_at: Date | null;
+  }>(
+    `select b.revoked_at, u.stopped_at as issuer_stopped_at
+     from bot_client b join app_user u on u.id = b.issued_by
+     where b.id = $1
+     for share of b`,
+    [actor.bot.clientId],
+  );
+  const row = rows[0];
+  if (!row) throw new CommandError(401, '机器人接口密钥无效');
+  if (row.revoked_at !== null) throw new CommandError(401, '机器人接口密钥已吊销');
+  if (row.issuer_stopped_at !== null) throw new CommandError(401, '签发该密钥的账号已停用');
 }
 
 export type BotAuthResult =
@@ -236,7 +291,10 @@ export async function authenticateBot(pool: pg.Pool, req: http.IncomingMessage):
   if (row.issuer_stopped_at !== null) {
     return { ok: false, status: 401, reason: '签发该密钥的账号已停用', clientId: row.id, clientKey: row.client_key, actorId: row.issued_by };
   }
-  await pool.query('update bot_client set last_called_at = now() where id = $1', [row.id]);
+  const touched = await pool.query('update bot_client set last_called_at = now() where id = $1 and revoked_at is null returning id', [row.id]);
+  if (!touched.rowCount) {
+    return { ok: false, status: 401, reason: '机器人接口密钥已吊销', clientId: row.id, clientKey: row.client_key, actorId: row.issued_by };
+  }
   return {
     ok: true,
     actor: {
@@ -303,121 +361,139 @@ export async function readMemberContext(pool: pg.Pool, actor: Actor, params: URL
   const openId = params.get('feishuOpenId')?.trim() || null;
   if (!userId && !openId) throw new CommandError(400, '请提供 userId 或 feishuOpenId 查询参数');
 
-  const [member] = await q<{
-    id: string;
-    name: string;
-    role: 'trainee' | 'mentor';
-    isAdmin: boolean;
-    feishuOpenId: string | null;
-    cohortId: string | null;
-    cohortName: string | null;
-    joinedOn: string | null;
-  }>(
-    pool,
-    `select u.id, u.name, u.role, u.is_admin as "isAdmin", u.feishu_open_id as "feishuOpenId",
-            u.cohort_id as "cohortId", c.name as "cohortName", to_char(u.joined_on, 'YYYY-MM-DD') as "joinedOn"
-     from app_user u left join cohort c on c.id = u.cohort_id
-     where u.stopped_at is null and ${userId ? 'u.id = $1' : 'u.feishu_open_id = $1'}`,
-    [userId ?? openId],
-  );
-  if (!member) throw new CommandError(404, '没有这个成员');
-  if (userId && openId && member.feishuOpenId !== openId) {
-    throw new CommandError(400, 'userId 与 feishuOpenId 指向的不是同一位成员');
-  }
+  const tx = await pool.connect();
+  try {
+    await tx.query('begin');
+    if (actor.bot) await verifyBotInTx(tx, actor);
 
-  const fine = authorize(actor, { kind: 'read', traineeIds: [member.id], botScope: 'context:read' });
-  if (!fine.ok) throw new CommandError(fine.status, fine.reason);
-
-  if (member.role === 'trainee') {
-    const station = await currentStation(pool, member.id);
-    const [p] = await q<{ id: string }>(
-      pool,
-      'select p.id from personal_path p join cohort c on c.id = p.cohort_id where p.user_id = $1 order by c.start_date desc limit 1',
-      [member.id],
+    const [member] = await q<{
+      id: string;
+      name: string;
+      role: 'trainee' | 'mentor';
+      isAdmin: boolean;
+      feishuOpenId: string | null;
+      cohortId: string | null;
+      cohortName: string | null;
+      joinedOn: string | null;
+    }>(
+      tx,
+      `select u.id, u.name, u.role, u.is_admin as "isAdmin", u.feishu_open_id as "feishuOpenId",
+              u.cohort_id as "cohortId", c.name as "cohortName", to_char(u.joined_on, 'YYYY-MM-DD') as "joinedOn"
+       from app_user u left join cohort c on c.id = u.cohort_id
+       where u.stopped_at is null and ${userId ? 'u.id = $1' : 'u.feishu_open_id = $1'}`,
+      [userId ?? openId],
     );
-    const trainingNodes = p
-      ? (await q<Record<string, unknown> & { stationId: string | null }>(
-          pool,
-          `select t.id, t.name, t.status, t.output, t.station_id as "stationId", s.no as "stationNo",
-                  md.name as "stationModule", st.no as "stageNo", st.name as stage,
-                  t.open_at as "openAt", t.due_at as "dueAt", t.in_project as "inProject",
-                  t.project_id as "projectId", pj.name as "projectName"
-           from task_instance t
-           left join personal_module s on s.id = t.station_id
-           left join module md on md.id = s.module_id
-           left join stage st on st.id = md.stage_id
-           left join project pj on pj.id = t.project_id
-           where t.path_id = $1 order by t.due_at, t.id`,
-          [p.id],
-        )).map(n => ({ ...n, inCurrentStation: Boolean(station && n.stationId === station.id) }))
-      : [];
+    if (!member) throw new CommandError(404, '没有这个成员');
+    if (userId && openId && member.feishuOpenId !== openId) {
+      throw new CommandError(400, 'userId 与 feishuOpenId 指向的不是同一位成员');
+    }
 
-    const projRows = await q<{ id: string; name: string; goal: string; status: string; memberRole: string }>(
-      pool,
-      `select p.id, p.name, p.goal, p.status, pm.role as "memberRole"
-       from project p join project_member pm on pm.project_id = p.id
-       where pm.trainee_id = $1
-       order by case p.status when 'active' then 0 when 'draft' then 1 else 2 end, (pm.role = 'lead') desc, p.created_at, p.id`,
-      [member.id],
-    );
-    const projects = await Promise.all(projRows.map(async pr => {
-      const milestones = await q(
-        pool,
-        `select m.id, m.name, m.goal, m.status, m.due_at as "dueAt", m.original_due_at as "originalDueAt", ${blockedSql('m.id')} as blocked
-         from milestone m where m.project_id = $1 order by m.due_at, m.id`,
-        [pr.id],
+    const fine = authorize(actor, { kind: 'read', traineeIds: [member.id], botScope: 'context:read' });
+    if (!fine.ok) throw new CommandError(fine.status, fine.reason);
+
+    let result: Record<string, unknown>;
+    if (member.role === 'trainee') {
+      const station = await currentStation(tx, member.id);
+      const [p] = await q<{ id: string }>(
+        tx,
+        'select p.id from personal_path p join cohort c on c.id = p.cohort_id where p.user_id = $1 order by c.start_date desc limit 1',
+        [member.id],
       );
-      return {
-        ...pr,
-        mentor: await userName(pool, await projectMentor(pool, pr.id)),
-        currentMilestone: await currentMilestone(pool, pr.id),
-        milestones,
+      const trainingNodes = p
+        ? (await q<Record<string, unknown> & { stationId: string | null }>(
+            tx,
+            `select t.id, t.name, t.status, t.output, t.station_id as "stationId", s.no as "stationNo",
+                    md.name as "stationModule", st.no as "stageNo", st.name as stage,
+                    t.open_at as "openAt", t.due_at as "dueAt", t.in_project as "inProject",
+                    t.project_id as "projectId", pj.name as "projectName"
+             from task_instance t
+             left join personal_module s on s.id = t.station_id
+             left join module md on md.id = s.module_id
+             left join stage st on st.id = md.stage_id
+             left join project pj on pj.id = t.project_id
+             where t.path_id = $1 order by t.due_at, t.id`,
+            [p.id],
+          )).map(n => ({ ...n, inCurrentStation: Boolean(station && n.stationId === station.id) }))
+        : [];
+
+      const projRows = await q<{ id: string; name: string; goal: string; status: string; memberRole: string }>(
+        tx,
+        `select p.id, p.name, p.goal, p.status, pm.role as "memberRole"
+         from project p join project_member pm on pm.project_id = p.id
+         where pm.trainee_id = $1
+         order by case p.status when 'active' then 0 when 'draft' then 1 else 2 end, (pm.role = 'lead') desc, p.created_at, p.id`,
+        [member.id],
+      );
+      const projects = await Promise.all(projRows.map(async pr => {
+        const milestones = await q(
+          tx,
+          `select m.id, m.name, m.goal, m.status, m.due_at as "dueAt", m.original_due_at as "originalDueAt", ${blockedSql('m.id')} as blocked
+           from milestone m where m.project_id = $1 order by m.due_at, m.id`,
+          [pr.id],
+        );
+        return {
+          ...pr,
+          mentor: await userName(tx, await projectMentor(tx, pr.id)),
+          currentMilestone: await currentMilestone(tx, pr.id),
+          milestones,
+        };
+      }));
+
+      result = {
+        member,
+        currentStation: station,
+        trainingNodes,
+        projects,
       };
-    }));
+    } else {
+      // 带教视角：返回所带管培生及其项目上下文（如密钥限成员，按成员范围裁剪；不含待办行动）
+      const allMentees = await menteeIds(tx, member.id);
+      const allowedMentees = actor.bot?.memberIds ? allMentees.filter(id => actor.bot!.memberIds!.includes(id)) : allMentees;
+      const mentees = await Promise.all(allowedMentees.map(async id => {
+        const [u] = await q<{ id: string; name: string }>(tx, 'select id, name from app_user where id = $1', [id]);
+        return { ...u, currentStation: await currentStation(tx, id) };
+      }));
+      const projRows = allowedMentees.length
+        ? await q<{ id: string; name: string; goal: string; status: string; leadId: string; leadName: string }>(
+            tx,
+            `select p.id, p.name, p.goal, p.status, lm.trainee_id as "leadId", lu.name as "leadName"
+             from project p join project_member lm on lm.project_id = p.id and lm.role = 'lead' join app_user lu on lu.id = lm.trainee_id
+             where p.status <> 'ended' and exists (select 1 from project_member pm where pm.project_id = p.id and pm.trainee_id = any($1))
+             order by case p.status when 'active' then 0 else 1 end, p.created_at, p.id`,
+            [allowedMentees],
+          )
+        : [];
+      const projects = await Promise.all(projRows.map(async pr => {
+        const milestones = await q(
+          tx,
+          `select m.id, m.name, m.goal, m.status, m.due_at as "dueAt", m.original_due_at as "originalDueAt", ${blockedSql('m.id')} as blocked
+           from milestone m where m.project_id = $1 order by m.due_at, m.id`,
+          [pr.id],
+        );
+        const leadVisible = !actor.bot?.memberIds || actor.bot.memberIds.includes(pr.leadId);
+        return {
+          ...pr,
+          leadId: leadVisible ? pr.leadId : null,
+          leadName: leadVisible ? pr.leadName : null,
+          currentMilestone: await currentMilestone(tx, pr.id),
+          milestones,
+        };
+      }));
+      result = {
+        member,
+        currentStation: null,
+        trainingNodes: [],
+        mentees,
+        projects,
+      };
+    }
 
-    const openActions = await actions(pool, "a.owner_id = $1 and a.status = 'open' and a.kind in ('revise', 'advance')", [member.id]);
-    return {
-      member,
-      currentStation: station,
-      trainingNodes,
-      projects,
-      openActions,
-    };
+    await tx.query('commit');
+    return result;
+  } catch (e) {
+    await tx.query('rollback');
+    throw e;
+  } finally {
+    tx.release();
   }
-
-  // 带教视角：返回所带管培生及其项目上下文（如密钥限成员，按成员范围裁剪）
-  const allMentees = await menteeIds(pool, member.id);
-  const allowedMentees = actor.bot?.memberIds ? allMentees.filter(id => actor.bot!.memberIds!.includes(id)) : allMentees;
-  const mentees = await Promise.all(allowedMentees.map(async id => {
-    const [u] = await q<{ id: string; name: string }>(pool, 'select id, name from app_user where id = $1', [id]);
-    return { ...u, currentStation: await currentStation(pool, id) };
-  }));
-  const projRows = allowedMentees.length
-    ? await q<{ id: string; name: string; goal: string; status: string; leadId: string; leadName: string }>(
-        pool,
-        `select p.id, p.name, p.goal, p.status, lm.trainee_id as "leadId", lu.name as "leadName"
-         from project p join project_member lm on lm.project_id = p.id and lm.role = 'lead' join app_user lu on lu.id = lm.trainee_id
-         where p.status <> 'ended' and exists (select 1 from project_member pm where pm.project_id = p.id and pm.trainee_id = any($1))
-         order by case p.status when 'active' then 0 else 1 end, p.created_at, p.id`,
-        [allowedMentees],
-      )
-    : [];
-  const projects = await Promise.all(projRows.map(async pr => {
-    const milestones = await q(
-      pool,
-      `select m.id, m.name, m.goal, m.status, m.due_at as "dueAt", m.original_due_at as "originalDueAt", ${blockedSql('m.id')} as blocked
-       from milestone m where m.project_id = $1 order by m.due_at, m.id`,
-      [pr.id],
-    );
-    return { ...pr, currentMilestone: await currentMilestone(pool, pr.id), milestones };
-  }));
-  const openActions = await actions(pool, "a.owner_id = $1 and a.status = 'open' and a.kind in ('revise', 'advance')", [member.id]);
-  return {
-    member,
-    currentStation: null,
-    trainingNodes: [],
-    mentees,
-    projects,
-    openActions,
-  };
 }

@@ -49,7 +49,7 @@ export const AI_FEATURES: AiFeature[] = [
     access: '无', trace: '不需要（不是 AI 产出）', now: '可用（一期）', switchNote: '无可切换项',
   },
   {
-    id: 'faq', name: '答疑答案草稿', where: '培养成长 · 带教答疑', phase: '一期', aiOutput: true,
+    id: 'faq', name: '答疑答案草稿', where: '培养成长 · 带教答疑', phase: '二期', aiOutput: true,
     what: '亚古兽从管培生日志取提问并起草答案，经接口写入；带教审核后，亚古兽挂回飞书原话。AI 调用发生在亚古兽里。',
     read: { main: '亚古兽自己读飞书日志', note: '工作台只提供工作上下文', outside: true },
     exec: { main: '亚古兽', note: '常浩的企业分身；底层模型在其 Hermes 配置里切换', outside: true },
@@ -57,7 +57,7 @@ export const AI_FEATURES: AiFeature[] = [
     who: { main: '提问人、带教', note: '已收录的进 Q&A 合集后全员可见，显示「由亚古兽生成 · 某人审核」' },
     access: 'Hermes 派单：亚古兽凭接口密钥写入',
     trace: '执行方、接入方式、模型、生成时间、审核人；缺执行方的接口拒收',
-    now: '接口最小版已就绪（密钥在本页签发）；答疑审核页待接入', switchNote: '在亚古兽的 Hermes 配置里切换，本页不可切',
+    now: '未上线（第二阶段候选；最小接口仅在演示模式可联调，非演示模式待飞书登录与对象级权限就绪后开放，答疑审核页待接入）', switchNote: '在亚古兽的 Hermes 配置里切换，本页不可切',
   },
   {
     id: 'feedback', name: '带教反馈草稿', where: '培养成长 · 评审', phase: '二期', aiOutput: true,

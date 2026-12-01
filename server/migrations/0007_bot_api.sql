@@ -27,7 +27,7 @@ create table qa_record (
   id                      text primary key default gen_random_uuid()::text,
   asker_id                text not null references app_user (id),
   question                text not null check (btrim(question) <> ''),
-  source_url              text,
+  source_url              text not null check (btrim(source_url) <> ''),
   source_block_id         text not null unique check (btrim(source_block_id) <> ''),
   related_type            text check (related_type in ('project', 'milestone', 'task')),
   related_id              text,
@@ -45,6 +45,7 @@ create table qa_record (
   delivery_verified_at    timestamptz,
   delivery_failure_reason text,
   delivery_external_ref   text,
+  current_delivery_receipt_id text,
   created_by              text references app_user (id),
   created_at              timestamptz not null default now(),
   updated_at              timestamptz not null default now(),
@@ -74,20 +75,24 @@ create table qa_answer (
 );
 create index qa_answer_qa on qa_answer (qa_id, version);
 
--- 4. 送达与核对回执（PRD 4.2 C26、14）：记录每次写回，按 (qa_id, idempotency_key) 去重
+-- 4. 送达与核对回执（PRD 4.2 C26、14）：记录每次写回，强制按 (qa_id, idempotency_key) 去重，核对/失败绑定发送尝试
 create table qa_receipt (
-  id              text primary key default gen_random_uuid()::text,
-  qa_id           text not null references qa_record (id) on delete cascade,
-  idempotency_key text,
-  status          text not null check (status in ('sent_unverified', 'verified', 'failed')),
-  external_ref    text,
-  failure_reason  text,
-  detail          text,
-  reported_at     timestamptz not null default now(),
-  bot_client_id   text references bot_client (id),
-  created_by      text references app_user (id),
-  created_at      timestamptz not null default now(),
+  id                text primary key default gen_random_uuid()::text,
+  qa_id             text not null references qa_record (id) on delete cascade,
+  idempotency_key   text not null check (btrim(idempotency_key) <> ''),
+  status            text not null check (status in ('sent_unverified', 'verified', 'failed')),
+  target_receipt_id text references qa_receipt (id),
+  external_ref      text,
+  failure_reason    text,
+  detail            text,
+  reported_at       timestamptz not null default now(),
+  bot_client_id     text references bot_client (id),
+  created_by        text references app_user (id),
+  created_at        timestamptz not null default now(),
+  unique (qa_id, idempotency_key),
   check (status <> 'failed' or coalesce(btrim(failure_reason), '') <> '')
 );
-create unique index qa_receipt_idempotency on qa_receipt (qa_id, idempotency_key) where idempotency_key is not null;
 create index qa_receipt_qa on qa_receipt (qa_id, created_at);
+alter table qa_record
+  add constraint qa_record_current_delivery_receipt_fk
+  foreign key (current_delivery_receipt_id) references qa_receipt (id);

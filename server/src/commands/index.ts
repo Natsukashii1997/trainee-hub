@@ -7,6 +7,7 @@
 // 新命令只需在 HANDLERS 里登记一个 Handler，不要绕过执行器直接写库。
 import type pg from 'pg';
 import { type Actor, authorize, type CommandId, COMMANDS } from '../authorize.ts';
+import { verifyBotInTx } from '../bot.ts';
 import { CommandError, type Handler } from './kit.ts';
 import { blockerHandlers } from './blocker.ts';
 import { conclusionHandlers } from './conclusion.ts';
@@ -30,8 +31,9 @@ export async function runCommand(pool: pg.Pool, actor: Actor | null, command: Co
   const tx = await pool.connect();
   try {
     await tx.query('begin');
+    if (actor.bot) await verifyBotInTx(tx, actor);
     const prepared = await handler(tx, actor, input);
-    const gate = authorize(actor, { kind: 'command', command, traineeIds: prepared.traineeIds });
+    const gate = authorize(actor, { kind: 'command', command, traineeIds: prepared.traineeIds, relatedScopes: prepared.relatedScopes });
     if (!gate.ok) throw new CommandError(gate.status, gate.reason);
     const unmet = prepared.precondition?.();
     if (unmet) throw new CommandError(409, unmet);
@@ -41,8 +43,8 @@ export async function runCommand(pool: pg.Pool, actor: Actor | null, command: Co
         ? { ...(e.payload ?? {}), botClientId: actor.bot.clientId, botClientKey: actor.bot.clientKey }
         : (e.payload ?? {});
       await tx.query(
-        'insert into event_log (type, subject_type, subject_id, person_id, project_id, actor_id, source, payload) values ($1, $2, $3, $4, $5, $6, $7, $8)',
-        [e.type ?? command, e.subjectType, e.subjectId, e.personId ?? null, e.projectId ?? null, actor.id, effectiveSource, JSON.stringify(payload)],
+        'insert into event_log (type, subject_type, subject_id, person_id, project_id, actor_id, source, visibility, payload) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [e.type ?? command, e.subjectType, e.subjectId, e.personId ?? null, e.projectId ?? null, actor.id, effectiveSource, e.visibility ?? null, JSON.stringify(payload)],
       );
     }
     await tx.query('commit');

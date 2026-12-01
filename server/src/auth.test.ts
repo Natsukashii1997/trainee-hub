@@ -128,20 +128,31 @@ describe('统一授权入口', () => {
     assert.equal(authorize(null, { kind: 'command', command: 'C01' }).ok, false);
   });
 
-  test('带教（含没有管理权限的）可执行全部命令、读全部数据', () => {
+  test('带教（含没有管理权限的）可执行除仅限机器人命令外的全部命令、读全部数据', () => {
     for (const actor of [zhou, wu]) {
-      for (const command of all) assert.equal(authorize(actor, { kind: 'command', command, traineeIds: ['u-xu'] }).ok, true, command);
+      for (const command of all) {
+        if (command === 'C26') {
+          const d = authorize(actor, { kind: 'command', command, traineeIds: ['u-xu'] });
+          assert.equal(d.ok, false, command);
+          assert.match(d.ok ? '' : d.reason, /只能由已授权的机器人接口调用/);
+        } else {
+          assert.equal(authorize(actor, { kind: 'command', command, traineeIds: ['u-xu'] }).ok, true, command);
+        }
+      }
       assert.equal(authorize(actor, { kind: 'read', traineeIds: ['u-lin', 'u-xu'] }).ok, true);
       assert.equal(readScope(actor), null);
     }
   });
 
-  test('管培生执行带教命令被拒绝', () => {
-    for (const command of ['C02', 'C05', 'C08', 'C11', 'C13', 'C15', 'C16', 'C17', 'C18', 'C23', 'C26'] as CommandId[]) {
+  test('管培生执行带教与仅限机器人命令被拒绝', () => {
+    for (const command of ['C02', 'C05', 'C08', 'C11', 'C13', 'C15', 'C16', 'C17', 'C18', 'C23'] as CommandId[]) {
       const d = authorize(lin, { kind: 'command', command });
       assert.equal(d.ok, false, command);
       assert.match(d.ok ? '' : d.reason, new RegExp(`管培生不能执行「${COMMANDS[command]}」`));
     }
+    const c26 = authorize(lin, { kind: 'command', command: 'C26' });
+    assert.equal(c26.ok, false);
+    assert.match(c26.ok ? '' : c26.reason, /只能由已授权的机器人接口调用/);
   });
 
   test('管培生可执行发起方含管培生的命令，但只能针对与本人相关的对象', () => {
@@ -181,7 +192,15 @@ describe('统一授权入口', () => {
     assert.equal(authorize(bot, { kind: 'read', traineeIds: ['u-lin'] }).ok, false);
     assert.equal(authorize(bot, { kind: 'command', command: 'C23', traineeIds: ['u-lin'] }).ok, true);
     assert.equal(authorize(bot, { kind: 'command', command: 'C23', traineeIds: ['u-xu'] }).ok, false);
+    assert.equal(authorize(bot, { kind: 'command', command: 'C23', traineeIds: ['u-lin'], relatedScopes: [{ traineeIds: ['u-lin', 'u-xu'], mode: 'any', label: '关联项目' }] }).ok, true);
+    assert.equal(authorize(bot, { kind: 'command', command: 'C23', traineeIds: ['u-lin'], relatedScopes: [{ traineeIds: ['u-xu'], mode: 'any', label: '关联项目' }] }).ok, false);
+    assert.equal(authorize(bot, { kind: 'command', command: 'C23', traineeIds: ['u-lin'], relatedScopes: [{ traineeIds: ['u-xu'], mode: 'all', label: '关联培养节点' }] }).ok, false);
     assert.equal(authorize(bot, { kind: 'command', command: 'C26', traineeIds: ['u-lin'] }).ok, false);
+    const botWithReceipts: Actor = {
+      ...zhou,
+      bot: { clientId: 'bc-2', clientKey: 'agumon', scopes: ['receipts:write'], memberIds: ['u-lin'] },
+    };
+    assert.equal(authorize(botWithReceipts, { kind: 'command', command: 'C26', traineeIds: ['u-lin'] }).ok, true);
     assert.equal(authorize(bot, { kind: 'command', command: 'C02', traineeIds: ['u-lin'] }).ok, false);
   });
 });

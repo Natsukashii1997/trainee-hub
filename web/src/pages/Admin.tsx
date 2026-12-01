@@ -1436,15 +1436,19 @@ export function AIAccess() {
   const say = useToast();
   const [pick, setPick] = useState<api.AiFeature['id']>('faq');
   const [liveClients, setLiveClients] = useState<Record<string, api.BotClientStatus>>({});
+  const [clientsState, setClientsState] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [clientsErr, setClientsErr] = useState<string | null>(null);
   const [pickedScopes, setPickedScopes] = useState<Record<string, api.BotScope[]>>(() =>
     Object.fromEntries(api.AI_OPEN_APIS.map(o => [o.clientKey, api.BOT_SCOPE_ITEMS.map(s => s.scope)])),
   );
   const [issuedToken, setIssuedToken] = useState<{ clientKey: string; token: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (role !== 'admin') return;
+  const loadClients = useCallback(() => {
+    if (role !== 'admin') return () => {};
     let alive = true;
+    setClientsState('loading');
+    setClientsErr(null);
     api.fetchBotClients().then(list => {
       if (!alive) return;
       const map: Record<string, api.BotClientStatus> = {};
@@ -1455,11 +1459,16 @@ export function AIAccess() {
         for (const c of list) if (c.keyConfigured && c.scopes.length) next[c.clientKey] = c.scopes;
         return next;
       });
-    }).catch(() => {
-      // 未连后端（如组件单测或离线原型）时退回静态说明，默认显示「未配置」
+      setClientsState('loaded');
+    }).catch(e => {
+      if (!alive) return;
+      setClientsState('error');
+      setClientsErr(errText(e));
     });
     return () => { alive = false; };
   }, [role]);
+
+  useEffect(() => loadClients(), [loadClients]);
 
   const toggleScope = (clientKey: string, scope: api.BotScope) => {
     setPickedScopes(prev => {
@@ -1469,25 +1478,37 @@ export function AIAccess() {
   };
 
   const handleIssue = async (o: api.AiOpenApi) => {
+    const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
+    if (!live) { say('密钥状态尚未读回，暂不能签发或轮换'); return; }
     const scopes = pickedScopes[o.clientKey] ?? [];
     if (!scopes.length) { say('请至少勾选一项权限范围'); return; }
+    const rotating = live.keyConfigured;
     setBusyKey(o.clientKey);
     try {
-      const res = await api.issueBotKey({ clientKey: o.clientKey, name: o.to, scopes });
+      const res = await api.issueBotKey({
+        clientKey: o.clientKey,
+        name: o.to,
+        scopes,
+        expectedActiveClientId: live.activeClientId,
+        memberIds: live.memberIds,
+      });
       setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
       setIssuedToken({ clientKey: o.clientKey, token: res.token });
-      say('新密钥已签发，请立即复制保存（只显示这一次）');
+      say(rotating ? '密钥已轮换（旧密钥立即失效），请立即复制保存（只显示这一次）' : '新密钥已签发，请立即复制保存（只显示这一次）');
     } catch (e) {
       say(errText(e));
+      if (e instanceof api.ServerError && e.status === 409) loadClients();
     } finally {
       setBusyKey(null);
     }
   };
 
   const handleRevoke = async (o: api.AiOpenApi) => {
+    const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
+    if (!live?.keyConfigured || !live.activeClientId) return;
     setBusyKey(o.clientKey);
     try {
-      const res = await api.revokeBotKey({ clientKey: o.clientKey });
+      const res = await api.revokeBotKey({ clientKey: o.clientKey, clientId: live.activeClientId });
       setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
       setIssuedToken(cur => (cur?.clientKey === o.clientKey ? null : cur));
       say('密钥已吊销，立即失效');
@@ -1563,23 +1584,40 @@ export function AIAccess() {
         </section>
 
         {api.AI_OPEN_APIS.map(o => {
-          const live = liveClients[o.clientKey];
-          const configured = live ? live.keyConfigured : o.keyConfigured;
-          const issuedAt = live ? live.issuedAt : o.issuedAt;
-          const lastCalledAt = live ? live.lastCalledAt : o.lastCalledAt;
+          const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
+          const ready = clientsState === 'loaded' && live !== undefined;
+          const configured = ready ? live.keyConfigured : null;
+          const issuedAt = ready ? live.issuedAt : null;
+          const lastCalledAt = ready ? live.lastCalledAt : null;
           const scopes = pickedScopes[o.clientKey] ?? [];
           const once = issuedToken?.clientKey === o.clientKey ? issuedToken.token : null;
           const busy = busyKey === o.clientKey;
           return (
             <section key={o.clientKey} className="card s6" aria-label="对外开放">
               <CardHead title="对外开放" sub="外部连进来读写">
-                <button type="button" className="btn xs sec" disabled={!configured || busy} onClick={() => void handleRevoke(o)}>吊销</button>
-                <button type="button" className="btn xs pri" disabled={busy} onClick={() => void handleIssue(o)}>{configured ? '重新签发密钥' : '签发密钥'}</button>
+                {clientsState === 'error' && (
+                  <button type="button" className="btn xs ghost" onClick={() => loadClients()}>重新读取</button>
+                )}
+                <button type="button" className="btn xs sec" disabled={!ready || !configured || busy} onClick={() => void handleRevoke(o)}>吊销</button>
+                <button type="button" className="btn xs pri" disabled={!ready || busy} onClick={() => void handleIssue(o)}>{configured ? '轮换密钥' : '签发密钥'}</button>
               </CardHead>
               <div className="ax-oh">
                 <div><b>{o.name}</b><small>{o.kind} · {o.to}</small></div>
-                {configured ? <StatusPill tone="ok" dot>已配置</StatusPill> : <StatusPill tone="warn" dot>未配置</StatusPill>}
+                {clientsState === 'loading'
+                  ? <StatusPill tone="plain" dot>读取中</StatusPill>
+                  : !ready
+                    ? <StatusPill tone="plain" dot>状态未知</StatusPill>
+                    : configured
+                      ? <StatusPill tone="ok" dot>已配置</StatusPill>
+                      : <StatusPill tone="warn" dot>未配置</StatusPill>}
               </div>
+              {!ready && (
+                <p className="ax-foot">
+                  {clientsState === 'error'
+                    ? `未读回密钥状态（${clientsErr ?? '连不上后端'}），已禁用签发与吊销，避免误操作生效密钥。`
+                    : '正在从后端读取密钥状态，读回前暂不可签发或吊销。'}
+                </p>
+              )}
               {once && (
                 <div className="ax-once" role="status" aria-label="新签发的密钥">
                   <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
@@ -1587,7 +1625,7 @@ export function AIAccess() {
                     <button type="button" className="btn xs ghost" onClick={() => setIssuedToken(null)}>我已保存，隐藏</button>
                   </div>
                   <CopyBox text={once} label="复制密钥" />
-                  <small>关闭或刷新后无法再查看；服务端只存哈希，重新签发会立即吊销旧密钥。</small>
+                  <small>关闭或刷新后无法再查看；服务端只存哈希，轮换会立即吊销旧密钥并保留当前成员范围。</small>
                 </div>
               )}
               <div className="ax-pick">
@@ -1595,7 +1633,7 @@ export function AIAccess() {
                 <div className="ax-pick-list">
                   {api.BOT_SCOPE_ITEMS.map(item => (
                     <label key={item.scope} className="ax-chk">
-                      <input type="checkbox" checked={scopes.includes(item.scope)} onChange={() => toggleScope(o.clientKey, item.scope)} />
+                      <input type="checkbox" disabled={!ready || busy} checked={scopes.includes(item.scope)} onChange={() => toggleScope(o.clientKey, item.scope)} />
                       <span><b>{item.label}</b><small className="mono">{item.endpoint}</small></span>
                     </label>
                   ))}
@@ -1604,11 +1642,12 @@ export function AIAccess() {
               <div className="ax-scope"><span className="chip info">能读 {o.canRead.length} 项</span><div className="ax-chips">{o.canRead.map(x => <span key={x} className="typ">{x}</span>)}</div></div>
               <div className="ax-scope"><span className="chip grow">能写 {o.canWrite.length} 项</span><div className="ax-chips">{o.canWrite.map(x => <span key={x} className={x.includes('留痕') ? 'typ hot' : 'typ'}>{x}</span>)}</div></div>
               <div className="ax-kv">
+                <div><span>成员范围</span><b>{!ready ? '—' : (live.memberIds ? `限定 ${live.memberIds.length} 人（${live.memberIds.join('、')}）` : '不限成员')}</b></div>
                 <div><span>签发时间</span><b>{issuedAt ? fmtDateTime(issuedAt) : '—'}</b></div>
                 <div><span>最近调用</span><b>{lastCalledAt ? fmtDateTime(lastCalledAt) : '—'}</b></div>
                 <div><span>在哪关掉</span><b>{o.closeHow}</b></div>
               </div>
-              <p className="ax-foot">密钥只存哈希，这里只显示「已配置 / 未配置」；越权调用返回错误，并记进事件日志。</p>
+              <p className="ax-foot">密钥只存哈希，读回状态后只显示「已配置 / 未配置」；轮换密钥会保留现有成员范围，越权调用返回错误并记进事件日志。</p>
             </section>
           );
         })}

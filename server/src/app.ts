@@ -117,8 +117,12 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
         return send(res, health.db === 'up' ? 200 : 503, health);
       }
 
-      // 带教机器人接口最小版（PRD 第 14、15.5 节；issue #17）：凭 Bearer 密钥鉴权，走统一授权入口与业务命令，越权记事件日志
+      // 带教机器人接口最小版（PRD 第 2.2、14、15.5 节；issue #17）：非演示模式在飞书登录与对象级权限做好之前一律拒绝；
+      // 演示模式下凭 Bearer 密钥鉴权，走统一授权入口与业务命令，越权记事件日志
       if (pathname.startsWith('/bot/v1/')) {
+        if (!demo) {
+          return send(res, 401, { error: '未登录：非演示模式在飞书登录做好之前不开放业务接口' });
+        }
         const auth = await authenticateBot(pool, req);
         if (!auth.ok) {
           await recordBotDenied(pool, {
@@ -134,6 +138,18 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
         }
         const botActor = auth.actor;
         const bot = botActor.bot!;
+        const unauthBot = async (reason: string) => {
+          await recordBotDenied(pool, {
+            status: 401,
+            method: req.method ?? 'GET',
+            path: pathname,
+            reason,
+            clientId: bot.clientId,
+            clientKey: bot.clientKey,
+            actorId: botActor.id,
+          });
+          return send(res, 401, { error: reason });
+        };
         const denyBot = async (reason: string, requiredScope?: string, personId?: string | null) => {
           await recordBotDenied(pool, {
             status: 403,
@@ -156,7 +172,8 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
             return send(res, 200, { result: await readMemberContext(pool, botActor, url.searchParams) });
           } catch (e) {
             if (e instanceof CommandError) {
-              if (e.status === 403) return denyBot(e.message, 'context:read');
+              if (e.status === 401) return await unauthBot(e.message);
+              if (e.status === 403) return await denyBot(e.message, 'context:read');
               return send(res, e.status, { error: e.message });
             }
             throw e;
@@ -168,14 +185,15 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
           const command = pathname === '/bot/v1/qa' ? 'C23' : 'C26';
           const requiredScope = pathname === '/bot/v1/qa' ? 'qa:write' : 'receipts:write';
           const pre = authorize(botActor, { kind: 'command', command });
-          if (!pre.ok) return denyBot(pre.reason, requiredScope);
+          if (!pre.ok) return await denyBot(pre.reason, requiredScope);
           const body = await readJson(req);
           if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
           try {
             return send(res, 200, { result: await runCommand(pool, botActor, command, body, 'bot') });
           } catch (e) {
             if (e instanceof CommandError) {
-              if (e.status === 403) return denyBot(e.message, requiredScope);
+              if (e.status === 401) return await unauthBot(e.message);
+              if (e.status === 403) return await denyBot(e.message, requiredScope);
               return send(res, e.status, { error: e.message });
             }
             const code = (e as { code?: string }).code;
