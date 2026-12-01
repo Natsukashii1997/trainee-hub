@@ -286,6 +286,12 @@ describe('成长档案与成长时间线', () => {
     assert.ok(!linPassed.some((x: Any) => x[1] === f.v1));
   });
 
+  test('成长档案返回本人的日志链接；没有链接时返回 null', async () => {
+    await pool.query("update app_user set log_url = null where id = 'u-xu'");
+    assert.equal((await view(lin, 'people/u-lin')).logUrl, 'https://example.feishu.cn/docx/demo-lin-log');
+    assert.equal((await view(xu, 'people/u-xu')).logUrl, null);
+  });
+
   test('能力证据按能力项列出，并能点回来源节点和版本（骨架验收第 6 项）；项目经历带交付与验证', async () => {
     const f = await passMs11();
     await run(zhou, 'C16', { traineeId: 'u-xu', itemId: 'ci-3', sourceType: 'review', sourceId: f.r2, summary: '参与问题分类', judgment: 'guided' });

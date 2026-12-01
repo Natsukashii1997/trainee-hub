@@ -47,6 +47,29 @@ export function text(input: Record<string, unknown>, key: string, label: string,
   return v.trim();
 }
 
+/** 链接来源不符合要求时返回可直接展示的中文原因；符合时返回 null。 */
+export function linkError(value: string, kind: 'result' | 'log' = 'result'): string | null {
+  const label = kind === 'result' ? '成果' : '日志';
+  if (!value.startsWith('https://')) return `${label}链接必须以 https:// 开头`;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return `${label}链接格式不正确，请检查后重试`;
+  }
+  if (url.username || url.password) return `${label}链接不能包含用户名或密码`;
+
+  const host = url.hostname.toLowerCase();
+  const feishu = ['feishu.cn', 'larksuite.com'].some(domain => host === domain || host.endsWith(`.${domain}`));
+  if (feishu) return null;
+  const github = host === 'github.com' || host === 'www.github.com';
+  if (github && kind === 'result') return null;
+  if (github) return '日志链接只接受飞书链接，不能使用 GitHub 链接';
+
+  const accepted = kind === 'result' ? '飞书文档或 GitHub 链接' : '飞书链接';
+  return `${label}链接只接受${accepted}，这个链接来自 ${host || '未知网站'}`;
+}
+
 export function time(input: Record<string, unknown>, key: string, label: string): string {
   const v = text(input, key, label) as string;
   // 只收带时区的完整时间（ISO 8601），避免把北京时间当成 UTC

@@ -108,7 +108,7 @@
 | `pendingReviews(viewer)` | 等待点评队列 = 名下未关闭的 R02（管理员看全部）：`[{ todo, task, owner, sub, dueAt, late }]`，按离超时排序 | 3.1 |
 | `dueAdjustmentsOf(taskId)` | 截止调整留痕（事件，`payload` 含 `from`、`to`、`reason`） | 4.2 |
 | `lastNudge(taskId)` / `canNudgeNow(taskId)` | 最近一次催办 / 24 小时内能否再催 | 3.4 |
-| `FEISHU_DOC: RegExp` | 飞书链接校验（表单即时提示用） | 4.2 |
+| `isResultLink(url): boolean` | 校验成果链接是否来自飞书或 GitHub（表单即时提示用） | 4.2 |
 
 ## 读：可见性（PRD 4.4）
 
@@ -190,7 +190,7 @@
 | 函数 | 谁能做 / 校验 | PRD |
 |---|---|---|
 | `startTask(taskId, actor)` | 本人点「开始」（到开放日也会自动转进行中） | 4.2 |
-| `submitTask(taskId, { url?, note?, changeNote? }, actor)` | 本人；只收飞书链接；**再交必须写 `changeNote`**；周报、轻测不能在网页交；物料声明链接可选 | 4.2 |
+| `submitTask(taskId, { url?, note?, changeNote? }, actor)` | 本人；成果链接只收飞书或 GitHub；**再交必须写 `changeNote`**；周报、轻测不能在网页交；物料声明链接可选 | 4.2 |
 | `reviewTask(taskId, grade, comment, actor)` | 负责带教或管理员；物料只管理员确认；评「需改进」自动给修改截止（+3 个工作日） | 4.2 |
 | `adjustDue(taskId, newDueAt, reason, actor)` | 负责带教或管理员；**必须写原因**，留原截止；需修改时改的是修改截止 | 4.2 |
 | `undoDueAdjust(taskId, actor)` | 管理员撤销最近一次调整 | 4.2 |
