@@ -71,7 +71,8 @@
 | `modulesAll()` / `moduleById(id)` / `modulesOf(stageId)` / `rotationModules()` | 模块；轮岗六个岗位 | 4.1 |
 | `templateById(id?)` / `templatesOf(moduleId)` | 任务模板 | 4.1 |
 | `recurringRulesAll()` / `ruleById(id?)` | 周期任务规则 | 4.2 |
-| `workdayCalendar(): WorkdayEntry[]` | 工作日日历（假期、调休） | 4.1 |
+| `workdayCalendar(): WorkdayEntry[]` | 工作日日历（原型示例内存数据） | 4.1 |
+| `fetchWorkdayCalendar(params?)` / `createWorkdayEntry` / `saveWorkdayEntry` / `deleteWorkdayEntry` | 后端工作日日历查询（支持 `month` / `from` / `to`）与管理员增删改（`server.ts`） | #21、R2 |
 | `totalDays(): number` | 模板全程天数（191） | 3.1 |
 
 ## 读：路径与站

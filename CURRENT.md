@@ -27,6 +27,17 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 完成 #21：工作日日历后端持久化、推算工具与管理页接通（2026-12-02，Antigravity，夜间任务授权完成 issue #21 并开 PR；已提交到 `paios/night-2026-12-01-trainee-hub-21`、PR 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 00:37`（`date '+%F %H:%M'` 记录）。来由：完成 GitHub issue #21「工作日日历」，为后续截止规则与顺延提供服务端真数据与统一北京时间工作日推算。
+- 改了哪些文件：`server/migrations/0005_workday_calendar.sql`（新建 `workday_calendar` 表：`date` 主键保证同一天只有一条、`is_workday`、`name` 非空、`is_sample` 示例标记及维护留痕）；`server/src/workday.ts`（新建服务端北京时间工作日推算工具 `isWorkday` / `shiftWorkdays` / `addWorkdays` / `rollToWorkday` / `workdaysBetween`、`isValidYmd` / `isValidMonth`、数据库实时推算辅助及 2026 Q4–2027 年初示例数据常量）；`server/src/seed.ts`（`seedDemo` 写入标明 `is_sample = true` 的示例假期与调休数据）；`server/src/authorize.ts`（统一授权入口新增 `kind: 'admin'` 管理员写权限判断，普通带教与管培生均 403）；`server/src/workdayCalendar.ts` 与 `server/src/app.ts`（新增 `/api/workday-calendar` 按月/按范围读取与管理员增删改接口，写操作入 `event_log`、不自动改动已落成任务/里程碑截止）；`server/src/workday.test.ts` 与 `server/src/workdayCalendar.test.ts`（覆盖跨周末、跨国庆、调休周末、负偏移、北京时间零点边界、表约束、权限矩阵与日历改动生效边界）；`web/src/data/server.ts`、`web/src/data/README.md`、`web/src/pages/Admin.tsx`、`web/src/pages/WorkdayCalendar.test.tsx`（`/admin/calendar` 接真实后端，支持按月查看、快捷跳转、示例标记与管理员抽屉增删改，非管理员只读查看）。
+- 测试：`npm test` 原样结果：vitest `Test Files  16 passed (16)` `Tests  177 passed (177)`；后端 `ℹ pass 145` / `ℹ fail 0`；交接格式与规则检查 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run typecheck` 通过；`npm run build` 通过（`✓ built in 382ms`）。
+- 验证：本机隔离测试库（`127.0.0.1:5433` `trainee_hub_test`）跑全量前后端测试与构建；前端页面经 vitest + jsdom 测试管理员增删改与非管理员只读。
+- 截图：无（按 V3 柔光既有组件改造原 `/admin/calendar` 页，未开启浏览器预览）。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：① PRD v2.1/v3.0 未给工作日日历分配 Cxx 命令号，因此新增 `/api/workday-calendar` REST 接口并在 `authorize.ts` 新增 `kind: 'admin'`，保留既有 20 条命令与骨架测试不冲突；② 同类搜索检查了 `web/src/lib/workday.ts`、`server/src/commands/growth.ts` 与所有 `workdayCalendar` 引用，前端其余 B 级原型页仍读内存示例数据，本次不越界改动，`growth.ts` 日期校验属安全审计 L01 待常浩定，本次未动。
+- 本轮新坑：无。
+
 ## 修 #85：首页「本周」测试不再随今天是哪天变（2026-11-30，Claude，agent-kit 深度梳理第 8 项会话派来，任务点名修 #85 并合并；已提交到 `claude/85-week-test-dates`、PR 待合并、无需发布）
 
 - 时间：开工 `2026-11-30 10:20`。来由：11-30 起 main 上 `views.test.ts`「管培生首页 v3.0」失败（种子 ms-1-2 截止 `2026-12-04` 落进本周），挡住所有 PR 的 CI，包括 #84。
