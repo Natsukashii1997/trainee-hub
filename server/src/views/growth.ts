@@ -67,6 +67,8 @@ export async function taskDetail(db: Db, actor: Actor, id: string) {
 export async function profile(db: Db, actor: Actor, userId: string) {
   need(actor, { traineeIds: [userId] });
   const u = await trainee(db, userId);
+  const [member] = await q<{ logUrl: string | null }>(db,
+    'select log_url as "logUrl" from app_user where id = $1 and role = \'trainee\'', [userId]);
   const projects = await q(db,
     `select p.id, p.name, p.goal, p.status, p.end_type as "endType", pm.role, c.delivery, c.verification_status as "verificationStatus", c.verification_result as "verificationResult"
      from project_member pm join project p on p.id = pm.project_id left join project_conclusion c on c.project_id = p.id
@@ -100,6 +102,7 @@ export async function profile(db: Db, actor: Actor, userId: string) {
      where e.trainee_id = $1 and e.status = 'confirmed' order by e.confirmed_at, e.id`, [userId]);
   return {
     trainee: u,
+    logUrl: member?.logUrl ?? null,
     station: await currentStation(db, userId),
     projects,
     passed,

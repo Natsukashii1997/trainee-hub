@@ -8,12 +8,24 @@ const u = (id: string) => api.userById(id);
 beforeEach(() => api.resetDemo());
 
 describe('提交与点评', () => {
-  it('只能交自己的、只收飞书链接；周报和轻测不能在网页交', () => {
+  it('只能交自己的、只收飞书或 GitHub 链接；周报和轻测不能在网页交', () => {
     expect(() => api.submitTask('t-u-lin-tt-9', { url: 'https://example.feishu.cn/docx/X' }, u('u-xu'))).toThrow('自己');
-    expect(() => api.submitTask('t-u-lin-tt-9', { url: 'https://example.com/a' }, u('u-lin'))).toThrow('飞书');
+    expect(() => api.submitTask('t-u-lin-tt-9', { url: 'https://example.com/a' }, u('u-lin'))).toThrow('飞书或 GitHub');
     expect(() => api.submitTask('r-weekly-u-lin-2026-11-08', { url: 'https://example.feishu.cn/docx/X' }, u('u-lin'))).toThrow('机器人');
     api.submitTask('t-u-lin-tt-9', { url: 'https://example.feishu.cn/docx/LinCall' }, u('u-lin'));
     expect(api.taskById('t-u-lin-tt-9')!.status).toBe('submitted');
+  });
+  it('链接校验接受安全的 GitHub 与飞书主域，不接受伪装域名或凭据', () => {
+    expect(api.isResultLink('https://github.com/example/repo')).toBe(true);
+    expect(api.isResultLink('https://www.github.com/example/repo')).toBe(true);
+    expect(api.isResultLink('https://feishu.cn/docx/demo')).toBe(true);
+    expect(api.isResultLink('https://evilfeishu.cn/docx/demo')).toBe(false);
+    expect(api.isResultLink('https://feishu.cn.evil.com/docx/demo')).toBe(false);
+    expect(api.isResultLink('https://user:pass@github.com/example/repo')).toBe(false);
+  });
+  it('GitHub 链接可以作为任务成果提交', () => {
+    const submission = api.submitTask('t-u-lin-tt-9', { url: 'https://github.com/example/result' }, u('u-lin'));
+    expect(submission.url).toBe('https://github.com/example/result');
   });
   it('点评只能由负责带教或管理员写；需改进给修改截止', () => {
     expect(() => api.reviewTask('t-u-lin-tt-8', '达标', '', u('u-wu'))).toThrow();

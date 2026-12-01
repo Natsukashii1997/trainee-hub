@@ -45,7 +45,19 @@ export function seedEvents() {
 }
 
 // ---------- 任务 ----------
-export const FEISHU_DOC = /^https:\/\/[\w-]+\.(feishu\.cn|larksuite\.com)\/(docx|docs|wiki|sheets|base|file)\/\w+/;
+export function isResultLink(value: string): boolean {
+  if (!value.startsWith('https://')) return false;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:' && !url.username && !url.password && (
+      ['feishu.cn', 'larksuite.com'].some(domain => host === domain || host.endsWith(`.${domain}`)) ||
+      host === 'github.com' || host === 'www.github.com'
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** 本人点「开始」：未开始 → 进行中 */
 export function startTask(taskId: string, actor: User) {
@@ -58,7 +70,7 @@ export function startTask(taskId: string, actor: User) {
 }
 
 /**
- * 提交产出（PRD 4.2）：只交飞书链接，不支持草稿；再交必须写修改说明。
+ * 提交产出（PRD 4.2）：只交飞书或 GitHub 链接，不支持草稿；再交必须写修改说明。
  * 周报、轻测只在机器人里交，网页不能交；月度物料是本人声明，链接可选。
  */
 export function submitTask(taskId: string, input: { url?: string; note?: string; changeNote?: string }, actor: User) {
@@ -67,8 +79,8 @@ export function submitTask(taskId: string, input: { url?: string; note?: string;
   if (task.completion === 'bot-weekly' || task.completion === 'bot-quiz') fail('周报和轻测在带教机器人里完成，工作台不能提交');
   if (isDelivered(task)) fail('已经提交过，等点评或确认');
   const url = input.url?.trim();
-  if (task.completion === 'link' && (!url || !FEISHU_DOC.test(url))) fail('请贴飞书文档、表格或知识库链接');
-  if (url && !FEISHU_DOC.test(url)) fail('请贴飞书文档、表格或知识库链接');
+  if (task.completion === 'link' && (!url || !isResultLink(url))) fail('请贴飞书或 GitHub 链接');
+  if (url && !isResultLink(url)) fail('请贴飞书或 GitHub 链接');
   const prev = latestSubmission(task.id);
   const resubmit = task.status === 'revise';
   if (resubmit && !input.changeNote?.trim()) fail('再交要写修改说明');
