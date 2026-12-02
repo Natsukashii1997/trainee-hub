@@ -14,7 +14,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # 取完整历史：通用规则检查的「大改动」一条要和 origin/main 比，浅克隆里没有 origin/main 时它会静默跳过
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -27,7 +30,7 @@ jobs:
           repository: Natsukashii1997/agent-kit
           ref: c8351074dfab12a2781d45f4f6f7f79cea97ad88 # agent-kit#141 合并提交
           path: .agent-kit
-      - run: echo .agent-kit/ >> .git/info/exclude && node .agent-kit/git-hooks/check-rules.mjs . && rm -rf .agent-kit
+      - run: git rev-parse --verify origin/main && echo .agent-kit/ >> .git/info/exclude && node .agent-kit/git-hooks/check-rules.mjs . && rm -rf .agent-kit
       # 后端测试要本机 PostgreSQL 16：ubuntu-latest（24.04）自带，装在 /usr/lib/postgresql/16/bin；scripts/db.mjs 默认找的是 Homebrew 路径
       - run: npm test
         env:
