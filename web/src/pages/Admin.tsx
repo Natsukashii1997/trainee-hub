@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Sheet } from '../components/Layout';
 import {
@@ -1431,9 +1431,256 @@ export function RulesAdmin() {
 // =====================================================================
 const FEATURE_ICON: Record<api.AiFeature['id'], [IconName, Domain]> = { reco: ['spark', 'ai'], faq: ['doc', 'ment'], feedback: ['doc', 'ment'], summary: ['book', 'week'], quiz: ['quiz', 'exam'] };
 
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    if (!navigator.clipboard?.writeText) return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function AIAccess() {
+  const { role } = useSession();
   const say = useToast();
   const [pick, setPick] = useState<api.AiFeature['id']>('faq');
+  const [liveClients, setLiveClients] = useState<Record<string, api.BotClientStatus>>({});
+  const [clientsState, setClientsState] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [clientsErr, setClientsErr] = useState<string | null>(null);
+  const [pickedScopes, setPickedScopes] = useState<Record<string, api.BotScope[]>>(() =>
+    Object.fromEntries(api.AI_OPEN_APIS.map(o => [o.clientKey, api.BOT_SCOPE_ITEMS.map(s => s.scope)])),
+  );
+  // 一次性交付缓存只保存在内存 ref 中，绝不渲染到页面 DOM（PRD 15.5、#17）
+  const oneTimeTokensRef = useRef<Record<string, { id: number; token: string }>>({});
+  const nextDeliveryIdRef = useRef(1);
+  // 同步互斥锁：串行处理同一接入方的一次性交付（复制/下载/清除）与密钥变更（签发/轮换/吊销）
+  const busyKeysRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  const [pendingDelivery, setPendingDelivery] = useState<Record<string, { id: number; rotating: boolean }>>({});
+  const [revokeNotices, setRevokeNotices] = useState<Record<string, string>>({});
+  const [busyKeys, setBusyKeys] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      oneTimeTokensRef.current = {};
+      busyKeysRef.current.clear();
+    };
+  }, []);
+
+  const setKeyBusy = useCallback((clientKey: string, busy: boolean) => {
+    if (busy) busyKeysRef.current.add(clientKey);
+    else busyKeysRef.current.delete(clientKey);
+    if (!mountedRef.current) return;
+    setBusyKeys(prev => {
+      if (Boolean(prev[clientKey]) === busy) return prev;
+      const next = { ...prev };
+      if (busy) next[clientKey] = true;
+      else delete next[clientKey];
+      return next;
+    });
+  }, []);
+
+  const clearOneTimeToken = useCallback((clientKey: string, expectedId?: number) => {
+    const current = oneTimeTokensRef.current[clientKey];
+    if (expectedId !== undefined && current && current.id !== expectedId) return;
+    if (expectedId === undefined || current?.id === expectedId) {
+      delete oneTimeTokensRef.current[clientKey];
+    }
+    if (!mountedRef.current) return;
+    setPendingDelivery(prev => {
+      const cur = prev[clientKey];
+      if (!cur) return prev;
+      if (expectedId !== undefined && cur.id !== expectedId) return prev;
+      const next = { ...prev };
+      delete next[clientKey];
+      return next;
+    });
+  }, []);
+
+  const storeOneTimeToken = useCallback((clientKey: string, token: string, rotating: boolean) => {
+    const id = nextDeliveryIdRef.current++;
+    oneTimeTokensRef.current[clientKey] = { id, token };
+    if (!mountedRef.current) return id;
+    setPendingDelivery(prev => ({ ...prev, [clientKey]: { id, rotating } }));
+    return id;
+  }, []);
+
+  const clearRevokeNotice = useCallback((clientKey: string) => {
+    setRevokeNotices(prev => {
+      if (!(clientKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[clientKey];
+      return next;
+    });
+  }, []);
+
+  const loadClients = useCallback(() => {
+    if (role !== 'admin') return () => {};
+    let alive = true;
+    setClientsState('loading');
+    setClientsErr(null);
+    setRevokeNotices({});
+    api.fetchBotClients().then(list => {
+      if (!alive) return;
+      const map: Record<string, api.BotClientStatus> = {};
+      for (const c of list) map[c.clientKey] = c;
+      setLiveClients(map);
+      setPickedScopes(prev => {
+        const next = { ...prev };
+        for (const c of list) if (c.keyConfigured && c.scopes.length) next[c.clientKey] = c.scopes;
+        return next;
+      });
+      setClientsState('loaded');
+    }).catch(e => {
+      if (!alive) return;
+      setClientsState('error');
+      setClientsErr(errText(e));
+    });
+    return () => { alive = false; };
+  }, [role]);
+
+  useEffect(() => loadClients(), [loadClients]);
+
+  const toggleScope = (clientKey: string, scope: api.BotScope) => {
+    setPickedScopes(prev => {
+      const cur = prev[clientKey] ?? [];
+      return { ...prev, [clientKey]: cur.includes(scope) ? cur.filter(s => s !== scope) : [...cur, scope] };
+    });
+  };
+
+  const copyOneTimeToken = async (clientKey: string) => {
+    if (busyKeysRef.current.has(clientKey)) return;
+    const entry = oneTimeTokensRef.current[clientKey];
+    if (!entry) return;
+    setKeyBusy(clientKey, true);
+    try {
+      const copied = await writeClipboard(entry.token);
+      if (!mountedRef.current) return;
+      if (copied) {
+        clearOneTimeToken(clientKey, entry.id);
+        say('已复制一次性密钥到剪贴板，临时密钥已清除');
+        return;
+      }
+      say('无法直接写入剪贴板，请点击「下载一次性密钥」保存');
+    } finally {
+      setKeyBusy(clientKey, false);
+    }
+  };
+
+  const downloadOneTimeToken = (clientKey: string) => {
+    if (busyKeysRef.current.has(clientKey)) return;
+    const entry = oneTimeTokensRef.current[clientKey];
+    if (!entry) return;
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      say('当前环境不支持文件下载，请点击「复制一次性密钥」');
+      return;
+    }
+    setKeyBusy(clientKey, true);
+    try {
+      const blob = new Blob([`${entry.token}\n`], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      try {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${clientKey}-bot-key.txt`;
+        a.rel = 'noopener';
+        a.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      clearOneTimeToken(clientKey, entry.id);
+      say('已下载一次性密钥文件，临时密钥已清除');
+    } finally {
+      setKeyBusy(clientKey, false);
+    }
+  };
+
+  const dismissOneTimeToken = (clientKey: string) => {
+    if (busyKeysRef.current.has(clientKey)) return;
+    const entry = oneTimeTokensRef.current[clientKey];
+    clearOneTimeToken(clientKey, entry?.id);
+  };
+
+  const handleIssue = async (o: api.AiOpenApi) => {
+    if (busyKeysRef.current.has(o.clientKey)) return;
+    const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
+    if (!live) { say('密钥状态尚未读回，暂不能签发或轮换'); return; }
+    const scopes = pickedScopes[o.clientKey] ?? [];
+    if (!scopes.length) { say('请至少勾选一项权限范围'); return; }
+    const rotating = live.keyConfigured;
+    setKeyBusy(o.clientKey, true);
+    clearRevokeNotice(o.clientKey);
+    try {
+      const res = await api.issueBotKey({
+        clientKey: o.clientKey,
+        name: o.to,
+        scopes,
+        expectedActiveClientId: live.activeClientId,
+        memberIds: live.memberIds,
+      });
+      if (!mountedRef.current) return;
+      setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
+      if (res.client.scopes.length) {
+        setPickedScopes(prev => ({ ...prev, [o.clientKey]: res.client.scopes }));
+      }
+      clearOneTimeToken(o.clientKey);
+      if (await writeClipboard(res.token)) {
+        if (!mountedRef.current) return;
+        say(rotating
+          ? '密钥已轮换（旧密钥立即失效），新密钥已一次性复制到剪贴板，页面不展示明文'
+          : '新密钥已签发并一次性复制到剪贴板，页面不展示明文');
+      } else {
+        if (!mountedRef.current) return;
+        storeOneTimeToken(o.clientKey, res.token, rotating);
+        say(rotating
+          ? '密钥已轮换（旧密钥立即失效），请通过下方按钮一次性复制或下载（页面不展示明文）'
+          : '新密钥已签发，请通过下方按钮一次性复制或下载（页面不展示明文）');
+      }
+    } catch (e) {
+      if (!mountedRef.current) return;
+      say(errText(e));
+      if (e instanceof api.ServerError && e.status === 409) loadClients();
+    } finally {
+      setKeyBusy(o.clientKey, false);
+    }
+  };
+
+  const handleRevoke = async (o: api.AiOpenApi) => {
+    if (busyKeysRef.current.has(o.clientKey)) return;
+    const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
+    if (!live?.keyConfigured || !live.activeClientId) return;
+    setKeyBusy(o.clientKey, true);
+    clearRevokeNotice(o.clientKey);
+    try {
+      const res = await api.revokeBotKey({ clientKey: o.clientKey, clientId: live.activeClientId });
+      if (!mountedRef.current) return;
+      setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
+      clearOneTimeToken(o.clientKey);
+      if (res.client.keyConfigured && res.client.scopes.length) {
+        setPickedScopes(prev => ({ ...prev, [o.clientKey]: res.client.scopes }));
+      }
+      if (res.revokedCount > 0) {
+        say('密钥已吊销，立即失效');
+      } else if (res.client.keyConfigured) {
+        setRevokeNotices(prev => ({
+          ...prev,
+          [o.clientKey]: '原密钥已在其他会话被轮换，当前生效密钥未被吊销；页面已刷新为最新状态，请重新确认当前密钥后再决定是否吊销。',
+        }));
+        say('原密钥已在其他会话被轮换，当前生效密钥未被吊销，请重新确认当前密钥');
+      } else {
+        say('原密钥已在其他会话被吊销，当前为未配置状态');
+      }
+    } catch (e) {
+      if (!mountedRef.current) return;
+      say(errText(e));
+    } finally {
+      setKeyBusy(o.clientKey, false);
+    }
+  };
+
   const f = api.AI_FEATURES.find(x => x.id === pick)!;
   const steps: [string, api.AiFlowStep][] = [['读什么', f.read], ['谁做', f.exec], ['写到哪里', f.write], ['谁能看到', f.who]];
   const def = api.AI_DEFAULT_EXECUTOR;
@@ -1498,26 +1745,87 @@ export function AIAccess() {
           <p className="ax-foot">切换：{f.switchNote}。</p>
         </section>
 
-        {api.AI_OPEN_APIS.map(o => (
-          <section key={o.name} className="card s6" aria-label="对外开放">
-            <CardHead title="对外开放" sub="外部连进来读写">
-              <button type="button" className="btn xs sec" disabled={!o.keyConfigured}>吊销</button>
-              <button type="button" className="btn xs pri" onClick={() => say('原型演示：签发密钥随机器人接口一期上线，签发时只显示一次')}>签发密钥</button>
-            </CardHead>
-            <div className="ax-oh">
-              <div><b>{o.name}</b><small>{o.kind} · {o.to}</small></div>
-              {o.keyConfigured ? <StatusPill tone="ok" dot>已配置</StatusPill> : <StatusPill tone="warn" dot>未配置</StatusPill>}
-            </div>
-            <div className="ax-scope"><span className="chip info">能读 {o.canRead.length} 项</span><div className="ax-chips">{o.canRead.map(x => <span key={x} className="typ">{x}</span>)}</div></div>
-            <div className="ax-scope"><span className="chip grow">能写 {o.canWrite.length} 项</span><div className="ax-chips">{o.canWrite.map(x => <span key={x} className={x.includes('留痕') ? 'typ hot' : 'typ'}>{x}</span>)}</div></div>
-            <div className="ax-kv">
-              <div><span>签发时间</span><b>{o.issuedAt ? fmtDateTime(o.issuedAt) : '—'}</b></div>
-              <div><span>最近调用</span><b>{o.lastCalledAt ? fmtDateTime(o.lastCalledAt) : '—'}</b></div>
-              <div><span>在哪关掉</span><b>{o.closeHow}</b></div>
-            </div>
-            <p className="ax-foot">密钥只存哈希，这里只显示「已配置 / 未配置」；越权调用返回错误，并记进事件日志。</p>
-          </section>
-        ))}
+        {api.AI_OPEN_APIS.map(o => {
+          const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
+          const ready = clientsState === 'loaded' && live !== undefined;
+          const configured = ready ? live.keyConfigured : null;
+          const issuedAt = ready ? live.issuedAt : null;
+          const lastCalledAt = ready ? live.lastCalledAt : null;
+          const scopes = pickedScopes[o.clientKey] ?? [];
+          const delivery = pendingDelivery[o.clientKey] ?? null;
+          const revokeNotice = revokeNotices[o.clientKey] ?? null;
+          const busy = Boolean(busyKeys[o.clientKey]);
+          return (
+            <section key={o.clientKey} className="card s6" aria-label="对外开放">
+              <CardHead title="对外开放" sub="外部连进来读写">
+                {clientsState === 'error' && (
+                  <button type="button" className="btn xs ghost" onClick={() => loadClients()}>重新读取</button>
+                )}
+                <button type="button" className="btn xs sec" disabled={!ready || !configured || busy} onClick={() => void handleRevoke(o)}>吊销</button>
+                <button type="button" className="btn xs pri" disabled={!ready || busy} onClick={() => void handleIssue(o)}>{configured ? '轮换密钥' : '签发密钥'}</button>
+              </CardHead>
+              <div className="ax-oh">
+                <div><b>{o.name}</b><small>{o.kind} · {o.to}</small></div>
+                {clientsState === 'loading'
+                  ? <StatusPill tone="plain" dot>读取中</StatusPill>
+                  : !ready
+                    ? <StatusPill tone="plain" dot>状态未知</StatusPill>
+                    : configured
+                      ? <StatusPill tone="ok" dot>已配置</StatusPill>
+                      : <StatusPill tone="warn" dot>未配置</StatusPill>}
+              </div>
+              {!ready && (
+                <p className="ax-foot">
+                  {clientsState === 'error'
+                    ? `未读回密钥状态（${clientsErr ?? '连不上后端'}），已禁用签发与吊销，避免误操作生效密钥。`
+                    : '正在从后端读取密钥状态，读回前暂不可签发或吊销。'}
+                </p>
+              )}
+              {revokeNotice && (
+                <div className="ax-once" role="alert" aria-label="密钥状态变更提醒">
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                    <b>密钥已被其他会话更换，未吊销当前密钥</b>
+                    <button type="button" className="btn xs ghost" onClick={() => clearRevokeNotice(o.clientKey)}>知道了</button>
+                  </div>
+                  <small>{revokeNotice}</small>
+                </div>
+              )}
+              {delivery && (
+                <div className="ax-once" role="status" aria-label="一次性密钥交付">
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                    <b>{delivery.rotating ? '密钥已轮换，请一次性取出（页面不展示明文）' : '新密钥已签发，请一次性取出（页面不展示明文）'}</b>
+                    <button type="button" className="btn xs ghost" disabled={busy} onClick={() => dismissOneTimeToken(o.clientKey)}>清除</button>
+                  </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button type="button" className="btn xs pri" disabled={busy} onClick={() => void copyOneTimeToken(o.clientKey)}>复制一次性密钥</button>
+                    <button type="button" className="btn xs sec" disabled={busy} onClick={() => downloadOneTimeToken(o.clientKey)}>下载一次性密钥</button>
+                  </div>
+                  <small>明文不渲染到页面，复制、下载、清除或离开页面后立即从内存销毁；服务端只存哈希。</small>
+                </div>
+              )}
+              <div className="ax-pick">
+                <span className="ax-pick-l">签发权限范围（逐项勾选）</span>
+                <div className="ax-pick-list">
+                  {api.BOT_SCOPE_ITEMS.map(item => (
+                    <label key={item.scope} className="ax-chk">
+                      <input type="checkbox" disabled={!ready || busy} checked={scopes.includes(item.scope)} onChange={() => toggleScope(o.clientKey, item.scope)} />
+                      <span><b>{item.label}</b><small className="mono">{item.endpoint}</small></span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="ax-scope"><span className="chip info">能读 {o.canRead.length} 项</span><div className="ax-chips">{o.canRead.map(x => <span key={x} className="typ">{x}</span>)}</div></div>
+              <div className="ax-scope"><span className="chip grow">能写 {o.canWrite.length} 项</span><div className="ax-chips">{o.canWrite.map(x => <span key={x} className={x.includes('留痕') ? 'typ hot' : 'typ'}>{x}</span>)}</div></div>
+              <div className="ax-kv">
+                <div><span>成员范围</span><b>{!ready ? '—' : (live.memberIds ? `限定 ${live.memberIds.length} 人（${live.memberIds.join('、')}）` : '不限成员')}</b></div>
+                <div><span>签发时间</span><b>{issuedAt ? fmtDateTime(issuedAt) : '—'}</b></div>
+                <div><span>最近调用</span><b>{lastCalledAt ? fmtDateTime(lastCalledAt) : '—'}</b></div>
+                <div><span>在哪关掉</span><b>{o.closeHow}</b></div>
+              </div>
+              <p className="ax-foot">密钥只存哈希，读回状态后只显示「已配置 / 未配置」，不明文展示；签发或轮换后一次性交付，轮换保留现有成员范围，越权调用返回错误并记进事件日志。</p>
+            </section>
+          );
+        })}
 
         <section className="card s6" aria-label="数据对象">
           <CardHead title="数据对象" sub="只展示，不是 AI 产出，不进切换" />
@@ -1732,6 +2040,16 @@ const CSS = `
 .ax-oh{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:16px;background:var(--well);box-shadow:0 0 0 1px var(--line)}
 .ax-oh b{display:block;font-size:14.5px;font-weight:600}
 .ax-oh small{display:block;margin-top:2px;font-size:12px;color:var(--mute)}
+.ax-once{margin-top:12px;padding:12px 14px;border-radius:16px;background:var(--ai-soft);box-shadow:0 0 0 1px rgba(224,164,54,.35);display:grid;gap:6px}
+.ax-once b{font-size:12.5px;font-weight:600;color:var(--ai-ink)}
+.ax-once small{font-size:11.5px;color:var(--ai-ink);line-height:1.5}
+.ax-pick{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--well);box-shadow:0 0 0 1px var(--line);display:grid;gap:8px}
+.ax-pick-l{font-size:11.5px;color:var(--mute)}
+.ax-pick-list{display:grid;gap:6px}
+.ax-chk{display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer}
+.ax-chk input{margin-top:2px;accent-color:var(--acc)}
+.ax-chk b{display:block;font-size:12.5px;font-weight:500;color:var(--ink)}
+.ax-chk small{display:block;font-size:11px;color:var(--mute)}
 .ax-scope{margin-top:12px;display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:start}
 .ax-scope .chip{justify-self:start}
 .ax-scope .typ{background:#fff;box-shadow:0 0 0 1px var(--line)}

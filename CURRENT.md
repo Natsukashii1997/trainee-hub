@@ -27,6 +27,39 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 返修 #17（PR #90 复审意见）：补齐按接入方吊销事务锁、C26 查询前来源授权与一次性密钥交付串行化（2026-12-02，Antigravity，按审查方 codex 的 3 条意见返修 PR #90；已提交到 `paios/night-2026-12-01-trainee-hub-17`、PR #90 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 08:41`。来由：按审查方 codex 对 PR #90 的 3 条修改意见返修：按接入方吊销与并发轮换共享事务锁、C26 在查询答疑记录前完成调用来源授权防止 403/404 存在性探测、前端一次性密钥交付与密钥变更串行化并按交付编号精确清除。
+- 改了哪些文件：`server/src/bot.ts`（抽共用 `lockBotClientKey` 事务级咨询锁，`revokeBotKey` 与 `issueBotKey` 在更新前取得同一把按接入方事务锁，确保并发轮换与按接入方吊销严格串行化、不会返回 200 却残留新密钥）；`server/src/commands/index.ts`（`runCommand` 在调用 `handler` 查询业务表前先做粗粒度命令与调用来源 `authorize`，非机器人直接在事务外拦截，机器人在 `verifyBotInTx` 后立即校验，使网页登录者对不存在的答疑记录调用 C26 也返回 403 而非 404）；`web/src/pages/Admin.tsx`（`AIAccess` 以同步互斥 ref + `busyKeys` 状态串行化同一接入方的复制/下载/清除与签发/轮换/吊销并禁用相关按钮，一次性交付缓存绑定递增交付编号、仅清除本次交付对应的密钥，并在卸载后阻止晚到回调写状态）；`server/src/bot.test.ts`（补测按接入方吊销与并发轮换的锁屏障及真实并发回归、网页登录者及缺权限机器人对不存在记录调用 C26 返回 403）；`web/src/pages/AIAccess.test.tsx`（补测延迟剪贴板操作期间的交付/轮换/吊销串行锁定与防重复交付）；本文件。
+- 测试：`npm run typecheck` 通过；`npm test` 原样结果：vitest `Test Files  17 passed (17)`、`Tests  191 passed (191)`，后端 `ℹ tests 164` / `ℹ pass 164` / `ℹ fail 0`，交接格式 `ℹ tests 2` / `ℹ pass 2` / `ℹ fail 0`；`npm run build` 通过（`✓ built in 724ms`）；共用规则检查 `通用规则检查通过`。
+- 验证：本机 PostgreSQL 测试库（127.0.0.1:5433）跑全量前后端测试与 vitest 组件测试，核对 3 条审查意见均有对应自动化回归测试覆盖并通过。
+- 截图：无。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：同类核查了 `server/src/bot.ts` 其余 `bot_client` 写操作（仅 `issueBotKey` 与 `revokeBotKey` 变更密钥生命周期，均已共享 `lockBotClientKey`）、`server/src/commands/index.ts` 全部业务命令均已前置命令级与来源级授权、`web/src/pages/Admin.tsx` 其余位置无一次性密钥交付与 `writeClipboard` 调用。
+- 本轮新坑：无。
+
+## 返修 #17（PR #90 审查意见）：去除密钥明文渲染、轮换继承权限、吊销并发提示与回执强制尝试匹配（2026-12-02，Antigravity，按审查方 codex 的 4 条意见返修 PR #90 并变基到最新 `origin/main`；已提交到 `paios/night-2026-12-01-trainee-hub-17`、PR #90 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 08:23`。来由：变基 PR #90 到最新 `origin/main`（`69090cb`），并按审查方 codex 提出的 4 项修改意见返修：去掉页面 `CopyBox` 明文密钥渲染、轮换省略 `scopes` 默认继承旧密钥权限、并发轮换下吊销不误报成功、同 `externalRef` 重试时强制匹配 `attemptReceiptId`。
+- 改了哪些文件：`web/src/pages/Admin.tsx`（去除 `CopyBox` 明文密钥渲染，改为优先一次性写入剪贴板、剪贴板不可用时仅在内存 ref 中提供一次性复制/下载交付按钮且页面 DOM 绝不出现明文，只显示「已配置 / 未配置」状态；`handleRevoke` 在 `revokedCount === 0` 且回读仍有生效密钥时刷新状态与勾选权限、弹出 `role="alert"` 提示密钥已在其他会话被轮换并要求重新确认当前密钥）；`server/src/bot.ts`（`issueBotKey` 轮换时省略 `scopes`/`name`/`memberIds` 默认继承当前生效密钥，不再将受限密钥升级为三项全权限）；`server/src/commands/qa.ts`（C26 对 `verified` 及 `sent_unverified` 后的 `failed` 强制要求并匹配当前 `attemptReceiptId`，幂等重放也严格核对 `target_receipt_id`）；`web/src/pages/AIAccess.test.tsx`、`server/src/bot.test.ts`（更新与补齐一次性交付不明文渲染、剪贴板不可用下载兜底、并发轮换吊销、只读密钥省略 `scopes` 轮换后仍不能写入、同 `externalRef` 重试迟到回执拦截等回归测试）；`docs/机器人接口.md`、本文件。
+- 测试：`npm run typecheck` 通过；`npm test` 原样结果：vitest `Test Files  17 passed (17)`、`Tests  190 passed (190)`，后端 `ℹ tests 163` / `ℹ pass 163` / `ℹ fail 0`，交接格式 `ℹ tests 2` / `ℹ pass 2` / `ℹ fail 0`；`npm run build` 通过（`✓ built in 484ms`）；共用规则检查 `通用规则检查通过`。
+- 验证：本机 PostgreSQL 测试库（127.0.0.1:5433）跑全量前后端集成测试与 vitest 组件测试，核对 4 项审查意见均有对应自动化测试覆盖并通过。
+- 截图：无。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：同类排查了本 PR 涉及的前端组件与后端接口——`Admin.tsx` 其余 `CopyBox` 仅用于公开 AI 资产安装指令、`server/src/bot.ts` 轮换省略 `name`/`memberIds` 一并继承旧值、`C26` 幂等重放同步严格校验 `target_receipt_id`，`C23` 改稿已强制校验 `basedOnVersion`。
+- 本轮新坑：无。
+
+## 实现 #17：机器人接口最小版（亚古兽）与首轮审查返修（2026-12-02，Antigravity，夜间任务授权完成 issue #17 及 PR #90 审查修改；已提交到 `paios/night-2026-12-01-trainee-hub-17`、PR #90 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 00:37`，返修 `2026-12-02 03:29`（`date '+%F %H:%M'` 记录）。来由：完成 #17（PRD v2.1 第 14、15.2、15.5 节；v3.0 总纲第 9、12.3 节第二阶段候选），并全部修完 PR #90 第一轮审查（codex）提出的 12 项问题。
+- 改了哪些文件：`server/migrations/0007_bot_api.sql`（新建 `bot_client`、`qa_record`、`qa_answer`、`qa_receipt`；`source_url` 与 `qa_receipt.idempotency_key` 非空，`qa_record.current_delivery_receipt_id` 与 `qa_receipt.target_receipt_id` 绑定发送尝试）；`server/src/authorize.ts`（登记 C23/C26、C26 仅限具 `receipts:write` 权限的机器人、`relatedScopes` 统一校验关联对象访问权）；`server/src/commands/kit.ts`、`server/src/commands/index.ts`、`server/src/commands/qa.ts`（事务内复核密钥 `verifyBotInTx`、事件日志写 `visibility: 'owner'`、C23 必填校验 `sourceUrl` 与需改稿 `basedOnVersion`/`basedOnReviewedAt` 绑定、C26 强制去重键与发送尝试绑定）；`server/src/views/growth.ts`（成长时间线按事件可见范围过滤私人答疑事件，防同项目其他管培生看到）；`server/src/bot.ts`、`server/src/app.ts`（非演示模式拒绝 `/bot/v1/*`、事务内 `FOR SHARE` 锁与吊销/轮换串行化、`issueBotKey` 乐观校验 `expectedActiveClientId` 且轮换保留 `memberIds`、上下文移除 `openActions`、`denyBot`/`unauthBot` 统一在 `try` 内 `await`）；`web/src/data/server.ts`、`web/src/data/aiAccess.ts`、`web/src/pages/Admin.tsx`（密钥状态读回前禁用操作不显示「未配置」、区分首次签发与轮换并保留成员范围、答疑按总纲标二期/第二阶段候选）；`docs/PRD.md`、`AGENTS.md`、`docs/机器人接口.md`、`web/src/data/README.md`；`server/src/bot.test.ts`、`server/src/auth.test.ts`、`web/src/data/aiAccess.test.ts`、`web/src/pages/AIAccess.test.tsx`、本文件。
+- 测试：`npm run typecheck` 通过；`npm test` 原样结果 vitest `Tests  176 passed (176)`、后端 `ℹ pass 144` / `ℹ fail 0`、交接格式与规则 `ℹ pass 6` / `ℹ fail 0`、`通用规则检查通过`；`npm run build` 通过。
+- 验证：本机 PostgreSQL 测试库（127.0.0.1:5433）连库跑全量测试，覆盖非演示门禁、并发吊销行锁串行化、拒绝日志写入故障、关联对象越权留痕、同项目时间线隔离、改稿旧请求晚到、回执旧尝试晚到、网页调 C26 被拒；前端组件与一致性测试覆盖未读回状态禁操作、首次签发/轮换保留成员范围及三处 AI 接入阶段一致。
+- 截图：无。
+- 发布与回读：无需发布。
+- 与授权不一致之处、遗留问题、范围外发现：迁移编号取 `0007` 以避开开放 PR #88（`0005`）和 #87（`0006`）；`C24` 审核答案与 `C25` 归档审核属 #67；当前 `/bot/v1/*` 依 PRD 2.2 仅在演示模式开放，非演示模式待飞书登录与 R1 对象级权限就绪后放开。
+- 本轮新坑：无。
+
 ## CI 检出的 agent-kit 升到 #187 合并提交（2026-12-02，Claude，agent-kit#186 会话转来：共用规则检查补了骨架多出的两条；已提交，PR #95 经审查一轮通过、2026-12-02 由合并执行器按策略合并为 `45dd42e`，合并后 main 上 CI 通过、无需发布）
 
 - 时间：开工 `2026-12-02 08:40`。来由：agent-kit#187 已合并（`5a2340a4931c91853db933279e6ea1be3fa8a5a4`），共用规则检查新增「只做电脑版」（本分支新加的窄屏断点、先手机后电脑的类、汉堡菜单、底部标签栏会被拦）和 origin/main 与 HEAD 没共同提交时报 nobase。

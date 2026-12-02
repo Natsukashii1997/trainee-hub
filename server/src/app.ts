@@ -2,6 +2,7 @@
 import http from 'node:http';
 import type pg from 'pg';
 import { type Actor, authorize } from './authorize.ts';
+import { authenticateBot, issueBotKey, listBotClients, readMemberContext, recordBotDenied, revokeBotKey } from './bot.ts';
 import { CommandError, isCommandId, runCommand } from './commands/index.ts';
 import { DEMO_COOKIE } from './demo.ts';
 import { currentMigration } from './migrate.ts';
@@ -116,6 +117,94 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
         return send(res, health.db === 'up' ? 200 : 503, health);
       }
 
+      // 带教机器人接口最小版（PRD 第 2.2、14、15.5 节；issue #17）：非演示模式在飞书登录与对象级权限做好之前一律拒绝；
+      // 演示模式下凭 Bearer 密钥鉴权，走统一授权入口与业务命令，越权记事件日志
+      if (pathname.startsWith('/bot/v1/')) {
+        if (!demo) {
+          return send(res, 401, { error: '未登录：非演示模式在飞书登录做好之前不开放业务接口' });
+        }
+        const auth = await authenticateBot(pool, req);
+        if (!auth.ok) {
+          await recordBotDenied(pool, {
+            status: 401,
+            method: req.method ?? 'GET',
+            path: pathname,
+            reason: auth.reason,
+            clientId: auth.clientId,
+            clientKey: auth.clientKey,
+            actorId: auth.actorId,
+          });
+          return send(res, 401, { error: auth.reason });
+        }
+        const botActor = auth.actor;
+        const bot = botActor.bot!;
+        const unauthBot = async (reason: string) => {
+          await recordBotDenied(pool, {
+            status: 401,
+            method: req.method ?? 'GET',
+            path: pathname,
+            reason,
+            clientId: bot.clientId,
+            clientKey: bot.clientKey,
+            actorId: botActor.id,
+          });
+          return send(res, 401, { error: reason });
+        };
+        const denyBot = async (reason: string, requiredScope?: string, personId?: string | null) => {
+          await recordBotDenied(pool, {
+            status: 403,
+            method: req.method ?? 'GET',
+            path: pathname,
+            reason,
+            clientId: bot.clientId,
+            clientKey: bot.clientKey,
+            actorId: botActor.id,
+            personId: personId ?? null,
+            requiredScope,
+            scopes: bot.scopes,
+          });
+          return send(res, 403, { error: reason });
+        };
+
+        if (pathname === '/bot/v1/me/context') {
+          if (req.method !== 'GET') return send(res, 405, { error: '只支持 GET' });
+          try {
+            return send(res, 200, { result: await readMemberContext(pool, botActor, url.searchParams) });
+          } catch (e) {
+            if (e instanceof CommandError) {
+              if (e.status === 401) return await unauthBot(e.message);
+              if (e.status === 403) return await denyBot(e.message, 'context:read');
+              return send(res, e.status, { error: e.message });
+            }
+            throw e;
+          }
+        }
+
+        if (pathname === '/bot/v1/qa' || pathname === '/bot/v1/receipts') {
+          if (req.method !== 'POST') return send(res, 405, { error: '只支持 POST' });
+          const command = pathname === '/bot/v1/qa' ? 'C23' : 'C26';
+          const requiredScope = pathname === '/bot/v1/qa' ? 'qa:write' : 'receipts:write';
+          const pre = authorize(botActor, { kind: 'command', command });
+          if (!pre.ok) return await denyBot(pre.reason, requiredScope);
+          const body = await readJson(req);
+          if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
+          try {
+            return send(res, 200, { result: await runCommand(pool, botActor, command, body, 'bot') });
+          } catch (e) {
+            if (e instanceof CommandError) {
+              if (e.status === 401) return await unauthBot(e.message);
+              if (e.status === 403) return await denyBot(e.message, requiredScope);
+              return send(res, e.status, { error: e.message });
+            }
+            const code = (e as { code?: string }).code;
+            if (code?.startsWith('23')) return send(res, 409, { error: '数据不符合约束，没有写入' });
+            throw e;
+          }
+        }
+
+        return send(res, 404, { error: '没有这个接口' });
+      }
+
       // 演示登录：只在演示模式下存在
       if (pathname.startsWith('/api/demo/')) {
         if (!demo) return send(res, 404, { error: '没有这个接口' });
@@ -142,6 +231,33 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
       const gate = authorize(actor, { kind: 'read' });
       if (!gate.ok) return send(res, gate.status, { error: demo ? gate.reason : `${gate.reason}：非演示模式在飞书登录做好之前不开放业务接口` });
       if (pathname === '/api/me' && req.method === 'GET') return send(res, 200, { me: actor, demo });
+
+      // 管理区「AI 与接入」：机器人密钥状态查询、签发、吊销（只对管理者开放，PRD 15.2、15.5）
+      if (pathname === '/api/admin/bot-clients') {
+        if (req.method !== 'GET') return send(res, 405, { error: '只支持 GET' });
+        try {
+          return send(res, 200, { clients: await listBotClients(pool, actor) });
+        } catch (e) {
+          if (e instanceof CommandError) return send(res, e.status, { error: e.message });
+          throw e;
+        }
+      }
+      if (pathname === '/api/admin/bot-clients/issue' || pathname === '/api/admin/bot-clients/revoke') {
+        if (req.method !== 'POST') return send(res, 405, { error: '只支持 POST' });
+        const body = await readJson(req);
+        if (!body) return send(res, 400, { error: '请求体应为 JSON 对象' });
+        try {
+          const result = pathname.endsWith('/issue')
+            ? await issueBotKey(pool, actor, body)
+            : await revokeBotKey(pool, actor, body);
+          return send(res, 200, result);
+        } catch (e) {
+          if (e instanceof CommandError) return send(res, e.status, { error: e.message });
+          const code = (e as { code?: string }).code;
+          if (code?.startsWith('23')) return send(res, 409, { error: '数据不符合约束，没有写入' });
+          throw e;
+        }
+      }
 
       // 业务命令：POST /api/commands/C01 …（PRD 4.2），都经执行器 runCommand（commands/index.ts）
       const cmd = /^\/api\/commands\/([A-Z]\d{2})$/.exec(pathname);

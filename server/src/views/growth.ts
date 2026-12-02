@@ -117,7 +117,12 @@ export async function timeline(db: Db, actor: Actor, userId: string) {
     `select e.id, e.type, e.subject_type as "subjectType", e.subject_id as "subjectId", e.person_id as "personId",
             e.project_id as "projectId", p.name as "projectName", e.actor_id as "actorId", u.name as "actorName", e.source, e.occurred_at as "occurredAt"
      from event_log e left join project p on p.id = e.project_id left join app_user u on u.id = e.actor_id
-     where e.person_id = $1 or e.project_id in (select project_id from project_member where trainee_id = $1)
+     where e.person_id = $1
+        or (
+          e.project_id in (select project_id from project_member where trainee_id = $1)
+          and coalesce(e.visibility, 'restricted') not in ('owner', 'admin')
+          and e.subject_type <> 'qa_record'
+        )
      order by e.occurred_at desc, e.id limit 200`, [userId]);
   return rows.map(r => ({ ...r, label: (COMMANDS as Record<string, string>)[r.type] ?? r.type }));
 }

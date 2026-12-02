@@ -1,6 +1,6 @@
 // 业务命令共用的类型与输入校验（Handler 与执行器共用，避免循环引用）。
 import type pg from 'pg';
-import type { Actor, CommandId } from '../authorize.ts';
+import type { Actor, CommandId, ObjectScope } from '../authorize.ts';
 
 export class CommandError extends Error {
   status: 400 | 401 | 403 | 404 | 409;
@@ -17,12 +17,16 @@ export interface EventInfo {
   /** 所属管培生；项目级事件为空 */
   personId?: string | null;
   projectId?: string | null;
+  /** 可见范围；私人事件（如答疑）记为 owner，不投影给同项目其他成员 */
+  visibility?: 'public' | 'restricted' | 'owner' | 'admin' | null;
   payload?: Record<string, unknown>;
 }
 
 export interface Prepared<R> {
   /** 这个对象相关的管培生（项目成员、任务所属人）；交给统一授权入口判断 */
   traineeIds: string[];
+  /** 关联对象的访问范围（如答疑挂靠的项目、里程碑、培养节点）；交给统一授权入口判断 */
+  relatedScopes?: ObjectScope[];
   /** 前置条件不满足时返回中文原因 */
   precondition?: () => string | null;
   /** 写业务对象，返回结果与要记的事件（可多条，如带教建项目时连带确认立项） */
