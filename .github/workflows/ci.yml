@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Natsukashii1997/agent-kit
-          ref: c8351074dfab12a2781d45f4f6f7f79cea97ad88 # agent-kit#141 合并提交
+          ref: 5a2340a4931c91853db933279e6ea1be3fa8a5a4 # agent-kit#187 合并提交
           path: .agent-kit
       - run: git rev-parse --verify origin/main && echo .agent-kit/ >> .git/info/exclude && node .agent-kit/git-hooks/check-rules.mjs . && rm -rf .agent-kit
       # 后端测试要本机 PostgreSQL 16：ubuntu-latest（24.04）自带，装在 /usr/lib/postgresql/16/bin；scripts/db.mjs 默认找的是 Homebrew 路径
