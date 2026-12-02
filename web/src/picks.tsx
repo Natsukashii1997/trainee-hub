@@ -30,8 +30,6 @@ window.fetch = async (input, init) => {
     me = IDS.find(i => i.id === userId) ?? me;
     return json({ me });
   }
-  // 顶栏待办数：示例里林夏 1 件（修改再交）、周颖 2 件（两份待评审），其他人 0
-  if (url === '/api/views/todo') return json({ result: { toReview: me.id === 'u-zhou' ? [1, 2] : [], myActions: me.id === 'u-lin' ? [1] : [], blockersToRespond: [], projectsToConfirm: [] } });
   return json({ error: '挑版页没有这个接口' }, 404);
 };
 

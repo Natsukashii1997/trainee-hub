@@ -98,12 +98,3 @@ export function calculateWorkday(req: WorkdayCalcRequest): Promise<string | numb
     body: JSON.stringify(req),
   }).then(r => r.result);
 }
-
-/** 待办四类（PRD 第 11 节），顶栏计数用；字段详见后端 views/work.ts */
-export interface TodoView {
-  toReview: unknown[];
-  myActions: unknown[];
-  blockersToRespond: unknown[];
-  projectsToConfirm: unknown[];
-}
-export const todoCount = (t: TodoView) => t.toReview.length + t.myActions.length + t.blockersToRespond.length + t.projectsToConfirm.length;

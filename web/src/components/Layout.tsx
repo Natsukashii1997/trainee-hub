@@ -2,107 +2,51 @@ import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Avatar, Empty, Icon, Mark, useSession, useToast, type Domain, type IconName } from './ui';
 import { HealthStatus } from './Health';
-import { myWeek, todoCount, view, type TodoView } from '../data/api';
 
 /* 应用外壳（V3「柔光」）：左侧玻璃侧栏 + 右侧主区。顶栏由各页面通过 <Sheet> 渲染。
-   结构按页面清单「全局」G1–G4（PRD 10.1）：四个工作域（工作台、项目实践、培养成长、知识与工具）+ 管理区（只对管理者显示）；
-   顶栏：待办（A，带数量）、日程（B）、搜索与通知（C 占位）、演示身份切换（只在演示模式出现）。 */
+   导航按 PRD v3.0 总纲第 8 节「信息架构」：第一阶段只放带教的首页（待我判断）、我带的人，项目，管理区的成员与带教关系；
+   不设独立的日程、待办、知识资料、AI 资产入口，v2.1 冻结的原型页不出现在导航里（#49）。这些页面的路由先留着，第二阶段前重切时再定去留。
+   顶栏：搜索与通知（C 占位）、演示身份切换（只在演示模式出现）。 */
 
-type Item = { to: string; icon: IconName; label: string; domain?: Domain; extra?: ReactNode; later?: boolean; match?: string };
+type Item = { to: string; icon: IconName; label: string; domain?: Domain; match?: string };
 type Group = { title: string; items: Item[] };
 
-const later = <span className="tag">以后</span>;
-
-/** 待办数：A 级查询「待办四类」（PRD 第 11 节）的条数；路由变化或换身份时重新查 */
-function useTodoCount() {
-  const { status, actor } = useSession();
-  const { pathname } = useLocation();
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (status !== 'in') { setN(0); return; }
-    let live = true;
-    view<TodoView>('todo').then(t => { if (live) setN(todoCount(t)); }, () => { if (live) setN(0); });
-    return () => { live = false; };
-  }, [status, actor?.id, pathname]);
-  return n;
-}
-
-/** 日程数（B 级原型，前端示例数据）：今天落在本人日程上的项数，只给管培生 */
-function useScheduleCount() {
-  const { role, me } = useSession();
-  if (role !== 'trainee') return 0;
-  try { return myWeek(me.id).days.find(d => d.isToday)?.items.length ?? 0; } catch { return 0; }
-}
-
-function groupsFor(role: 'trainee' | 'mentor', isAdmin: boolean, meId: string, todo: number): Group[] {
+/** 侧栏分组（总纲第 8 节）。第 6 页「反馈」做好后在「培养成长」里加入口（#76）；第二阶段的入口（路径与排期、路径模板、工作日日历、AI 与接入等）到时再加。 */
+export function navGroups(role: 'trainee' | 'mentor', isAdmin: boolean): Group[] {
   const g: Group[] = [
-    { title: '工作台', items: [
-      { to: '/', icon: 'home', label: '首页', domain: 'acc' },
-      { to: '/todo', icon: 'todo', label: '待办', domain: 'acc', extra: todo ? <span className="cnt">{todo}</span> : null },
-      { to: '/schedule', icon: 'cal', label: '日程', domain: 'ment', match: '/schedule' },
-    ] },
-    { title: '项目实践', items: [{ to: '/projects', icon: 'flag', label: '项目', domain: 'acc', match: '/projects' }] },
-    { title: '培养成长', items: role === 'trainee'
-      ? [
-          { to: '/growth/path', icon: 'route', label: '我的路径', domain: 'grow', match: '/growth/path' },
-          { to: `/growth/people/${meId}`, icon: 'user', label: '成长档案', domain: 'grow', match: '/growth/people' },
-          { to: '/growth/overview', icon: 'layers', label: '路径总览', domain: 'grow' },
-        ]
-      : [
-          { to: '/growth/mentees', icon: 'team', label: '我带的人', domain: 'grow', match: '/growth/mentees' },
-          { to: '/growth/overview', icon: 'layers', label: '路径总览', domain: 'grow' },
-        ] },
-    { title: '知识与工具', items: [
-      { to: '/knowledge', icon: 'book', label: '知识与工具', domain: 'ai' },
-      { to: '/knowledge/resources', icon: 'doc', label: '知识资料', domain: 'ai', match: '/knowledge/resources' },
-      { to: '/knowledge/cases', icon: 'file', label: '业务案例', domain: 'ai', match: '/knowledge/cases' },
-      { to: '/knowledge/assets', icon: 'spark', label: 'AI 资产', domain: 'ai', match: '/knowledge/assets' },
-      { to: '/knowledge/faq', icon: 'q', label: 'FAQ', later: true, extra: later },
-    ] },
+    { title: '工作台', items: [{ to: '/', icon: 'home', label: '首页', domain: 'acc' }] },
+    { title: '项目实践', items: [{ to: '/projects', icon: 'flag', label: role === 'trainee' ? '我的项目' : '项目', domain: 'acc', match: '/projects' }] },
   ];
-  if (isAdmin) g.push({ title: '管理', items: [
-    { to: '/admin/members', icon: 'user', label: '成员与带教' },
-    { to: '/admin/competencies', icon: 'star', label: '能力项' },
-    { to: '/admin/cohort', icon: 'flag', label: '期次与启动' },
-    { to: '/admin/path', icon: 'route', label: '路径模板' },
-    { to: '/admin/rules', icon: 'repeat', label: '周期任务规则' },
-    { to: '/admin/calendar', icon: 'cal', label: '工作日日历' },
-    { to: '/admin/rotation', icon: 'swap', label: '轮岗排期' },
-    { to: '/admin/review', icon: 'shield', label: '审核' },
-    { to: '/admin/ai', icon: 'spark', label: 'AI 与接入' },
-    { to: '/admin/later', icon: 'gear', label: '以后', later: true },
-  ] });
+  if (role === 'mentor') g.push({ title: '培养成长', items: [{ to: '/growth/mentees', icon: 'team', label: '我带的人', domain: 'grow', match: '/growth/mentees' }] });
+  if (isAdmin) g.push({ title: '管理', items: [{ to: '/admin/members', icon: 'user', label: '成员与带教' }] });
   return g;
 }
 
 export function Sidebar() {
   const { actor } = useSession();
   const { pathname } = useLocation();
-  const todo = useTodoCount();
   if (!actor) return null;
   const isOn = (n: Item) => (n.to === '/' ? pathname === '/' : n.match ? pathname.startsWith(n.match) : pathname === n.to);
   const link = (n: Item) => (
-    <NavLink key={n.to} to={n.to} end className={() => [isOn(n) ? 'on' : '', n.later ? 'dim' : ''].join(' ').trim()} aria-current={isOn(n) ? 'page' : undefined}>
-      <span className={`t ${n.domain && !n.later ? `d-${n.domain}` : 'd-week'}`}><Icon name={n.icon} /></span>{n.label}{n.extra}
+    <NavLink key={n.to} to={n.to} end className={() => (isOn(n) ? 'on' : '')} aria-current={isOn(n) ? 'page' : undefined}>
+      <span className={`t ${n.domain ? `d-${n.domain}` : 'd-week'}`}><Icon name={n.icon} /></span>{n.label}
     </NavLink>
   );
   const roleLabel = actor.role === 'trainee' ? '管培生' : actor.isAdmin ? '带教 · 管理' : '带教';
-  const home = actor.role === 'trainee' ? `/growth/people/${actor.id}` : '/growth/mentees';
+  const who = <><Avatar name={actor.name} /><span><b>{actor.name}</b><small>{roleLabel}</small></span></>;
   return (
     <aside className="side" aria-label="主导航">
       <Link to="/" className="brand"><Mark /><div><b>管培生工作台</b><small>TRAINEE HUB</small></div></Link>
       <div className="side-scroll">
-        {groupsFor(actor.role, actor.isAdmin, actor.id, todo).map(g => (
+        {navGroups(actor.role, actor.isAdmin).map(g => (
           <div key={g.title}>
             <div className="grp">{g.title}</div>
             <nav className="nav" style={{ marginTop: 0 }} aria-label={g.title}>{g.items.map(link)}</nav>
           </div>
         ))}
       </div>
-      <Link className="me" to={home} aria-label={`${actor.name}，${actor.role === 'trainee' ? '进入我的成长档案' : '进入我带的人'}`}>
-        <Avatar name={actor.name} />
-        <span><b>{actor.name}</b><small>{roleLabel}</small></span>
-      </Link>
+      {/* 管培生的成长档案第三阶段才做（总纲 12.3），底部只显示身份；带教点进「我带的人」 */}
+      {actor.role === 'trainee' ? <div className="me">{who}</div> : <Link className="me" to="/growth/mentees" aria-label={`${actor.name}，进入我带的人`}>{who}</Link>}
     </aside>
   );
 }
@@ -191,12 +135,9 @@ function IdentitySwitch() {
 }
 
 export type Crumb = { label: string; to?: string };
-/** 主区：顶栏（面包屑、演示身份、日程、待办、搜索与通知占位、主按钮）+ 可选二级标签 + 内容。action 传 null 或不传都不显示主按钮。 */
+/** 主区：顶栏（面包屑、演示身份、搜索与通知占位、主按钮）+ 可选二级标签 + 内容。action 传 null 或不传都不显示主按钮。 */
 export function Sheet({ crumbs, tabs, action, children }: { crumbs: Crumb[]; tabs?: { to: string; label: string; tag?: string }[]; action?: ReactNode; children: ReactNode }) {
   const say = useToast();
-  const { pathname } = useLocation();
-  const todo = useTodoCount();
-  const schedule = useScheduleCount();
   const trail: Crumb[] = crumbs[0]?.label === '工作台' ? crumbs : [{ label: '工作台', to: '/' }, ...crumbs];
   return (
     <main className="main">
@@ -211,12 +152,6 @@ export function Sheet({ crumbs, tabs, action, children }: { crumbs: Crumb[]; tab
         </nav>
         <IdentitySwitch />
         <button className="ibtn" type="button" aria-label="搜索（以后）" title="全局搜索：以后做" onClick={() => say('全局搜索以后做')}><Icon name="search" /></button>
-        <Link to="/schedule" className={pathname.startsWith('/schedule') ? 'tbtn on' : 'tbtn'} aria-label={`日程，今天 ${schedule} 项`}>
-          <Icon name="cal" />日程{schedule > 0 && <span className="n">{schedule}</span>}
-        </Link>
-        <Link to="/todo" className={pathname.startsWith('/todo') ? 'tbtn on' : 'tbtn'} aria-label={`待办，${todo} 项`}>
-          <Icon name="todo" />待办<span className={todo ? 'n hot' : 'n'}>{todo}</span>
-        </Link>
         <button className="ibtn" type="button" aria-label="通知（以后）" title="通知中心：以后做" onClick={() => say('通知中心以后做')}><Icon name="bell" /></button>
         {action ?? null}
       </header>

@@ -56,7 +56,6 @@ function backend(data: TraineeHomeView) {
     if (input === '/api/demo/identities') return ok({ identities: [LIN] });
     if (input === '/api/me') return ok({ me: LIN, demo: true });
     if (input === '/api/views/home') return ok({ result: data });
-    if (input === '/api/views/todo') return ok({ result: { toReview: [], myActions: [], blockersToRespond: [], projectsToConfirm: [] } });
     const cmd = /^\/api\/commands\/(\w+)$/.exec(input);
     if (cmd) { posts.push({ id: cmd[1], body: JSON.parse(String(init?.body)) }); return ok({ result: {} }); }
     return ok({ result: null });

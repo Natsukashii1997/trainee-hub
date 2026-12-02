@@ -47,7 +47,6 @@ function backend(me: typeof ZHOU, data: MilestoneView) {
     if (input === '/api/demo/identities') return ok({ identities: [ZHOU, LIN] });
     if (input === '/api/me') return ok({ me, demo: true });
     if (input.startsWith('/api/views/milestones/')) return ok({ result: data });
-    if (input === '/api/views/todo') return ok({ result: { toReview: [], myActions: [], blockersToRespond: [], projectsToConfirm: [] } });
     const cmd = /^\/api\/commands\/(\w+)$/.exec(input);
     if (cmd) { posts.push({ id: cmd[1], body: JSON.parse(String(init?.body)) }); return ok({ result: {} }); }
     return ok({ result: null });
