@@ -4,7 +4,7 @@
 
 ## 先读这几条
 
-1. **时间**：所有时间字段都是 ISO（UTC）字符串。页面显示一律用 `lib/time.ts`（`fmtDate`、`fmtTime`、`fmtDateTime`、`fmtDue`、`fmtCountdown`、`fmtFull`、`fmtCn`、`fmtWeekday`），不要截取 ISO 字符串（`scripts/check-rules.mjs` 会查）。工作日相关用 `lib/workday.ts`（见文末）。
+1. **时间**：所有时间字段都是 ISO（UTC）字符串。页面显示一律用 `lib/time.ts`（`fmtDate`、`fmtTime`、`fmtDateTime`、`fmtDue`、`fmtCountdown`、`fmtFull`、`fmtCn`、`fmtWeekday`），不要截取 ISO 字符串（通用规则检查 `check-rules` 会查，见 AGENTS「运行」）。工作日相关用 `lib/workday.ts`（见文末）。
 2. **现在**：`now()` 固定为演示时刻北京时间 2026-11-05 周四 10:24。所有「今天」「逾期」「本周」都按它算。
 3. **重渲染**：组件里先调 `useDataVersion()`，任何写操作之后页面自动重算。读函数返回的是内存里的活对象，**页面不要直接改它们**，一律走写操作。
 4. **写操作**：失败时 `throw new Error('中文提示')`，页面 `try/catch` 后把 `e.message` 直接给用户看（toast）。成功后会自动追加事件、重新推算待办。
