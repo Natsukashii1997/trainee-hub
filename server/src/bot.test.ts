@@ -188,6 +188,73 @@ describe('密钥签发、轮换、吊销、非演示门禁与权限隔离（bot_
     assert.equal(JSON.stringify(unauthEvents.rows[0].payload).includes(token2), false);
   });
 
+  test('轮换密钥省略 scopes 时默认继承旧密钥权限范围，仅有读取权限的密钥轮换后仍不能写入', async () => {
+    const issued = await call('/api/admin/bot-clients/issue', {
+      method: 'POST',
+      cookie: ADMIN_COOKIE,
+      body: {
+        clientKey: 'agumon-ro-rotate',
+        name: '只读轮换测试',
+        scopes: ['context:read'],
+        memberIds: ['u-lin'],
+        expectedActiveClientId: null,
+      },
+    });
+    assert.equal(issued.status, 200);
+    const oldToken = String(issued.body.token);
+    const oldClient = issued.body.client as Record<string, unknown>;
+    assert.deepEqual(oldClient.scopes, ['context:read']);
+
+    // 轮换时省略 scopes 与 memberIds，不应升级为三项全权限
+    const rotated = await call('/api/admin/bot-clients/issue', {
+      method: 'POST',
+      cookie: ADMIN_COOKIE,
+      body: {
+        clientKey: 'agumon-ro-rotate',
+        expectedActiveClientId: oldClient.activeClientId,
+      },
+    });
+    assert.equal(rotated.status, 200);
+    const newToken = String(rotated.body.token);
+    const newClient = rotated.body.client as Record<string, unknown>;
+    assert.notEqual(newToken, oldToken);
+    assert.deepEqual(newClient.scopes, ['context:read']);
+    assert.deepEqual(newClient.memberIds, ['u-lin']);
+    assert.equal(newClient.name, '只读轮换测试');
+
+    // 旧密钥失效，新密钥仍可读授权成员上下文，但写答疑和写回执均被 403 拒绝
+    assert.equal((await call('/bot/v1/me/context?userId=u-lin', { token: oldToken })).status, 401);
+    assert.equal((await call('/bot/v1/me/context?userId=u-lin', { token: newToken })).status, 200);
+
+    const qaCountBefore = Number((await pool.query('select count(*) from qa_record')).rows[0].count);
+    const writeQa = await call('/bot/v1/qa', {
+      method: 'POST',
+      token: newToken,
+      body: {
+        askerId: 'u-lin',
+        question: '轮换后试图越权写入答疑',
+        sourceUrl: 'https://example.feishu.cn/docx/ro-rotate-1',
+        sourceBlockId: 'blk-ro-rotate-1',
+      },
+    });
+    assert.equal(writeQa.status, 403);
+    assert.match(String(writeQa.body.error), /缺少权限/);
+
+    const writeReceipt = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token: newToken,
+      body: {
+        qaId: 'non-existent',
+        status: 'sent_unverified',
+        externalRef: 'feishu_ro_rotate',
+        idempotencyKey: 'rcpt-ro-rotate-1',
+      },
+    });
+    assert.equal(writeReceipt.status, 403);
+    assert.match(String(writeReceipt.body.error), /缺少权限/);
+    assert.equal(Number((await pool.query('select count(*) from qa_record')).rows[0].count), qaCountBefore);
+  });
+
   test('事务内复核密钥并与吊销串行化：已通过初次认证的请求不能在吊销完成后继续写入', async () => {
     // 1. 认证通过后被吊销，后续 runCommand 在事务内复核即拒绝，不落库
     const issuedA = await call('/api/admin/bot-clients/issue', {
@@ -1092,5 +1159,165 @@ describe('POST /bot/v1/receipts（C26）：仅限机器人、强制去重与发�
     const xuTimeline = await call('/api/views/people/u-xu/timeline', { cookie: XU_COOKIE });
     const xuEvents = xuTimeline.body.result as { subjectType: string; subjectId: string }[];
     assert.equal(xuEvents.some(e => e.subjectType === 'qa_record' || e.subjectId === qaId), false);
+  });
+
+  test('两次发送尝试复用同一 externalRef 时，缺少 attemptReceiptId 或携带旧 attemptReceiptId 的迟到回执一律 409 拒绝', async () => {
+    const created = await call('/bot/v1/qa', {
+      method: 'POST',
+      token,
+      body: {
+        askerId: 'u-lin',
+        question: '同外部编号重试回执测试',
+        sourceUrl: 'https://example.feishu.cn/docx/lin-log-same-ref',
+        sourceBlockId: 'blk-receipt-same-ref',
+        answerDraft: '同外部编号重试答案',
+        trace: { executor: '亚古兽', accessMode: 'Hermes 派单', model: 'claude-sonnet', generatedAt: '2026-12-01T12:30:00+08:00' },
+      },
+    });
+    assert.equal(created.status, 200);
+    const sameRefQaId = String((created.body.result as Record<string, unknown>).qaId);
+    await pool.query("update qa_record set answer_status = 'approved', reviewed_by = 'u-zhou', reviewed_at = now() where id = $1", [sameRefQaId]);
+
+    // 尝试 1：发送使用 feishu_cmt_reused，随后核对失败
+    const sent1 = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: { qaId: sameRefQaId, status: 'sent_unverified', externalRef: 'feishu_cmt_reused', idempotencyKey: 'same-ref-sent-1' },
+    });
+    assert.equal(sent1.status, 200);
+    const attempt1Id = String((sent1.body.result as Record<string, unknown>).attemptReceiptId);
+
+    const fail1 = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: {
+        qaId: sameRefQaId,
+        status: 'failed',
+        externalRef: 'feishu_cmt_reused',
+        attemptReceiptId: attempt1Id,
+        failureReason: '首次核对超时',
+        idempotencyKey: 'same-ref-fail-1',
+      },
+    });
+    assert.equal(fail1.status, 200);
+    assert.equal((fail1.body.result as Record<string, unknown>).deliveryStatus, 'failed');
+
+    // 尝试 2：重发并复用同一外部回执编号 feishu_cmt_reused
+    const sent2 = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: { qaId: sameRefQaId, status: 'sent_unverified', externalRef: 'feishu_cmt_reused', idempotencyKey: 'same-ref-sent-2' },
+    });
+    assert.equal(sent2.status, 200);
+    const attempt2Id = String((sent2.body.result as Record<string, unknown>).attemptReceiptId);
+    assert.notEqual(attempt2Id, attempt1Id);
+
+    // 迟到的旧核对回执（缺少 attemptReceiptId，仅带相同的 externalRef）-> 必须 409 拒绝
+    const lateVerifyNoAttempt = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: { qaId: sameRefQaId, status: 'verified', externalRef: 'feishu_cmt_reused', idempotencyKey: 'same-ref-late-verify-no-id' },
+    });
+    assert.equal(lateVerifyNoAttempt.status, 409);
+    assert.match(String(lateVerifyNoAttempt.body.error), /attemptReceiptId/);
+
+    // 迟到的旧核对回执（带旧 attempt1Id）-> 必须 409 拒绝
+    const lateVerifyOldAttempt = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: {
+        qaId: sameRefQaId,
+        status: 'verified',
+        externalRef: 'feishu_cmt_reused',
+        attemptReceiptId: attempt1Id,
+        idempotencyKey: 'same-ref-late-verify-old-id',
+      },
+    });
+    assert.equal(lateVerifyOldAttempt.status, 409);
+    assert.match(String(lateVerifyOldAttempt.body.error), /attemptReceiptId/);
+
+    // 迟到的旧失败回执（缺少 attemptReceiptId，仅带相同的 externalRef）-> 必须 409 拒绝
+    const lateFailNoAttempt = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: {
+        qaId: sameRefQaId,
+        status: 'failed',
+        externalRef: 'feishu_cmt_reused',
+        failureReason: '旧尝试迟到的超时',
+        idempotencyKey: 'same-ref-late-fail-no-id',
+      },
+    });
+    assert.equal(lateFailNoAttempt.status, 409);
+    assert.match(String(lateFailNoAttempt.body.error), /attemptReceiptId/);
+
+    // 迟到的旧失败回执（带旧 attempt1Id）-> 必须 409 拒绝
+    const lateFailOldAttempt = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: {
+        qaId: sameRefQaId,
+        status: 'failed',
+        externalRef: 'feishu_cmt_reused',
+        attemptReceiptId: attempt1Id,
+        failureReason: '旧尝试迟到的超时',
+        idempotencyKey: 'same-ref-late-fail-old-id',
+      },
+    });
+    assert.equal(lateFailOldAttempt.status, 409);
+    assert.match(String(lateFailOldAttempt.body.error), /attemptReceiptId/);
+
+    // 期间状态未被误改，仍保持尝试 2 的 sent_unverified
+    const midRow = (await pool.query<{ delivery_status: string; current_delivery_receipt_id: string }>(
+      'select delivery_status, current_delivery_receipt_id from qa_record where id = $1',
+      [sameRefQaId],
+    )).rows[0];
+    assert.equal(midRow.delivery_status, 'sent_unverified');
+    assert.equal(midRow.current_delivery_receipt_id, attempt2Id);
+
+    // 携带当前尝试 attempt2Id 的核对回执 -> 200 通过
+    const verified2 = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: {
+        qaId: sameRefQaId,
+        status: 'verified',
+        externalRef: 'feishu_cmt_reused',
+        attemptReceiptId: attempt2Id,
+        detail: '二次发送回读确认存在',
+        idempotencyKey: 'same-ref-verify-2',
+      },
+    });
+    assert.equal(verified2.status, 200);
+    assert.equal((verified2.body.result as Record<string, unknown>).deliveryStatus, 'verified');
+
+    // 相同幂等键重放时省略 attemptReceiptId -> 409；携带相同 attempt2Id -> 200 幂等
+    const replayMissingAttempt = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: {
+        qaId: sameRefQaId,
+        status: 'verified',
+        externalRef: 'feishu_cmt_reused',
+        detail: '二次发送回读确认存在',
+        idempotencyKey: 'same-ref-verify-2',
+      },
+    });
+    assert.equal(replayMissingAttempt.status, 409);
+
+    const replayExact = await call('/bot/v1/receipts', {
+      method: 'POST',
+      token,
+      body: {
+        qaId: sameRefQaId,
+        status: 'verified',
+        externalRef: 'feishu_cmt_reused',
+        attemptReceiptId: attempt2Id,
+        detail: '二次发送回读确认存在',
+        idempotencyKey: 'same-ref-verify-2',
+      },
+    });
+    assert.equal(replayExact.status, 200);
+    assert.equal((replayExact.body.result as Record<string, unknown>).idempotent, true);
   });
 });

@@ -27,6 +27,17 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 返修 #17（PR #90 审查意见）：去除密钥明文渲染、轮换继承权限、吊销并发提示与回执强制尝试匹配（2026-12-02，Antigravity，按审查方 codex 的 4 条意见返修 PR #90 并变基到最新 `origin/main`；已提交到 `paios/night-2026-12-01-trainee-hub-17`、PR #90 待合并、无需发布）
+
+- 时间：开工 `2026-12-02 08:23`。来由：变基 PR #90 到最新 `origin/main`（`69090cb`），并按审查方 codex 提出的 4 项修改意见返修：去掉页面 `CopyBox` 明文密钥渲染、轮换省略 `scopes` 默认继承旧密钥权限、并发轮换下吊销不误报成功、同 `externalRef` 重试时强制匹配 `attemptReceiptId`。
+- 改了哪些文件：`web/src/pages/Admin.tsx`（去除 `CopyBox` 明文密钥渲染，改为优先一次性写入剪贴板、剪贴板不可用时仅在内存 ref 中提供一次性复制/下载交付按钮且页面 DOM 绝不出现明文，只显示「已配置 / 未配置」状态；`handleRevoke` 在 `revokedCount === 0` 且回读仍有生效密钥时刷新状态与勾选权限、弹出 `role="alert"` 提示密钥已在其他会话被轮换并要求重新确认当前密钥）；`server/src/bot.ts`（`issueBotKey` 轮换时省略 `scopes`/`name`/`memberIds` 默认继承当前生效密钥，不再将受限密钥升级为三项全权限）；`server/src/commands/qa.ts`（C26 对 `verified` 及 `sent_unverified` 后的 `failed` 强制要求并匹配当前 `attemptReceiptId`，幂等重放也严格核对 `target_receipt_id`）；`web/src/pages/AIAccess.test.tsx`、`server/src/bot.test.ts`（更新与补齐一次性交付不明文渲染、剪贴板不可用下载兜底、并发轮换吊销、只读密钥省略 `scopes` 轮换后仍不能写入、同 `externalRef` 重试迟到回执拦截等回归测试）；`docs/机器人接口.md`、本文件。
+- 测试：`npm run typecheck` 通过；`npm test` 原样结果：vitest `Test Files  17 passed (17)`、`Tests  190 passed (190)`，后端 `ℹ tests 163` / `ℹ pass 163` / `ℹ fail 0`，交接格式 `ℹ tests 2` / `ℹ pass 2` / `ℹ fail 0`；`npm run build` 通过（`✓ built in 484ms`）；共用规则检查 `通用规则检查通过`。
+- 验证：本机 PostgreSQL 测试库（127.0.0.1:5433）跑全量前后端集成测试与 vitest 组件测试，核对 4 项审查意见均有对应自动化测试覆盖并通过。
+- 截图：无。
+- 发布与回读：未发布（无需发布）。
+- 与授权不一致之处、遗留问题、范围外发现：同类排查了本 PR 涉及的前端组件与后端接口——`Admin.tsx` 其余 `CopyBox` 仅用于公开 AI 资产安装指令、`server/src/bot.ts` 轮换省略 `name`/`memberIds` 一并继承旧值、`C26` 幂等重放同步严格校验 `target_receipt_id`，`C23` 改稿已强制校验 `basedOnVersion`。
+- 本轮新坑：无。
+
 ## 实现 #17：机器人接口最小版（亚古兽）与首轮审查返修（2026-12-02，Antigravity，夜间任务授权完成 issue #17 及 PR #90 审查修改；已提交到 `paios/night-2026-12-01-trainee-hub-17`、PR #90 待合并、无需发布）
 
 - 时间：开工 `2026-12-02 00:37`，返修 `2026-12-02 03:29`（`date '+%F %H:%M'` 记录）。来由：完成 #17（PRD v2.1 第 14、15.2、15.5 节；v3.0 总纲第 9、12.3 节第二阶段候选），并全部修完 PR #90 第一轮审查（codex）提出的 12 项问题。

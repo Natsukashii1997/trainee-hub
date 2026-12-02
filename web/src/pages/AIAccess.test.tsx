@@ -50,10 +50,13 @@ test('AI 与接入：非管理员看到拦截说明', () => {
   cleanup();
 });
 
-test('AI 与接入：读回状态后区分首次签发与轮换，轮换保留原成员范围，明文只显示一次并可吊销', async () => {
+test('AI 与接入：读回状态后区分首次签发与轮换，一次性交付且页面不明文渲染密钥，可吊销', async () => {
   const issuedAt = '2026-12-01T02:00:00.000Z';
   const issueBodies: Record<string, unknown>[] = [];
   const revokeBodies: Record<string, unknown>[] = [];
+  const writeText = vi.fn(async (_t: string) => {});
+  const prevClipboard = navigator.clipboard;
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -91,17 +94,19 @@ test('AI 与接入：读回状态后区分首次签发与轮换，轮换保留�
   });
   vi.stubGlobal('fetch', fetchMock);
   try {
-    mount('admin');
+    const view = mount('admin');
     const openApi = screen.getByRole('region', { name: '对外开放' });
     await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
 
-    // 首次签发：取消勾选「送达与核对回执」，带 expectedActiveClientId: null
+    // 首次签发：取消勾选「送达与核对回执」，带 expectedActiveClientId: null；明文只交付到剪贴板，绝不渲染到页面
     const receiptsChk = within(openApi).getByLabelText(/送达与核对回执/);
     fireEvent.click(receiptsChk);
     fireEvent.click(within(openApi).getByRole('button', { name: '签发密钥' }));
 
     await waitFor(() => expect(within(openApi).getByText('已配置')).toBeTruthy());
-    expect(within(openApi).getByText('th_bot_once_secret_token_1')).toBeTruthy();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('th_bot_once_secret_token_1'));
+    expect(view.container.textContent).not.toContain('th_bot_once_secret_token_1');
+    expect(view.container.innerHTML).not.toContain('th_bot_once_secret_token_1');
     expect(within(openApi).getByText('限定 1 人（u-lin）')).toBeTruthy();
     expect(issueBodies[0]).toMatchObject({
       clientKey: 'agumon',
@@ -110,13 +115,11 @@ test('AI 与接入：读回状态后区分首次签发与轮换，轮换保留�
       memberIds: null,
     });
 
-    // 隐藏一次性密钥
-    fireEvent.click(within(openApi).getByRole('button', { name: '我已保存，隐藏' }));
-    expect(within(openApi).queryByText('th_bot_once_secret_token_1')).toBeNull();
-
-    // 轮换密钥：按钮文案变为「轮换密钥」，带 expectedActiveClientId: 'bc-1' 且保留 memberIds: ['u-lin']
+    // 轮换密钥：按钮文案变为「轮换密钥」，带 expectedActiveClientId: 'bc-1' 且保留 memberIds: ['u-lin']；同样不明文渲染
     fireEvent.click(within(openApi).getByRole('button', { name: '轮换密钥' }));
-    await waitFor(() => expect(within(openApi).getByText('th_bot_once_secret_token_2')).toBeTruthy());
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('th_bot_once_secret_token_2'));
+    expect(view.container.textContent).not.toContain('th_bot_once_secret_token_2');
+    expect(view.container.innerHTML).not.toContain('th_bot_once_secret_token_2');
     expect(issueBodies[1]).toMatchObject({
       clientKey: 'agumon',
       expectedActiveClientId: 'bc-1',
@@ -128,6 +131,162 @@ test('AI 与接入：读回状态后区分首次签发与轮换，轮换保留�
     await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
     expect(revokeBodies[0]).toMatchObject({ clientKey: 'agumon', clientId: 'bc-2' });
     expect((within(openApi).getByRole('button', { name: '吊销' }) as HTMLButtonElement).disabled).toBe(true);
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', { value: prevClipboard, configurable: true });
+    vi.unstubAllGlobals();
+    cleanup();
+  }
+});
+
+test('AI 与接入：剪贴板不可用时提供一次性下载/复制交付，仍不明文渲染且取出后立即清除', async () => {
+  const prevClipboard = navigator.clipboard;
+  Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+  let downloadedBlob: Blob | null = null;
+  const createObjectURL = vi.fn((blob: Blob) => { downloadedBlob = blob; return 'blob:once-key'; });
+  const revokeObjectURL = vi.fn();
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url === '/api/demo/identities') return json({ identities: [{ id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }] });
+    if (url === '/api/me') return json({ me: { id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }, demo: true });
+    if (url === '/api/admin/bot-clients') {
+      return json({ clients: [{ clientKey: 'agumon', name: '亚古兽（常浩的企业分身）', keyConfigured: false, activeClientId: null, scopes: [], memberIds: null, issuedAt: null, lastCalledAt: null }] });
+    }
+    if (url === '/api/admin/bot-clients/issue' && init?.method === 'POST') {
+      return json({
+        client: {
+          clientKey: 'agumon',
+          name: '亚古兽（常浩的企业分身）',
+          keyConfigured: true,
+          activeClientId: 'bc-fallback-1',
+          scopes: ['context:read', 'qa:write', 'receipts:write'],
+          memberIds: null,
+          issuedAt: '2026-12-01T02:00:00.000Z',
+          lastCalledAt: null,
+        },
+        token: 'th_bot_fallback_secret_token',
+      });
+    }
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const view = mount('admin');
+    const openApi = screen.getByRole('region', { name: '对外开放' });
+    await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
+
+    fireEvent.click(within(openApi).getByRole('button', { name: '签发密钥' }));
+    await waitFor(() => expect(within(openApi).getByText('已配置')).toBeTruthy());
+    expect(within(openApi).getByRole('button', { name: '下载一次性密钥' })).toBeTruthy();
+    expect(view.container.textContent).not.toContain('th_bot_fallback_secret_token');
+    expect(view.container.innerHTML).not.toContain('th_bot_fallback_secret_token');
+
+    // 下载一次后立即销毁临时交付栏
+    fireEvent.click(within(openApi).getByRole('button', { name: '下载一次性密钥' }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:once-key');
+    expect(downloadedBlob).not.toBeNull();
+    expect(await downloadedBlob!.text()).toBe('th_bot_fallback_secret_token\n');
+    expect(within(openApi).queryByRole('button', { name: '下载一次性密钥' })).toBeNull();
+    expect(view.container.innerHTML).not.toContain('th_bot_fallback_secret_token');
+  } finally {
+    clickSpy.mockRestore();
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+    Object.defineProperty(navigator, 'clipboard', { value: prevClipboard, configurable: true });
+    vi.unstubAllGlobals();
+    cleanup();
+  }
+});
+
+test('AI 与接入：吊销时另一会话已轮换密钥（revokedCount=0 且仍有生效密钥），不误报吊销成功并提示重新确认当前密钥', async () => {
+  const revokeBodies: Record<string, unknown>[] = [];
+  let revokeCall = 0;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url === '/api/demo/identities') return json({ identities: [{ id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }] });
+    if (url === '/api/me') return json({ me: { id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }, demo: true });
+    if (url === '/api/admin/bot-clients') {
+      return json({
+        clients: [{
+          clientKey: 'agumon',
+          name: '亚古兽（常浩的企业分身）',
+          keyConfigured: true,
+          activeClientId: 'bc-old',
+          scopes: ['context:read'],
+          memberIds: ['u-lin'],
+          issuedAt: '2026-12-01T02:00:00.000Z',
+          lastCalledAt: null,
+        }],
+      });
+    }
+    if (url === '/api/admin/bot-clients/revoke' && init?.method === 'POST') {
+      revokeBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      revokeCall += 1;
+      if (revokeCall === 1) {
+        // 另一会话已将 bc-old 轮换为 bc-new，本次未吊销当前生效密钥
+        return json({
+          client: {
+            clientKey: 'agumon',
+            name: '亚古兽（常浩的企业分身）',
+            keyConfigured: true,
+            activeClientId: 'bc-new',
+            scopes: ['context:read', 'qa:write'],
+            memberIds: ['u-lin', 'u-xu'],
+            issuedAt: '2026-12-01T03:00:00.000Z',
+            lastCalledAt: null,
+          },
+          revokedCount: 0,
+        });
+      }
+      return json({
+        client: {
+          clientKey: 'agumon',
+          name: '亚古兽（常浩的企业分身）',
+          keyConfigured: false,
+          activeClientId: null,
+          scopes: [],
+          memberIds: null,
+          issuedAt: null,
+          lastCalledAt: null,
+        },
+        revokedCount: 1,
+      });
+    }
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    mount('admin');
+    const openApi = screen.getByRole('region', { name: '对外开放' });
+    await waitFor(() => expect(within(openApi).getByText('已配置')).toBeTruthy());
+    expect(within(openApi).getByText('限定 1 人（u-lin）')).toBeTruthy();
+
+    // 首次点击吊销，命中并发轮换分支
+    fireEvent.click(within(openApi).getByRole('button', { name: '吊销' }));
+    const alert = await waitFor(() => within(openApi).getByRole('alert'));
+    expect(alert.textContent).toMatch(/被轮换|更换/);
+    expect(alert.textContent).toMatch(/重新确认/);
+    expect(screen.queryByText('密钥已吊销，立即失效')).toBeNull();
+    expect(within(openApi).getByText('已配置')).toBeTruthy();
+    expect(within(openApi).getByText('限定 2 人（u-lin、u-xu）')).toBeTruthy();
+    expect((within(openApi).getByLabelText(/答疑记录与答案草稿/) as HTMLInputElement).checked).toBe(true);
+    expect((within(openApi).getByRole('button', { name: '吊销' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(revokeBodies[0]).toMatchObject({ clientKey: 'agumon', clientId: 'bc-old' });
+
+    // 确认新状态后再次吊销，携带最新的 bc-new 并成功吊销
+    fireEvent.click(within(openApi).getByRole('button', { name: '吊销' }));
+    await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
+    expect(revokeBodies[1]).toMatchObject({ clientKey: 'agumon', clientId: 'bc-new' });
+    expect(within(openApi).queryByRole('alert')).toBeNull();
   } finally {
     vi.unstubAllGlobals();
     cleanup();

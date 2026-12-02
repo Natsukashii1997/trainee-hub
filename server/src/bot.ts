@@ -121,8 +121,8 @@ export async function issueBotKey(
 ): Promise<{ client: BotClientStatus; token: string }> {
   needAdmin(actor);
   const clientKey = text(input, 'clientKey', '接入方标识', false) ?? DEFAULT_BOT_CLIENT_KEY;
-  const name = text(input, 'name', '接入方名称', false) ?? (clientKey === DEFAULT_BOT_CLIENT_KEY ? DEFAULT_BOT_CLIENT_NAME : clientKey);
-  const scopes = parseScopes(input.scopes);
+  const explicitName = text(input, 'name', '接入方名称', false);
+  const explicitScopes = input.scopes === undefined || input.scopes === null ? null : parseScopes(input.scopes);
 
   const hasExpected = Object.hasOwn(input, 'expectedActiveClientId');
   let expectedActiveClientId: string | null | undefined;
@@ -141,8 +141,8 @@ export async function issueBotKey(
   try {
     await tx.query('begin');
     await tx.query("select pg_advisory_xact_lock(hashtext('bot_client:' || $1))", [clientKey]);
-    const activeRows = (await tx.query<{ id: string; member_ids: string[] | null }>(
-      'select id, member_ids from bot_client where client_key = $1 and revoked_at is null for update',
+    const activeRows = (await tx.query<{ id: string; name: string; scopes: BotScope[]; member_ids: string[] | null }>(
+      'select id, name, scopes, member_ids from bot_client where client_key = $1 and revoked_at is null for update',
       [clientKey],
     )).rows;
     const currentActive = activeRows[0] ?? null;
@@ -156,7 +156,10 @@ export async function issueBotKey(
       }
     }
 
-    const memberIds = Object.hasOwn(input, 'memberIds')
+    const name = explicitName ?? currentActive?.name ?? (clientKey === DEFAULT_BOT_CLIENT_KEY ? DEFAULT_BOT_CLIENT_NAME : clientKey);
+    const scopes: BotScope[] = explicitScopes ?? (currentActive ? [...currentActive.scopes] : [...BOT_SCOPES]);
+    const hasMemberIds = Object.hasOwn(input, 'memberIds') && input.memberIds !== undefined;
+    const memberIds = hasMemberIds
       ? await parseMemberIds(tx, input.memberIds)
       : (currentActive?.member_ids ?? null);
 

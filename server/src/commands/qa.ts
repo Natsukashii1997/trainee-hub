@@ -426,7 +426,7 @@ const C26: Handler = async (tx, actor, input) => {
     && (existingReceipt.external_ref ?? null) === externalRef
     && (existingReceipt.failure_reason ?? null) === (status === 'failed' ? failureReason : null)
     && (existingReceipt.detail ?? null) === detail
-    && (attemptReceiptId === null || existingReceipt.target_receipt_id === attemptReceiptId),
+    && (existingReceipt.target_receipt_id ?? null) === attemptReceiptId,
   );
 
   const related = await resolveRelated(tx, qa.related_type, qa.related_id, false);
@@ -466,21 +466,27 @@ const C26: Handler = async (tx, actor, input) => {
         if (externalRef !== qa.delivery_external_ref) {
           return '核对回执的 externalRef 与当前发送尝试不匹配，不能标记为已核对';
         }
-        if (attemptReceiptId !== null && attemptReceiptId !== qa.current_delivery_receipt_id) {
+        if (attemptReceiptId === null) {
+          return '核对回执必须提供与当前发送尝试匹配的 attemptReceiptId，不能标记为已核对';
+        }
+        if (attemptReceiptId !== qa.current_delivery_receipt_id) {
           return '核对回执的 attemptReceiptId 与当前发送尝试不匹配，不能标记为已核对';
         }
         return null;
       }
       // status === 'failed'
       if (qa.delivery_status === 'sent_unverified') {
-        if (externalRef === null && attemptReceiptId === null) {
-          return '当前处于「已发送待核对」，写回失败必须提供对应的 externalRef 或 attemptReceiptId';
+        if (!qa.current_delivery_receipt_id) {
+          return '缺少当前发送尝试记录，不能覆盖当前发送状态';
+        }
+        if (attemptReceiptId === null) {
+          return '当前处于「已发送待核对」，写回失败必须提供与当前发送尝试匹配的 attemptReceiptId';
+        }
+        if (attemptReceiptId !== qa.current_delivery_receipt_id) {
+          return '失败回执的 attemptReceiptId 与当前发送尝试不匹配，不能覆盖当前发送状态';
         }
         if (externalRef !== null && externalRef !== qa.delivery_external_ref) {
           return '失败回执的 externalRef 与当前发送尝试不匹配，不能覆盖当前发送状态';
-        }
-        if (attemptReceiptId !== null && attemptReceiptId !== qa.current_delivery_receipt_id) {
-          return '失败回执的 attemptReceiptId 与当前发送尝试不匹配，不能覆盖当前发送状态';
         }
         return null;
       }
