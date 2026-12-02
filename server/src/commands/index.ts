@@ -1,9 +1,10 @@
-// 业务命令的执行器（PRD 4.1）：所有写入都经这里。每条命令在一个事务里依次做：
-//   1. prepare：校验输入、锁住并读出目标对象，算出这个对象相关的管培生；
-//   2. 统一授权入口 authorize()（不通过就什么都不写）；
-//   3. 前置条件（PRD 4.5；不满足返回中文原因，状态不变、不写事件）；
-//   4. apply：写业务对象；
-//   5. 写事件日志（只追加，事件类型 = 命令编号）。
+// 业务命令的执行器（PRD 4.1）：所有写入都经这里。每条命令依次做：
+//   1. 调用来源与命令级粗粒度授权（非机器人先校验，机器人在事务内复核密钥后立即校验），不让无权调用方靠 403/404 探测记录是否存在；
+//   2. prepare：校验输入、锁住并读出目标对象，算出这个对象相关的管培生；
+//   3. 统一授权入口 authorize() 做对象级校验（不通过就什么都不写）；
+//   4. 前置条件（PRD 4.5；不满足返回中文原因，状态不变、不写事件）；
+//   5. apply：写业务对象；
+//   6. 写事件日志（只追加，事件类型 = 命令编号）。
 // 新命令只需在 HANDLERS 里登记一个 Handler，不要绕过执行器直接写库。
 import type pg from 'pg';
 import { type Actor, authorize, type CommandId, COMMANDS } from '../authorize.ts';
@@ -27,11 +28,19 @@ export async function runCommand(pool: pg.Pool, actor: Actor | null, command: Co
   const handler = HANDLERS[command];
   if (!handler) throw new CommandError(404, `命令「${COMMANDS[command]}」还没有实现`);
   if (!actor) throw new CommandError(401, '未登录');
+  if (!actor.bot) {
+    const preGate = authorize(actor, { kind: 'command', command });
+    if (!preGate.ok) throw new CommandError(preGate.status, preGate.reason);
+  }
   const effectiveSource = actor.bot ? 'bot' : source;
   const tx = await pool.connect();
   try {
     await tx.query('begin');
-    if (actor.bot) await verifyBotInTx(tx, actor);
+    if (actor.bot) {
+      await verifyBotInTx(tx, actor);
+      const preGate = authorize(actor, { kind: 'command', command });
+      if (!preGate.ok) throw new CommandError(preGate.status, preGate.reason);
+    }
     const prepared = await handler(tx, actor, input);
     const gate = authorize(actor, { kind: 'command', command, traineeIds: prepared.traineeIds, relatedScopes: prepared.relatedScopes });
     if (!gate.ok) throw new CommandError(gate.status, gate.reason);

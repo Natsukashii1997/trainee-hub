@@ -292,3 +292,177 @@ test('AI 与接入：吊销时另一会话已轮换密钥（revokedCount=0 且�
     cleanup();
   }
 });
+
+test('AI 与接入：延迟剪贴板操作期间串行锁定交付与密钥变更，阻止重复交付或轮换且只清除本次交付对应密钥', async () => {
+  const prevClipboard = navigator.clipboard;
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+
+  const createObjectURL = vi.fn(() => 'blob:should-not-duplicate');
+  const revokeObjectURL = vi.fn();
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  // 按顺序控制每次 writeText 调用的异步解析/拒绝
+  const deferreds: { text: string; resolve: () => void; reject: (e: Error) => void }[] = [];
+  let failImmediately = true;
+  const writeText = vi.fn((text: string) => {
+    if (failImmediately) return Promise.reject(new Error('clipboard unavailable'));
+    return new Promise<void>((resolve, reject) => {
+      deferreds.push({ text, resolve, reject });
+    });
+  });
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+  let issueCount = 0;
+  let revokeCount = 0;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url === '/api/demo/identities') return json({ identities: [{ id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }] });
+    if (url === '/api/me') return json({ me: { id: 'u-zhou', name: '周颖', role: 'mentor', isAdmin: true }, demo: true });
+    if (url === '/api/admin/bot-clients') {
+      return json({
+        clients: [{
+          clientKey: 'agumon',
+          name: '亚古兽（常浩的企业分身）',
+          keyConfigured: false,
+          activeClientId: null,
+          scopes: [],
+          memberIds: null,
+          issuedAt: null,
+          lastCalledAt: null,
+        }],
+      });
+    }
+    if (url === '/api/admin/bot-clients/issue' && init?.method === 'POST') {
+      issueCount += 1;
+      return json({
+        client: {
+          clientKey: 'agumon',
+          name: '亚古兽（常浩的企业分身）',
+          keyConfigured: true,
+          activeClientId: `bc-delay-${issueCount}`,
+          scopes: ['context:read', 'qa:write', 'receipts:write'],
+          memberIds: null,
+          issuedAt: '2026-12-01T02:00:00.000Z',
+          lastCalledAt: null,
+        },
+        token: `th_bot_delayed_token_${issueCount}`,
+      });
+    }
+    if (url === '/api/admin/bot-clients/revoke' && init?.method === 'POST') {
+      revokeCount += 1;
+      return json({
+        client: {
+          clientKey: 'agumon',
+          name: '亚古兽（常浩的企业分身）',
+          keyConfigured: false,
+          activeClientId: null,
+          scopes: [],
+          memberIds: null,
+          issuedAt: null,
+          lastCalledAt: null,
+        },
+        revokedCount: 1,
+      });
+    }
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  try {
+    const view = mount('admin');
+    const openApi = screen.getByRole('region', { name: '对外开放' });
+    await waitFor(() => expect(within(openApi).getByText('未配置')).toBeTruthy());
+
+    // 1. 首次签发时剪贴板失败，进入一次性交付缓存（token 1）
+    fireEvent.click(within(openApi).getByRole('button', { name: '签发密钥' }));
+    await waitFor(() => expect(within(openApi).getByRole('button', { name: '复制一次性密钥' })).toBeTruthy());
+    expect(issueCount).toBe(1);
+    expect(writeText).toHaveBeenCalledTimes(1);
+
+    // 2. 切换为延迟剪贴板，点击「复制一次性密钥」并在尚未返回前立即尝试下载/重按复制/轮换/吊销
+    failImmediately = false;
+    const copyBtn = within(openApi).getByRole('button', { name: '复制一次性密钥' }) as HTMLButtonElement;
+    const downloadBtn = within(openApi).getByRole('button', { name: '下载一次性密钥' }) as HTMLButtonElement;
+    const clearBtn = within(openApi).getByRole('button', { name: '清除' }) as HTMLButtonElement;
+    const rotateBtn = within(openApi).getByRole('button', { name: '轮换密钥' }) as HTMLButtonElement;
+    const revokeBtn = within(openApi).getByRole('button', { name: '吊销' }) as HTMLButtonElement;
+
+    // 同 tick 连续触发：同步 ref 互斥锁阻止重入下载/轮换/吊销，不会交付两次
+    fireEvent.click(copyBtn);
+    fireEvent.click(downloadBtn);
+    fireEvent.click(copyBtn);
+    fireEvent.click(rotateBtn);
+    fireEvent.click(revokeBtn);
+
+    expect(deferreds).toHaveLength(1);
+    expect(deferreds[0].text).toBe('th_bot_delayed_token_1');
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(issueCount).toBe(1);
+    expect(revokeCount).toBe(0);
+
+    // 渲染后所有交付与密钥变更按钮均处于禁用态
+    await waitFor(() => expect(copyBtn.disabled).toBe(true));
+    expect(downloadBtn.disabled).toBe(true);
+    expect(clearBtn.disabled).toBe(true);
+    expect(rotateBtn.disabled).toBe(true);
+    expect(revokeBtn.disabled).toBe(true);
+
+    // 3. 该次延迟复制失败后释放锁定，临时密钥仍保留，可继续轮换到 token 2
+    deferreds[0].reject(new Error('permission denied'));
+    await waitFor(() => expect(rotateBtn.disabled).toBe(false));
+    expect(within(openApi).getByRole('button', { name: '复制一次性密钥' })).toBeTruthy();
+
+    // 4. 轮换签发 token 2，签发后的自动剪贴板写入同样处于延迟中 -> 期间无法再次轮换或吊销
+    fireEvent.click(rotateBtn);
+    await waitFor(() => expect(deferreds).toHaveLength(2));
+    expect(deferreds[1].text).toBe('th_bot_delayed_token_2');
+    expect(issueCount).toBe(2);
+    expect(rotateBtn.disabled).toBe(true);
+    expect(revokeBtn.disabled).toBe(true);
+    fireEvent.click(rotateBtn);
+    fireEvent.click(revokeBtn);
+    expect(issueCount).toBe(2);
+    expect(revokeCount).toBe(0);
+
+    // 自动剪贴板写入失败 -> 退回一次性交付按钮（此时缓存的是 token 2）
+    deferreds[1].reject(new Error('clipboard blocked'));
+    await waitFor(() => expect(within(openApi).getByRole('button', { name: '复制一次性密钥' })).toBeTruthy());
+    await waitFor(() => expect((within(openApi).getByRole('button', { name: '复制一次性密钥' }) as HTMLButtonElement).disabled).toBe(false));
+
+    // 5. 延迟复制 token 2：复制期间再次尝试下载/轮换仍被阻止；复制完成后只清除 token 2 并恢复按钮
+    const copyBtn2 = within(openApi).getByRole('button', { name: '复制一次性密钥' }) as HTMLButtonElement;
+    const downloadBtn2 = within(openApi).getByRole('button', { name: '下载一次性密钥' }) as HTMLButtonElement;
+    fireEvent.click(copyBtn2);
+    fireEvent.click(downloadBtn2);
+    fireEvent.click(rotateBtn);
+
+    expect(deferreds).toHaveLength(3);
+    expect(deferreds[2].text).toBe('th_bot_delayed_token_2');
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(issueCount).toBe(2);
+    await waitFor(() => expect(copyBtn2.disabled).toBe(true));
+    expect(downloadBtn2.disabled).toBe(true);
+    expect(rotateBtn.disabled).toBe(true);
+
+    deferreds[2].resolve();
+    await waitFor(() => expect(within(openApi).queryByRole('button', { name: '复制一次性密钥' })).toBeNull());
+    await waitFor(() => expect(rotateBtn.disabled).toBe(false));
+    expect(revokeBtn.disabled).toBe(false);
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(view.container.textContent).not.toContain('th_bot_delayed_token_1');
+    expect(view.container.textContent).not.toContain('th_bot_delayed_token_2');
+    expect(view.container.innerHTML).not.toContain('th_bot_delayed_token_1');
+    expect(view.container.innerHTML).not.toContain('th_bot_delayed_token_2');
+  } finally {
+    clickSpy.mockRestore();
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+    Object.defineProperty(navigator, 'clipboard', { value: prevClipboard, configurable: true });
+    vi.unstubAllGlobals();
+    cleanup();
+  }
+});

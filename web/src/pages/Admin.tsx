@@ -1452,21 +1452,60 @@ export function AIAccess() {
     Object.fromEntries(api.AI_OPEN_APIS.map(o => [o.clientKey, api.BOT_SCOPE_ITEMS.map(s => s.scope)])),
   );
   // 一次性交付缓存只保存在内存 ref 中，绝不渲染到页面 DOM（PRD 15.5、#17）
-  const oneTimeTokensRef = useRef<Record<string, string>>({});
-  const [pendingDelivery, setPendingDelivery] = useState<Record<string, { rotating: boolean }>>({});
+  const oneTimeTokensRef = useRef<Record<string, { id: number; token: string }>>({});
+  const nextDeliveryIdRef = useRef(1);
+  // 同步互斥锁：串行处理同一接入方的一次性交付（复制/下载/清除）与密钥变更（签发/轮换/吊销）
+  const busyKeysRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  const [pendingDelivery, setPendingDelivery] = useState<Record<string, { id: number; rotating: boolean }>>({});
   const [revokeNotices, setRevokeNotices] = useState<Record<string, string>>({});
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [busyKeys, setBusyKeys] = useState<Record<string, boolean>>({});
 
-  useEffect(() => () => { oneTimeTokensRef.current = {}; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      oneTimeTokensRef.current = {};
+      busyKeysRef.current.clear();
+    };
+  }, []);
 
-  const clearOneTimeToken = useCallback((clientKey: string) => {
-    delete oneTimeTokensRef.current[clientKey];
+  const setKeyBusy = useCallback((clientKey: string, busy: boolean) => {
+    if (busy) busyKeysRef.current.add(clientKey);
+    else busyKeysRef.current.delete(clientKey);
+    if (!mountedRef.current) return;
+    setBusyKeys(prev => {
+      if (Boolean(prev[clientKey]) === busy) return prev;
+      const next = { ...prev };
+      if (busy) next[clientKey] = true;
+      else delete next[clientKey];
+      return next;
+    });
+  }, []);
+
+  const clearOneTimeToken = useCallback((clientKey: string, expectedId?: number) => {
+    const current = oneTimeTokensRef.current[clientKey];
+    if (expectedId !== undefined && current && current.id !== expectedId) return;
+    if (expectedId === undefined || current?.id === expectedId) {
+      delete oneTimeTokensRef.current[clientKey];
+    }
+    if (!mountedRef.current) return;
     setPendingDelivery(prev => {
-      if (!(clientKey in prev)) return prev;
+      const cur = prev[clientKey];
+      if (!cur) return prev;
+      if (expectedId !== undefined && cur.id !== expectedId) return prev;
       const next = { ...prev };
       delete next[clientKey];
       return next;
     });
+  }, []);
+
+  const storeOneTimeToken = useCallback((clientKey: string, token: string, rotating: boolean) => {
+    const id = nextDeliveryIdRef.current++;
+    oneTimeTokensRef.current[clientKey] = { id, token };
+    if (!mountedRef.current) return id;
+    setPendingDelivery(prev => ({ ...prev, [clientKey]: { id, rotating } }));
+    return id;
   }, []);
 
   const clearRevokeNotice = useCallback((clientKey: string) => {
@@ -1513,45 +1552,66 @@ export function AIAccess() {
   };
 
   const copyOneTimeToken = async (clientKey: string) => {
-    const token = oneTimeTokensRef.current[clientKey];
-    if (!token) return;
-    if (await writeClipboard(token)) {
-      clearOneTimeToken(clientKey);
-      say('已复制一次性密钥到剪贴板，临时密钥已清除');
-      return;
+    if (busyKeysRef.current.has(clientKey)) return;
+    const entry = oneTimeTokensRef.current[clientKey];
+    if (!entry) return;
+    setKeyBusy(clientKey, true);
+    try {
+      const copied = await writeClipboard(entry.token);
+      if (!mountedRef.current) return;
+      if (copied) {
+        clearOneTimeToken(clientKey, entry.id);
+        say('已复制一次性密钥到剪贴板，临时密钥已清除');
+        return;
+      }
+      say('无法直接写入剪贴板，请点击「下载一次性密钥」保存');
+    } finally {
+      setKeyBusy(clientKey, false);
     }
-    say('无法直接写入剪贴板，请点击「下载一次性密钥」保存');
   };
 
   const downloadOneTimeToken = (clientKey: string) => {
-    const token = oneTimeTokensRef.current[clientKey];
-    if (!token) return;
+    if (busyKeysRef.current.has(clientKey)) return;
+    const entry = oneTimeTokensRef.current[clientKey];
+    if (!entry) return;
     if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
       say('当前环境不支持文件下载，请点击「复制一次性密钥」');
       return;
     }
-    const blob = new Blob([`${token}\n`], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    setKeyBusy(clientKey, true);
     try {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${clientKey}-bot-key.txt`;
-      a.rel = 'noopener';
-      a.click();
+      const blob = new Blob([`${entry.token}\n`], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      try {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${clientKey}-bot-key.txt`;
+        a.rel = 'noopener';
+        a.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      clearOneTimeToken(clientKey, entry.id);
+      say('已下载一次性密钥文件，临时密钥已清除');
     } finally {
-      URL.revokeObjectURL(url);
+      setKeyBusy(clientKey, false);
     }
-    clearOneTimeToken(clientKey);
-    say('已下载一次性密钥文件，临时密钥已清除');
+  };
+
+  const dismissOneTimeToken = (clientKey: string) => {
+    if (busyKeysRef.current.has(clientKey)) return;
+    const entry = oneTimeTokensRef.current[clientKey];
+    clearOneTimeToken(clientKey, entry?.id);
   };
 
   const handleIssue = async (o: api.AiOpenApi) => {
+    if (busyKeysRef.current.has(o.clientKey)) return;
     const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
     if (!live) { say('密钥状态尚未读回，暂不能签发或轮换'); return; }
     const scopes = pickedScopes[o.clientKey] ?? [];
     if (!scopes.length) { say('请至少勾选一项权限范围'); return; }
     const rotating = live.keyConfigured;
-    setBusyKey(o.clientKey);
+    setKeyBusy(o.clientKey, true);
     clearRevokeNotice(o.clientKey);
     try {
       const res = await api.issueBotKey({
@@ -1561,37 +1621,42 @@ export function AIAccess() {
         expectedActiveClientId: live.activeClientId,
         memberIds: live.memberIds,
       });
+      if (!mountedRef.current) return;
       setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
       if (res.client.scopes.length) {
         setPickedScopes(prev => ({ ...prev, [o.clientKey]: res.client.scopes }));
       }
+      clearOneTimeToken(o.clientKey);
       if (await writeClipboard(res.token)) {
-        clearOneTimeToken(o.clientKey);
+        if (!mountedRef.current) return;
         say(rotating
           ? '密钥已轮换（旧密钥立即失效），新密钥已一次性复制到剪贴板，页面不展示明文'
           : '新密钥已签发并一次性复制到剪贴板，页面不展示明文');
       } else {
-        oneTimeTokensRef.current[o.clientKey] = res.token;
-        setPendingDelivery(prev => ({ ...prev, [o.clientKey]: { rotating } }));
+        if (!mountedRef.current) return;
+        storeOneTimeToken(o.clientKey, res.token, rotating);
         say(rotating
           ? '密钥已轮换（旧密钥立即失效），请通过下方按钮一次性复制或下载（页面不展示明文）'
           : '新密钥已签发，请通过下方按钮一次性复制或下载（页面不展示明文）');
       }
     } catch (e) {
+      if (!mountedRef.current) return;
       say(errText(e));
       if (e instanceof api.ServerError && e.status === 409) loadClients();
     } finally {
-      setBusyKey(null);
+      setKeyBusy(o.clientKey, false);
     }
   };
 
   const handleRevoke = async (o: api.AiOpenApi) => {
+    if (busyKeysRef.current.has(o.clientKey)) return;
     const live = clientsState === 'loaded' ? liveClients[o.clientKey] : undefined;
     if (!live?.keyConfigured || !live.activeClientId) return;
-    setBusyKey(o.clientKey);
+    setKeyBusy(o.clientKey, true);
     clearRevokeNotice(o.clientKey);
     try {
       const res = await api.revokeBotKey({ clientKey: o.clientKey, clientId: live.activeClientId });
+      if (!mountedRef.current) return;
       setLiveClients(prev => ({ ...prev, [o.clientKey]: res.client }));
       clearOneTimeToken(o.clientKey);
       if (res.client.keyConfigured && res.client.scopes.length) {
@@ -1609,9 +1674,10 @@ export function AIAccess() {
         say('原密钥已在其他会话被吊销，当前为未配置状态');
       }
     } catch (e) {
+      if (!mountedRef.current) return;
       say(errText(e));
     } finally {
-      setBusyKey(null);
+      setKeyBusy(o.clientKey, false);
     }
   };
 
@@ -1688,7 +1754,7 @@ export function AIAccess() {
           const scopes = pickedScopes[o.clientKey] ?? [];
           const delivery = pendingDelivery[o.clientKey] ?? null;
           const revokeNotice = revokeNotices[o.clientKey] ?? null;
-          const busy = busyKey === o.clientKey;
+          const busy = Boolean(busyKeys[o.clientKey]);
           return (
             <section key={o.clientKey} className="card s6" aria-label="对外开放">
               <CardHead title="对外开放" sub="外部连进来读写">
@@ -1728,11 +1794,11 @@ export function AIAccess() {
                 <div className="ax-once" role="status" aria-label="一次性密钥交付">
                   <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
                     <b>{delivery.rotating ? '密钥已轮换，请一次性取出（页面不展示明文）' : '新密钥已签发，请一次性取出（页面不展示明文）'}</b>
-                    <button type="button" className="btn xs ghost" onClick={() => clearOneTimeToken(o.clientKey)}>清除</button>
+                    <button type="button" className="btn xs ghost" disabled={busy} onClick={() => dismissOneTimeToken(o.clientKey)}>清除</button>
                   </div>
                   <div className="row" style={{ gap: 8 }}>
-                    <button type="button" className="btn xs pri" onClick={() => void copyOneTimeToken(o.clientKey)}>复制一次性密钥</button>
-                    <button type="button" className="btn xs sec" onClick={() => downloadOneTimeToken(o.clientKey)}>下载一次性密钥</button>
+                    <button type="button" className="btn xs pri" disabled={busy} onClick={() => void copyOneTimeToken(o.clientKey)}>复制一次性密钥</button>
+                    <button type="button" className="btn xs sec" disabled={busy} onClick={() => downloadOneTimeToken(o.clientKey)}>下载一次性密钥</button>
                   </div>
                   <small>明文不渲染到页面，复制、下载、清除或离开页面后立即从内存销毁；服务端只存哈希。</small>
                 </div>

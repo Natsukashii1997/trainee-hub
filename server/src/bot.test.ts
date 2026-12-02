@@ -9,7 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import type pg from 'pg';
 import { createApp } from './app.ts';
 import { type Actor } from './authorize.ts';
-import { authenticateBot, hashBotKey, revokeBotKey } from './bot.ts';
+import { authenticateBot, generateBotKey, hashBotKey, revokeBotKey } from './bot.ts';
 import { CommandError, runCommand } from './commands/index.ts';
 import { createPool } from './db.ts';
 import { DEMO_COOKIE } from './demo.ts';
@@ -339,6 +339,95 @@ describe('密钥签发、轮换、吊销、非演示门禁与权限隔离（bot_
       assert.equal(revokeRes.revokedCount, 1);
     } finally {
       shareTx.release();
+    }
+  });
+
+  test('按接入方吊销与同一接入方轮换并发时严格串行化，吊销返回 200 后不会留下可用的新密钥', async () => {
+    const clientKey = 'agumon-revoke-rotate-race';
+    // 1. 确定性锁屏障测试：模拟轮换事务已吊销旧密钥并插入新密钥但尚未提交，按 clientKey 吊销必须等待同一事务锁
+    const issued1 = await call('/api/admin/bot-clients/issue', {
+      method: 'POST',
+      cookie: ADMIN_COOKIE,
+      body: { clientKey, name: '并发轮换吊销测试', scopes: ['context:read'], memberIds: ['u-lin'] },
+    });
+    assert.equal(issued1.status, 200);
+    const token1 = String(issued1.body.token);
+    const clientId1 = String((issued1.body.client as Record<string, unknown>).activeClientId);
+
+    const token2 = generateBotKey();
+    const rotateTx = await pool.connect();
+    try {
+      await rotateTx.query('begin');
+      await rotateTx.query("select pg_advisory_xact_lock(hashtext('bot_client:' || $1))", [clientKey]);
+      await rotateTx.query("update bot_client set revoked_by = 'u-zhou', revoked_at = now() where id = $1", [clientId1]);
+      await rotateTx.query(
+        `insert into bot_client (client_key, name, key_hash, scopes, member_ids, issued_by)
+         values ($1, '并发轮换吊销测试', $2, $3, $4, 'u-zhou')`,
+        [clientKey, hashBotKey(token2), ['context:read'], ['u-lin']],
+      );
+
+      let revokeDone = false;
+      const revokePromise = call('/api/admin/bot-clients/revoke', {
+        method: 'POST',
+        cookie: ADMIN_COOKIE,
+        body: { clientKey },
+      }).finally(() => { revokeDone = true; });
+
+      await new Promise(r => setTimeout(r, 80));
+      assert.equal(revokeDone, false, '按接入方吊销应等待与轮换相同的事务锁');
+
+      await rotateTx.query('commit');
+      const revokeRes = await revokePromise;
+      assert.equal(revokeRes.status, 200);
+      assert.equal(revokeRes.body.revokedCount, 1);
+      assert.equal((revokeRes.body.client as Record<string, unknown>).keyConfigured, false);
+    } finally {
+      rotateTx.release();
+    }
+
+    assert.equal((await call('/bot/v1/me/context?userId=u-lin', { token: token1 })).status, 401);
+    assert.equal((await call('/bot/v1/me/context?userId=u-lin', { token: token2 })).status, 401);
+    assert.equal(
+      Number((await pool.query('select count(*) from bot_client where client_key = $1 and revoked_at is null', [clientKey])).rows[0].count),
+      0,
+    );
+
+    // 2. 真实接口并发回归：并发触发轮换（带 expectedActiveClientId）与按 clientKey 吊销，无论谁先获得锁，结束后都不能残留生效密钥
+    for (let i = 0; i < 5; i += 1) {
+      const seed = await call('/api/admin/bot-clients/issue', {
+        method: 'POST',
+        cookie: ADMIN_COOKIE,
+        body: { clientKey, name: '并发轮换吊销测试', scopes: ['context:read'], memberIds: ['u-lin'] },
+      });
+      assert.equal(seed.status, 200);
+      const oldToken = String(seed.body.token);
+      const oldId = String((seed.body.client as Record<string, unknown>).activeClientId);
+
+      const [rotRes, revRes] = await Promise.all([
+        call('/api/admin/bot-clients/issue', {
+          method: 'POST',
+          cookie: ADMIN_COOKIE,
+          body: { clientKey, expectedActiveClientId: oldId },
+        }),
+        call('/api/admin/bot-clients/revoke', {
+          method: 'POST',
+          cookie: ADMIN_COOKIE,
+          body: { clientKey },
+        }),
+      ]);
+
+      assert.equal(revRes.status, 200);
+      assert.equal(revRes.body.revokedCount, 1);
+      assert.equal((revRes.body.client as Record<string, unknown>).keyConfigured, false);
+      assert.ok(rotRes.status === 200 || rotRes.status === 409, `unexpected rotate status=${rotRes.status}`);
+      assert.equal((await call('/bot/v1/me/context?userId=u-lin', { token: oldToken })).status, 401);
+      if (rotRes.status === 200) {
+        assert.equal((await call('/bot/v1/me/context?userId=u-lin', { token: String(rotRes.body.token) })).status, 401);
+      }
+      assert.equal(
+        Number((await pool.query('select count(*) from bot_client where client_key = $1 and revoked_at is null', [clientKey])).rows[0].count),
+        0,
+      );
     }
   });
 });
@@ -945,19 +1034,53 @@ describe('POST /bot/v1/receipts（C26）：仅限机器人、强制去重与发�
     qaId = String((created.body.result as Record<string, unknown>).qaId);
   });
 
-  test('网页带教不能通过 /api/commands/C26 绕过机器人来源鉴权', async () => {
+  test('网页登录者不能通过 /api/commands/C26 绕过机器人来源鉴权，不存在的记录也返回 403（不可靠 403/404 探测）', async () => {
     await pool.query("update qa_record set answer_status = 'approved', reviewed_by = 'u-zhou', reviewed_at = now() where id = $1", [qaId]);
     const beforeReceipts = Number((await pool.query('select count(*) from qa_receipt where qa_id = $1', [qaId])).rows[0].count);
+    const probeBodies = [
+      { qaId, status: 'sent_unverified', externalRef: 'feishu_web_bypass', idempotencyKey: 'web-bypass-1' },
+      { qaId: 'qa-does-not-exist', status: 'sent_unverified', externalRef: 'feishu_web_probe', idempotencyKey: 'web-probe-1' },
+      { qaId: '00000000-0000-0000-0000-000000000000', status: 'verified', externalRef: 'feishu_web_probe_uuid', idempotencyKey: 'web-probe-2' },
+      {},
+    ];
     for (const cookie of [ADMIN_COOKIE, MENTOR_COOKIE, TRAINEE_COOKIE]) {
-      const denied = await call('/api/commands/C26', {
-        method: 'POST',
-        cookie,
-        body: { qaId, status: 'sent_unverified', externalRef: 'feishu_web_bypass', idempotencyKey: 'web-bypass-1' },
-      });
-      assert.equal(denied.status, 403);
-      assert.match(String(denied.body.error), /只能由已授权的机器人接口调用/);
+      for (const body of probeBodies) {
+        const denied = await call('/api/commands/C26', {
+          method: 'POST',
+          cookie,
+          body,
+        });
+        assert.equal(denied.status, 403, `cookie=${cookie} qaId=${String(body.qaId)}`);
+        assert.match(String(denied.body.error), /只能由已授权的机器人接口调用/);
+      }
     }
     assert.equal(Number((await pool.query('select count(*) from qa_receipt where qa_id = $1', [qaId])).rows[0].count), beforeReceipts);
+
+    // 同类验证：经 runCommand 直接调用时，缺权限的机器人查不存在的记录也先返回 403 而不是 404
+    const roIssued = await call('/api/admin/bot-clients/issue', {
+      method: 'POST',
+      cookie: ADMIN_COOKIE,
+      body: { clientKey: 'agumon-c26-preauth', name: 'C26 预授权测试', scopes: ['context:read'], memberIds: null },
+    });
+    const roClientId = String((roIssued.body.client as Record<string, unknown>).activeClientId);
+    const roBotActor: Actor = {
+      ...ZHOU,
+      bot: { clientId: roClientId, clientKey: 'agumon-c26-preauth', scopes: ['context:read'], memberIds: null },
+    };
+    await assert.rejects(
+      runCommand(pool, roBotActor, 'C26', {
+        qaId: 'qa-does-not-exist',
+        status: 'sent_unverified',
+        externalRef: 'feishu_bot_probe',
+        idempotencyKey: 'bot-probe-1',
+      }, 'bot'),
+      (e: unknown) => e instanceof CommandError && e.status === 403 && /缺少权限/.test(e.message),
+    );
+    await assert.rejects(
+      runCommand(pool, roBotActor, 'C02', { projectId: 'pj-does-not-exist' }, 'bot'),
+      (e: unknown) => e instanceof CommandError && e.status === 403 && /机器人不能执行/.test(e.message),
+    );
+
     // 复位为 pending_review 给下一条测试走完整状态机
     await pool.query("update qa_record set answer_status = 'pending_review', reviewed_by = null, reviewed_at = null where id = $1", [qaId]);
   });

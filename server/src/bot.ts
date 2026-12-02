@@ -113,6 +113,10 @@ export async function listBotClients(pool: pg.Pool, actor: Actor | null): Promis
   return Promise.all(keys.map(k => statusOfClient(pool, k, k === DEFAULT_BOT_CLIENT_KEY ? DEFAULT_BOT_CLIENT_NAME : k)));
 }
 
+async function lockBotClientKey(tx: pg.PoolClient, clientKey: string): Promise<void> {
+  await tx.query("select pg_advisory_xact_lock(hashtext('bot_client:' || $1))", [clientKey]);
+}
+
 /** 管理区「AI 与接入」：签发新密钥（若已有生效密钥则同事务吊销旧密钥）；明文只返回这一次 */
 export async function issueBotKey(
   pool: pg.Pool,
@@ -140,7 +144,7 @@ export async function issueBotKey(
   const tx = await pool.connect();
   try {
     await tx.query('begin');
-    await tx.query("select pg_advisory_xact_lock(hashtext('bot_client:' || $1))", [clientKey]);
+    await lockBotClientKey(tx, clientKey);
     const activeRows = (await tx.query<{ id: string; name: string; scopes: BotScope[]; member_ids: string[] | null }>(
       'select id, name, scopes, member_ids from bot_client where client_key = $1 and revoked_at is null for update',
       [clientKey],
@@ -204,6 +208,13 @@ export async function revokeBotKey(
   const tx = await pool.connect();
   try {
     await tx.query('begin');
+    let targetKey = clientKey;
+    if (clientId) {
+      const lookup = (await tx.query<{ client_key: string }>('select client_key from bot_client where id = $1', [clientId])).rows[0];
+      if (lookup) targetKey = lookup.client_key;
+    }
+    // 与签发/轮换获取同一把接入方事务锁，确保并发轮换与按接入方吊销严格串行化，不会漏掉刚签发的新密钥
+    await lockBotClientKey(tx, targetKey);
     const res = clientId
       ? await tx.query<{ id: string; client_key: string; name: string }>(
           'update bot_client set revoked_by = $2, revoked_at = now() where id = $1 and revoked_at is null returning id, client_key, name',
@@ -220,11 +231,7 @@ export async function revokeBotKey(
         [row.id, actor!.id, JSON.stringify({ clientKey: row.client_key, name: row.name })],
       );
     }
-    let targetKey = res.rows[0]?.client_key ?? clientKey;
-    if (!res.rows.length && clientId) {
-      const lookup = (await tx.query<{ client_key: string }>('select client_key from bot_client where id = $1', [clientId])).rows[0];
-      if (lookup) targetKey = lookup.client_key;
-    }
+    if (res.rows[0]?.client_key) targetKey = res.rows[0].client_key;
     const client = await statusOfClient(tx, targetKey, targetKey === DEFAULT_BOT_CLIENT_KEY ? DEFAULT_BOT_CLIENT_NAME : targetKey);
     await tx.query('commit');
     return { client, revokedCount: res.rows.length };
