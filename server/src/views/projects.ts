@@ -1,4 +1,4 @@
-// 项目实践的查询（PRD 第 5 节；页面清单 P1–P3）：项目列表、项目详情、节点详情。
+// 项目实践的查询（PRD 第 5 节；页面清单 P1–P3）：项目列表、项目详情、里程碑详情。
 import { type Actor, readScope } from '../authorize.ts';
 import { projectMentor } from '../mentor.ts';
 import {
@@ -67,8 +67,8 @@ export async function projectDetail(db: Db, actor: Actor, id: string) {
   };
 }
 
-/** 节点详情（P3，PRD v3.0 第 1 页）：任务标准、截止调整、成果版本时间线（评审与反馈条目、下一步行动、认定、验证）、
- *  挂在这个里程碑上的口头反馈、成员待验证的反馈、受阻记录与响应、关联的培养任务。
+/** 里程碑详情（P3，PRD v3.0 第 1 页）：任务标准、截止调整、成果版本时间线（评审与反馈条目、下一步行动、认定、验证）、
+ *  挂在这个里程碑上的口头反馈、成员待验证的反馈、受阻记录与响应、关联的培养节点。
  *  反馈只给本人和带教看（PRD 2.3）：管培生只拿到自己的反馈条目和验证 */
 export async function milestoneDetail(db: Db, actor: Actor, id: string) {
   const [m] = await q<Record<string, unknown> & { projectId: string }>(db,
@@ -76,7 +76,7 @@ export async function milestoneDetail(db: Db, actor: Actor, id: string) {
             m.common_mistakes as "commonMistakes", m.escalation, m.sample_links as "sampleLinks", m.created_by as "createdBy", mu.name as "createdByName", m.created_at as "createdAt",
             m.cancel_reason as "cancelReason", ${blockedSql('m.id')} as blocked, m.project_id as "projectId", p.name as "projectName", p.goal as "projectGoal", p.status as "projectStatus"
      from milestone m join project p on p.id = m.project_id join app_user mu on mu.id = m.created_by where m.id = $1`, [id]);
-  if (!m) throw notFound('关键节点');
+  if (!m) throw notFound('里程碑');
   const team = await members(db, m.projectId);
   need(actor, { traineeIds: team.map(x => x.id) });
   const scope = readScope(actor);

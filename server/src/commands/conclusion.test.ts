@@ -164,7 +164,7 @@ describe('前置条件与输入反例', () => {
     await rejects(() => conclude(lin, 'pj-1', { verificationStatus: 'unverified', verificationResult: 'met' }), 400, /只有已验证时/);
     await run(zhou, 'C02', { projectId: 'pj-2' });
     const other = await run<{ submissionId: string }>(xu, 'C06', { milestoneId: 'ms-2-1', url: 'https://feishu.cn/docx/x' });
-    await rejects(() => conclude(lin, 'pj-1', { deliveryEvidence: [other.submissionId] }), 400, /本项目节点的成果/);
+    await rejects(() => conclude(lin, 'pj-1', { deliveryEvidence: [other.submissionId] }), 400, /本项目里程碑的成果/);
     await conclude(zhou, 'pj-1');
     await run(zhou, 'C15', { projectId: 'pj-1', endType: 'done' });
     await rejects(() => conclude(lin, 'pj-1'), 409, /项目已结束/);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Sheet } from '../components/Layout';
+import { PRODUCT_NAME, Sheet } from '../components/Layout';
 import {
   Avatar, CardHead, Countdown, DayStrip, Drawer, Empty, Icon, MetaPill, Metric, PageHead, PhaseBar, ProgressBar,
   StationChain, StatusPill, Tile, useSession, useToast, type Domain, type IconName, type StepState, type Tone,
@@ -623,7 +623,7 @@ function AdminHome({ me }: { me: User }) {
                           const st = api.stationsOf(u).find(x => x.startAt === s.at);
                           const pv = st ? api.prevStation(st) : undefined;
                           const handover = st && pv && api.stationMentorOf(st) !== api.stationMentorOf(pv);
-                          return <span key={u} title={st ? `站带教 ${api.userById(api.stationMentorOf(st)).name}${handover ? (st.preparedAt ? ' · 已准备' : ' · 还没确认准备') : ''}` : ''}>
+                          return <span key={u} title={st ? `业务带教 ${api.userById(api.stationMentorOf(st)).name}${handover ? (st.preparedAt ? ' · 已准备' : ' · 还没确认准备') : ''}` : ''}>
                             {api.userById(u).name} {pv ? api.moduleById(pv.moduleId).name : ''}→{st ? api.moduleById(st.moduleId).name : ''}{handover && !st?.preparedAt ? <i className="dot" aria-label="接人未确认" /> : null}
                           </span>;
                         })}</span>
@@ -636,7 +636,7 @@ function AdminHome({ me }: { me: User }) {
               );
             })}
           </div>
-          <p className="muted row" style={{ fontSize: 11.5, marginTop: 10, gap: 6 }}><i className="hm-dotk" aria-hidden="true" />红点：新站带教还没点「已准备」</p>
+          <p className="muted row" style={{ fontSize: 11.5, marginTop: 10, gap: 6 }}><i className="hm-dotk" aria-hidden="true" />红点：新站业务带教还没点「已准备」</p>
         </section>
         <section className="card s4 stretch vcol" aria-label="审核队列">
           <CardHead title="审核队列" sub={`${pending.length} 条`} more={{ to: '/admin/review', label: '全部' }} />
@@ -668,7 +668,7 @@ function AdminHome({ me }: { me: User }) {
                 return (
                   <tr key={r.user.id} className="clickable" onClick={() => nav(`/team/${r.user.id}`)}>
                     <td><span className="row"><Avatar name={r.user.name} color={r.user.color} size="sm" /><b>{r.user.name}</b></span></td>
-                    <td>{p ? `${p.module.name} · 第 ${p.week} 周` : '—'}<span className="s">站带教 {p ? api.userById(api.stationMentorOf(p.station)).name : '—'}</span></td>
+                    <td>{p ? `${p.module.name} · 第 ${p.week} 周` : '—'}<span className="s">业务带教 {p ? api.userById(api.stationMentorOf(p.station)).name : '—'}</span></td>
                     <td><span className="row"><ProgressBar value={r.progress.time.pct} thin width={72} domain="acc" /><span className="num" style={{ fontSize: 12, fontWeight: 600 }}>{r.progress.time.pct}%</span></span></td>
                     <td><span className="num" style={{ fontWeight: 600 }}>{r.progress.completion.passed} / {r.progress.completion.due}</span><span className="s">已通过 / 应完成</span></td>
                     <td>{g < 0 ? <StatusPill tone={g <= -2 ? 'due' : 'warn'}>落后 {-g} 项</StatusPill> : <StatusPill tone="ok">按计划</StatusPill>}</td>
@@ -724,7 +724,7 @@ function ColleagueHome({ me }: { me: User }) {
   const top = api.listAssets().slice(0, 4);
   return (
     <>
-      <PageHead kicker={<Kicker />} title={<>{me.name}，欢迎来到<em>管培生工作台</em></>}
+      <PageHead kicker={<Kicker />} title={<>{me.name}，欢迎来到<em>{PRODUCT_NAME}</em></>}
         sub="这里能浏览团队沉淀的 AI 资产、优秀作品和团队动态，也可以把自己好用的 Prompt、Skill 贡献出来。" />
       <div className="note" style={{ marginTop: 16 }}><Icon name="lock" /><span>培训数据（任务、产出、点评、考核）只对<b>本人、带教人和管理员</b>可见，你在这里看到的都是团队公开的内容。</span></div>
       <div className="bento" style={{ marginTop: 12 }}>

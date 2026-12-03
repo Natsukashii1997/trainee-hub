@@ -98,7 +98,7 @@ describe('骨架验收第 2 项：成果复用（走 HTTP 接口；第 1 项全�
       assert.equal((await one<{ review_state: string }>('select review_state from submission where id = $1', [v1.submissionId])).review_state, 'reviewed');
       assert.deepEqual((await pool.query('select kind, owner_id, status from next_action where review_id = $1 order by kind', [r1.reviewId])).rows,
         [{ kind: 'revise', owner_id: 'u-lin', status: 'open' }, { kind: 'suggest', owner_id: null, status: 'open' }]);
-      assert.equal((await one<{ level: string }>('select level from review where id = $1', [r1.reviewId])).level, 'deep'); // 节点成果默认深反馈
+      assert.equal((await one<{ level: string }>('select level from review where id = $1', [r1.reviewId])).level, 'deep'); // 里程碑成果默认深反馈
 
       // 3. 林夏修改再交 V2：节点待评审；上一版评审下的「修改再交」行动自动完成，依据 = V2；建议不受影响
       const v2 = await post<Sub>('C07', 'u-lin', { prevReviewId: r1.reviewId, url: 'https://feishu.cn/docx/v2', changeNote: '补了样本出处' });
@@ -122,14 +122,14 @@ describe('骨架验收第 2 项：成果复用（走 HTTP 接口；第 1 项全�
       assert.equal(await status('task_instance', 'k-xu-3'), 'passed');
       assert.equal(await status('task_instance', 'k-lin-4'), before.linTask);
       assert.equal(await count('select count(*) as n from submission_credit where task_id = $1', ['k-lin-4']), 0);
-      // 任何时候都只有这一份成果：两个版本都挂在节点上，任务上没有成果
+      // 任何时候都只有这一份成果：两个版本都挂在里程碑上，任务上没有成果
       assert.equal(await count("select count(*) as n from submission where milestone_id = 'ms-1-1'"), 2);
       assert.equal(await count('select count(*) as n from submission where task_id is not null'), 0);
 
-      // 5. 「推进后续节点」负责人默认 = 项目主责林夏；林夏处理完成
+      // 5. 「推进后续里程碑」负责人默认 = 项目主责林夏；林夏处理完成
       const adv = await one<{ id: string; owner_id: string; target_milestone_id: string }>('select id, owner_id, target_milestone_id from next_action where review_id = $1', [r2.reviewId]);
       assert.deepEqual([adv.owner_id, adv.target_milestone_id], ['u-lin', 'ms-1-2']);
-      await post('C09', 'u-lin', { actionId: adv.id, result: 'done', resolution: '已开始节点二' });
+      await post('C09', 'u-lin', { actionId: adv.id, result: 'done', resolution: '已开始里程碑二' });
       assert.equal((await one<{ status: string }>('select status from next_action where id = $1', [adv.id])).status, 'done');
 
       // 每一步都写了事件，节点事件记所属项目
@@ -141,7 +141,7 @@ describe('骨架验收第 2 项：成果复用（走 HTTP 接口；第 1 项全�
     }
   });
 
-  test('培养任务自己的成果：评审负责人按站推出；通过后任务已通过，默认轻反馈', async () => {
+  test('培养节点自己的成果：评审负责人按站推出；通过后任务已通过，默认轻反馈', async () => {
     const v1 = await submit(lin, { taskId: 'k-lin-4' }); // 林夏客服站没有站带教 → 默认带教周颖
     assert.equal(v1.reviewerId, 'u-zhou');
     assert.equal(await status('task_instance', 'k-lin-4'), 'submitted');
@@ -154,7 +154,7 @@ describe('骨架验收第 2 项：成果复用（走 HTTP 接口；第 1 项全�
 });
 
 describe('骨架验收第 3 项：评审负责人推导与快照', () => {
-  test('节点成果：主责在该项目的带教 → 主责的默认带教 → 管理者', async () => {
+  test('里程碑成果：主责在该项目的带教 → 主责的默认带教 → 管理者', async () => {
     // pj-2 主责许诺，有项目范围带教吴桐（mt-4）
     assert.equal((await submit(xu, { milestoneId: await pj2Milestone('a') })).reviewerId, 'u-wu');
     // 项目带教关系结束 → 默认带教（先把许诺的默认带教换成吴桐，和管理者周颖区分开）
@@ -169,7 +169,7 @@ describe('骨架验收第 3 项：评审负责人推导与快照', () => {
     assert.equal((await submit(xu, { milestoneId: 'ms-1-1' })).reviewerId, 'u-zhou');
   });
 
-  test('培养任务成果：所属站的带教 → 默认带教 → 管理者', async () => {
+  test('培养节点成果：所属站的带教 → 默认带教 → 管理者', async () => {
     // 许诺销售站 s-xu-3 的站带教吴桐（mt-3）；k-xu-6 是该站的任务
     await pool.query(`update mentorship set start_date = ${TODAY} - 7, end_date = null where id = 'mt-3'`);
     assert.equal((await submit(xu, { taskId: 'k-xu-6' })).reviewerId, 'u-wu');
@@ -212,7 +212,7 @@ describe('C06 提交成果：前置条件反例', () => {
     await rejects(() => submit(lin, { milestoneId: 'ms-1-1' }), 409, /只有未开始或进行中/);
     await run(zhou, 'C13', { milestoneId: 'ms-1-2', reason: '不做了' });
     await rejects(() => submit(lin, { milestoneId: 'ms-1-2' }), 409, /已取消/);
-    await rejects(() => submit(lin, { milestoneId: 'ms-x' }), 404, /没有这个关键节点/);
+    await rejects(() => submit(lin, { milestoneId: 'ms-x' }), 404, /没有这个里程碑/);
   });
 });
 
@@ -240,7 +240,7 @@ describe('C08 评审：前置条件反例', () => {
     await rejects(() => run(zhou, 'C08', { submissionId: id, grade: '达标', actions: [revise] }), 409, /只用在需改进/);
     await rejects(() => run(zhou, 'C08', { submissionId: id, grade: '需改进', actions: [revise], creditTaskIds: ['k-lin-3'] }), 409, /认定只能出现在通过/);
     await rejects(() => run(zhou, 'C08', { submissionId: id, grade: '达标', creditTaskIds: ['k-xu-5'] }), 409, /不能认定.*k-xu-5/); // 关联的是 ms-2-1
-    await rejects(() => run(zhou, 'C08', { submissionId: id, grade: '达标', actions: [{ kind: 'advance', content: 'x', targetMilestoneId: 'ms-2-1' }] }), 400, /本项目的节点/);
+    await rejects(() => run(zhou, 'C08', { submissionId: id, grade: '达标', actions: [{ kind: 'advance', content: 'x', targetMilestoneId: 'ms-2-1' }] }), 400, /本项目的里程碑/);
     await rejects(() => run(zhou, 'C08', { submissionId: id, grade: '达标', actions: [{ kind: 'other', content: 'x' }] }), 400, /类型只能是/);
     await rejects(() => run(lin, 'C08', { submissionId: id, grade: '达标' }), 403, /管培生不能执行「评审」/);
     assert.equal(await status('milestone', 'ms-1-1'), 'submitted');
@@ -255,9 +255,9 @@ describe('C08 评审：前置条件反例', () => {
     assert.equal(await count("select count(*) as n from submission_credit where task_id = 'k-lin-3'"), 1);
   });
 
-  test('培养任务成果的评审不能认定其他任务', async () => {
+  test('培养节点成果的评审不能认定其他任务', async () => {
     const v = await submit(lin, { taskId: 'k-lin-4' });
-    await rejects(() => run(zhou, 'C08', { submissionId: v.submissionId, grade: '达标', creditTaskIds: ['k-lin-3'] }), 409, /只有节点成果的评审能认定/);
+    await rejects(() => run(zhou, 'C08', { submissionId: v.submissionId, grade: '达标', creditTaskIds: ['k-lin-3'] }), 409, /只有里程碑成果的评审能认定/);
   });
 });
 

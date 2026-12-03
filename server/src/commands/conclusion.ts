@@ -60,7 +60,7 @@ const C14: Handler = async (tx, actor, input) => {
   const p = await lockProject(tx, projectId);
   if (evidence.length) {
     const { rows } = await tx.query('select s.id from submission s join milestone m on m.id = s.milestone_id where s.id = any($1) and m.project_id = $2', [evidence, projectId]);
-    if (rows.length !== evidence.length) throw new CommandError(400, '交付证据只能选本项目节点的成果版本');
+    if (rows.length !== evidence.length) throw new CommandError(400, '交付证据只能选本项目里程碑的成果版本');
   }
   return {
     traineeIds: p.lead,

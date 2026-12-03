@@ -339,7 +339,7 @@ export default function Kit() {
         head={bar && <div className="row"><Tile icon="swap" domain="acc" /><StatusPill tone={bar.bar.state === 'cur' ? 'acc' : bar.bar.state === 'done' ? 'ok' : 'plain'}>{bar.bar.state === 'cur' ? '进行中' : bar.bar.state === 'done' ? '已结束' : '未开始'}</StatusPill></div>}
         footer={<><button type="button" className="btn ghost" onClick={() => setBar(null)}>取消</button><button type="button" className="btn pri" onClick={() => { setBar(null); say('已保存（示例）'); }}>保存并重排</button></>}>
         <div className="stack" style={{ gap: 16 }}>
-          <label className="field"><span>站带教</span><select className="select" defaultValue="周颖"><option>周颖</option><option>吴桐</option></select></label>
+          <label className="field"><span>业务带教</span><select className="select" defaultValue="周颖"><option>周颖</option><option>吴桐</option></select></label>
           <label className="field"><span>开始周</span><select className="select" defaultValue={bar ? WEEKS[bar.bar.from].key : undefined}>{WEEKS.map(w => <option key={w.key} value={w.key}>{w.label} · {w.sub}</option>)}</select></label>
           <div className="field"><span>顺延</span><div className="row"><button type="button" className="btn sec sm">顺延 1 周</button><button type="button" className="btn sec sm">与下一站换序</button></div></div>
           <div className="note warn"><Icon name="alert" /><span>W46–W47 客服岗已有 <b>2 人</b>，超出容量 1 人。</span></div>

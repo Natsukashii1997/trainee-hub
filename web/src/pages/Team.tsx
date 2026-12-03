@@ -32,7 +32,7 @@ function rotationChain(userId: string) {
 }
 
 // =====================================================================
-// 成员列表：当前站、站带教、主带教
+// 成员列表：当前站、业务带教、主带教
 // =====================================================================
 export function Members() {
   api.useDataVersion();
@@ -72,7 +72,7 @@ export function Members() {
                 </div>
                 <div style={{ marginTop: 14 }}><StationChain stations={rotationChain(u.id)} /></div>
                 <div className="tm-kv">
-                  <div><span>站带教</span><b>{pos?.stationMentorId ? nameOf(pos.stationMentorId) : <span className="muted">管理员接</span>}</b></div>
+                  <div><span>业务带教</span><b>{pos?.stationMentorId ? nameOf(pos.stationMentorId) : <span className="muted">管理员接</span>}</b></div>
                   <div><span>主带教</span><b>{pos?.mainMentorId ? nameOf(pos.mainMentorId) : <span className="muted">管理员担任</span>}</b></div>
                   <div><span>下一站</span><b>{nx ? `${api.moduleById(nx.moduleId).name} · ${fmtDate(nx.startAt)}` : '—'}</b></div>
                 </div>
@@ -174,7 +174,7 @@ export function Profile() {
           <div><span>{isTrainee ? '期次' : '团队'}</span><b>{u.team}</b></div>
           {u.joinedAt && <div><span>入职</span><b className="num">{fmtFull(u.joinedAt)}</b></div>}
           {pos && <div><span>当前</span><b>{pos.module.name}{pos.rotIndex >= 0 ? `岗 · 第 ${pos.week} 周` : ''}</b></div>}
-          {pos && <div><span>站带教 / 主带教</span><b>{pos.stationMentorId ? nameOf(pos.stationMentorId) : '管理员'} / {pos.mainMentorId ? nameOf(pos.mainMentorId) : '管理员'}</b></div>}
+          {pos && <div><span>业务带教 / 主带教</span><b>{pos.stationMentorId ? nameOf(pos.stationMentorId) : '管理员'} / {pos.mainMentorId ? nameOf(pos.mainMentorId) : '管理员'}</b></div>}
           {!isTrainee && <div><span>贡献</span><b className="num">{contribs.length} 条</b></div>}
         </div>
         {isTrainee && (
@@ -219,7 +219,7 @@ export function Profile() {
                     </div>
                   ))}
                 </div>
-              ) : <Empty icon="swap" title="还没有交接要点">每站结束后 2 个工作日内由原站带教填写，最多 3 条。</Empty>}
+              ) : <Empty icon="swap" title="还没有交接要点">每站结束后 2 个工作日内由原站业务带教填写，最多 3 条。</Empty>}
               <p className="tm-foot"><Icon name="info" size={12} />站评三档在二期随考核模块加入。</p>
             </section>
           ) : (

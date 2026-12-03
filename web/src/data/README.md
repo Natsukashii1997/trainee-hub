@@ -97,7 +97,7 @@
 | `taskById(id)` / `tasksOf(userId)` / `stationTasks(stationId)` | 任务（按截止排序）。`tasksOf` 不做权限裁剪，给本人页面用 | 4.2 |
 | `visibleTasksOf(viewer, userId)` | 查看人看得到的任务；其他管培生、同事拿到空数组 | 4.4 |
 | `weekTasksOf(userId, offset = 0)` | 某周（按生效截止）的任务 | 3.1 |
-| `taskDetail(taskId, viewer)` | 任务详情：`{ task, owner, station, module, template, rule, statusLabel, quizResult, overdue, effectiveDueAt, responsibleMentorId, canSee, canReview, readOnly, submissions, reviews, dueAdjustments, lastNudge, canNudge, assets, resources }`；无权看任务状态时返回 `null`，私密部分已裁掉 | 4.2、4.4 |
+| `taskDetail(taskId, viewer)` | 培养节点详情：`{ task, owner, station, module, template, rule, statusLabel, quizResult, overdue, effectiveDueAt, responsibleMentorId, canSee, canReview, readOnly, submissions, reviews, dueAdjustments, lastNudge, canNudge, assets, resources }`；无权看任务状态时返回 `null`，私密部分已裁掉 | 4.2、4.4 |
 | `stationOfTask(task)` | 任务所属站（周期任务取截止那天的站） | 4.2 |
 | `responsibleMentorId(task)` | 负责带教：路径 = 站带教，周期 = 主带教，物料 = 管理员，空都落管理员 | 4.2 |
 | `effectiveDue(task)` | 生效截止（需修改看修改截止） | 4.2 |
@@ -132,7 +132,7 @@
 | `todoById(id)` / `isTodoLate(todo, at?)` | 取一条 / 是否过期限 |
 | `homeFocus(viewer): Todo[]` | 首页焦点两条：管培生按「已逾期 > 需修改 > 今天的测验 > 今明截止 > 换站预告」；带教、管理员先已超时，再按期限 |
 
-待办字段：`rule`（R01–R12，文字用 `TODO_RULE_LABEL`）、`title`（已拼好的中文）、`subjectType` + `subjectId`（点开跳回：`task` → 任务详情，`station` → 轮岗排期抽屉或个人档案，`asset` → 资产审核，`user` → 成员与角色，`integration` → 连接状态）、`personId`、`ownerId`、`dueAt`（R01、R10、R11 期限待定，为空）、`cc`、`escalated`。
+待办字段：`rule`（R01–R12，文字用 `TODO_RULE_LABEL`）、`title`（已拼好的中文）、`subjectType` + `subjectId`（点开跳回：`task` → 培养节点详情，`station` → 轮岗排期抽屉或个人档案，`asset` → 资产审核，`user` → 成员与角色，`integration` → 连接状态）、`personId`、`ownerId`、`dueAt`（R01、R10、R11 期限待定，为空）、`cc`、`escalated`。
 
 一期 12 条规则怎么生成、谁负责、期限、何时关闭，见 PRD 3.4 表；实现在 `rules.ts` 的 `deriveCandidates`。负责人为空落管理员；同一 rule + subject + owner 只一条未关闭；站带教更换时这一站未关闭的 R02、R06、R08、R09 改派。
 
@@ -149,7 +149,7 @@
 | `teamCalendar(year, month)` | **团队活动**月视角：飞书活动、换站日（`换站日 · N 人`）、周报截止、假期 |
 | `teamEventsAll()` / `teamEventById(id)` / `nextTeamEvent(at?)` | 团队活动列表（飞书只读） |
 
-日程项点开跳回 `ref`：`task` → 任务详情，`station` → 站，`teamEvent` → 活动（「在飞书中打开」），`stage` → 阶段，`calendar` → 那一天。颜色看 `kind` 和 `status`（`overdue`、`missed`、任务状态）。
+日程项点开跳回 `ref`：`task` → 培养节点详情，`station` → 站，`teamEvent` → 活动（「在飞书中打开」），`stage` → 阶段，`calendar` → 那一天。颜色看 `kind` 和 `status`（`overdue`、`missed`、任务状态）。
 
 ## 读：指标（PRD 13）
 

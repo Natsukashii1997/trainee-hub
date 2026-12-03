@@ -4,7 +4,7 @@ import prd from '../../../docs/PRD.md?raw';
 import agents from '../../../AGENTS.md?raw';
 import { AI_DEFAULT_EXECUTOR, AI_EXECUTORS, AI_FEATURES, AI_OPEN_APIS, BOT_SCOPE_ITEMS } from './aiAccess';
 
-// 设置页、PRD 第 15 节、AGENTS.md「AI 接入」三处要一致（P-13）：这里查功能名和「不调用 AI」的结论
+// 设置页、PRD 第 15 节、AGENTS.md「AI 接入」三处要一致（P-13）。
 const section = (text: string, head: string) => {
   const i = text.indexOf(head);
   expect(i, `找不到「${head}」`).toBeGreaterThan(-1);
@@ -17,18 +17,16 @@ test('功能清单与 PRD 第 15 节、AGENTS「AI 接入」一致，且阶段�
   const p = section(prd, '## 15. AI 接入');
   const a = section(agents, '## AI 接入');
   for (const f of AI_FEATURES) {
-    expect(p, `PRD 第 15 节缺「${f.name}」`).toContain(f.name);
-    expect(a, `AGENTS「AI 接入」缺「${f.name}」`).toContain(f.name);
+    for (const doc of [p, a]) {
+      const row = doc.split('\n').find(line => line.startsWith(`| ${f.name}`));
+      expect(row?.split('|')[2]?.trim(), f.name).toBe(f.level);
+    }
   }
-  // 总纲第 9 节：第一阶段无 AI 写入；所有 AI 产出功能均标为二期
-  for (const f of AI_FEATURES.filter(x => x.aiOutput)) {
-    expect(f.phase, `${f.name} 应标为二期`).toBe('二期');
-  }
+  // 总纲第 9 节：第一阶段无 AI 写入。
+  expect(AI_FEATURES.filter(x => x.aiOutput).map(x => x.level)).toEqual(['第二阶段候选', '试点后']);
   const faq = AI_FEATURES.find(x => x.id === 'faq')!;
   expect(faq.now).toContain('未上线');
   expect(faq.now).toContain('第二阶段候选');
-  expect(p).toMatch(/答疑答案草稿\s*\|\s*第二阶段候选/);
-  expect(a).toMatch(/答疑答案草稿\s*\|\s*第二阶段候选/);
 });
 
 test('不调用 AI：没有默认执行方，执行方都是未启用，三处都写明', () => {

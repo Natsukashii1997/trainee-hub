@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Sheet, type Crumb } from '../components/Layout';
+import { PRODUCT_NAME, Sheet, type Crumb } from '../components/Layout';
 import { Avatar, CardHead, Empty, Icon, Mark, MetaPill, PageHead, StatusPill, Tile, useSession, type Domain, type IconName } from '../components/ui';
 import * as api from '../data/api';
 
@@ -25,11 +25,11 @@ export function Login() {
       <style>{CSS}</style>
       <div className="lg-glow a" aria-hidden="true" /><div className="lg-glow b" aria-hidden="true" /><div className="lg-glow c" aria-hidden="true" />
       <div className="lg-shell">
-        <section className="lg-brand" aria-label="管培生工作台">
-          <div className="lg-mark"><Mark /><div><b>管培生工作台</b><small>TRAINEE HUB</small></div></div>
+        <section className="lg-brand" aria-label={PRODUCT_NAME}>
+          <div className="lg-mark"><Mark /><div><b>{PRODUCT_NAME}</b></div></div>
           <h2>在真实项目里做事，<em>每一步都有反馈</em></h2>
           <ul>
-            <li><Tile icon="flag" domain="acc" /><span><b>项目实践</b>关键节点、成果版本和评审，下一步行动不漏</span></li>
+            <li><Tile icon="flag" domain="acc" /><span><b>项目实践</b>里程碑、成果版本和评审，下一步行动不漏</span></li>
             <li><Tile icon="grow" domain="grow" /><span><b>培养成长</b>我的路径、能力证据和成长档案，点回来源</span></li>
             <li><Tile icon="spark" domain="ai" /><span><b>知识与工具</b>资料、案例和 AI 资产，按问题复用</span></li>
           </ul>
@@ -120,7 +120,7 @@ const SOON: Record<'knowledge' | 'incentive' | 'admin', { phase: string; crumbs:
       { icon: 'q', domain: 'week', title: 'FAQ', desc: '带教机器人审核入库的问答，可按标签筛选和搜索' },
       { icon: 'star', domain: 'team', title: '作品集', desc: '经本人同意的优秀产出，对外展示' },
     ],
-    why: '一期先在任务详情和首页「当前岗位资料」里推送资料卡。',
+    why: '一期先在培养节点详情和首页「当前岗位资料」里推送资料卡。',
   },
   incentive: {
     phase: '三期', crumbs: [{ label: '激励' }], title: '激励', em: '只奖励对团队的贡献',

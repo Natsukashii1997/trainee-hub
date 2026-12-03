@@ -11,7 +11,7 @@ import { COMPLETION_LABEL, GRADES, STATION_POS_LABEL, TODO_RULE_LABEL } from '..
 import { daysSince, fmtCn, fmtCountdown, fmtDate, fmtDateTime, fmtDue, fmtTime, fmtWeekday } from '../lib/time';
 import { atBj, bjHm, bjYmd } from '../lib/workday';
 
-/* 成长板块（PRD 第 4 节）：路径总览、我的路径与进度、任务详情、带教看板、交接要点。
+/* 成长板块（PRD 第 4 节）：路径总览、我的路径与进度、培养节点详情、带教看板、交接要点。
    数据只从 data/api 取；可见性由数据层裁剪，页面按返回结果画。 */
 
 // ---------------- 共用 ----------------
@@ -29,7 +29,7 @@ function GrowthSheet({ title, children, action }: { title: string; children: Rea
 }
 
 const nameOf = (id?: string) => (id ? api.findUser(id)?.name ?? '—' : '—');
-/** 站带教的名字：空 = 管理员代 */
+/** 业务带教的名字：空 = 管理员代 */
 const stationMentorLabel = (s: Station) => (s.stationMentorId ? nameOf(s.stationMentorId) : `${nameOf(api.adminId())}（管理员代）`);
 const mainMentorLabel = (userId: string) => { const id = api.pathOf(userId)?.mainMentorId; return id ? nameOf(id) : `${nameOf(api.adminId())}（管理员担任）`; };
 const moduleName = (s?: Station) => (s ? api.moduleById(s.moduleId).name : '');
@@ -197,7 +197,7 @@ export function PathOverview() {
               </div>
             ))}
           </div>
-          <div className="note" style={{ marginTop: 12 }}><Icon name="info" /><span>需修改的任务另给<b>修改截止</b>（点评后 3 个工作日）；截止可由本站带教或管理员调整，必须写原因并留痕；路径调整（顺延、换顺序）时，未开始的任务按新日期重排。</span></div>
+          <div className="note" style={{ marginTop: 12 }}><Icon name="info" /><span>需修改的任务另给<b>修改截止</b>（点评后 3 个工作日）；截止可由本站业务带教或管理员调整，必须写原因并留痕；路径调整（顺延、换顺序）时，未开始的任务按新日期重排。</span></div>
         </section>
 
         <section className="card s4 vcol stretch" aria-label="版本">
@@ -241,7 +241,7 @@ export function PathOverview() {
         </section>
 
         <section className="card s12" aria-label="四种完成方式">
-          <CardHead title="周期任务的四种完成方式" sub="任务详情按完成方式出按钮" />
+          <CardHead title="周期任务的四种完成方式" sub="培养节点详情按完成方式出按钮" />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 10, marginTop: 14 }}>
             {MODES.map(m => (
               <div key={m.mode} className="well" style={{ padding: 14 }}>
@@ -294,7 +294,7 @@ function StationTasks({ station, mine }: { station: Station; mine: boolean }) {
             <td>{dayWd(t.openAt)}{Date.parse(t.openAt) > Date.parse(now) && <span className="s">未开放</span>}</td>
             <td>
               <span style={api.isOverdue(t) && t.status !== 'revise' ? { color: 'var(--due-ink)', fontWeight: 600 } : undefined}>{fmtDue(t.dueAt, now)}</span>
-              {t.originalDueAt && <span className="s" title="截止调整过，原因见任务详情">原 <s>{fmtDate(t.originalDueAt)}</s> · 已调整</span>}
+              {t.originalDueAt && <span className="s" title="截止调整过，原因见培养节点详情">原 <s>{fmtDate(t.originalDueAt)}</s> · 已调整</span>}
             </td>
             <td>{t.reviseDueAt ? <span style={t.status === 'revise' ? { color: api.isOverdue(t) ? 'var(--due-ink)' : 'var(--warn-ink)', fontWeight: 600 } : undefined}>{fmtDue(t.reviseDueAt, now)}</span> : <span className="muted">—</span>}</td>
             <td><TaskStatusPill task={t} /></td>
@@ -429,9 +429,9 @@ export function MyPath() {
         <section className="card s3 vcol stretch" aria-label="带教">
           <CardHead title="谁带你" />
           <div className="stack" style={{ marginTop: 14, gap: 14 }}>
-            <div><div className="sec-l" style={{ margin: '0 0 6px' }}>本站站带教 · {pos.module.name}</div><Person id={api.stationMentorOf(pos.station)} sub={pos.station.stationMentorId ? '点评本站任务、写交接要点' : '本站未指定，由管理员代'} /></div>
+            <div><div className="sec-l" style={{ margin: '0 0 6px' }}>本站业务带教 · {pos.module.name}</div><Person id={api.stationMentorOf(pos.station)} sub={pos.station.stationMentorId ? '点评本站任务、写交接要点' : '本站未指定，由管理员代'} /></div>
             <div><div className="sec-l" style={{ margin: '0 0 6px' }}>主带教 · 贯穿全期</div><Person id={api.mainMentorOf(me.id)} sub={path.mainMentorId ? '跟进周期任务、阶段评估' : '未设主带教，由管理员担任'} /></div>
-            {next && <div><div className="sec-l" style={{ margin: '0 0 6px' }}>下一站 · {moduleName(next)} · {fmtDate(next.startAt)}</div><Person id={api.stationMentorOf(next)} sub={next.stationMentorId ? '下一站站带教' : '未指定，由管理员代'} /></div>}
+            {next && <div><div className="sec-l" style={{ margin: '0 0 6px' }}>下一站 · {moduleName(next)} · {fmtDate(next.startAt)}</div><Person id={api.stationMentorOf(next)} sub={next.stationMentorId ? '下一站业务带教' : '未指定，由管理员代'} /></div>}
           </div>
         </section>
 
@@ -445,7 +445,7 @@ export function MyPath() {
           <div className="well row" style={{ marginTop: 12, gap: 12, flexWrap: 'wrap' }}>
             <b style={{ fontWeight: 600 }}>{moduleName(sel)}站</b>
             <span className="num muted" style={{ fontSize: 12 }}>{fmtDate(sel.startAt)}–{fmtDate(sel.endAt)}</span>
-            <span className="muted" style={{ fontSize: 12 }}>站带教 {stationMentorLabel(sel)} · 已通过 <span className="num">{api.stationSettle(sel).passed}</span>/<span className="num">{api.stationSettle(sel).total}</span></span>
+            <span className="muted" style={{ fontSize: 12 }}>业务带教 {stationMentorLabel(sel)} · 已通过 <span className="num">{api.stationSettle(sel).passed}</span>/<span className="num">{api.stationSettle(sel).total}</span></span>
             <span style={{ marginLeft: 'auto' }}><StationBadge s={sel} /></span>
           </div>
           <StationTasks station={sel} mine />
@@ -464,7 +464,7 @@ export function MyPath() {
   );
 }
 
-// ---------------- 任务详情 ----------------
+// ---------------- 培养节点详情 ----------------
 type Detail = NonNullable<ReturnType<typeof api.taskDetail>>;
 
 function AdjustDrawer({ d, open, onClose }: { d: Detail; open: boolean; onClose: () => void }) {
@@ -725,7 +725,7 @@ function PeopleCard({ d }: { d: Detail }) {
       <CardHead title="相关的人" />
       <div className="stack" style={{ gap: 12, marginTop: 14 }}>
         <Person id={owner.id} sub="本人 · 提交产出" />
-        <Person id={d.responsibleMentorId} sub={task.kind === 'path' ? `负责带教 · ${d.module?.name ?? ''}站的站带教` : task.completion === 'declare' ? '负责确认 · 管理员' : '负责带教 · 主带教'} />
+        <Person id={d.responsibleMentorId} sub={task.kind === 'path' ? `负责带教 · ${d.module?.name ?? ''}站的业务带教` : task.completion === 'declare' ? '负责确认 · 管理员' : '负责带教 · 主带教'} />
         {mainId !== d.responsibleMentorId && <Person id={mainId} sub="主带教 · 贯穿全期" />}
       </div>
       {canNudgeRole && api.isOpen(task) && (
@@ -751,7 +751,7 @@ export function TaskDetail() {
   if (!d) {
     const exists = !!api.taskById(id);
     return (
-      <GrowthSheet title="任务详情">
+      <GrowthSheet title="培养节点详情">
         <div className="card"><Empty size="lg" icon={exists ? 'lock' : 'search'} title={exists ? '这条任务你看不到' : '找不到这个任务'}>{exists ? '任务名称、状态和逾期标记只给本人、相关带教人和管理员看；团队里公开的只有在哪站、换站这类站级进度。' : '链接可能已失效，回到路径里再找一下。'}</Empty></div>
       </GrowthSheet>
     );
@@ -765,7 +765,7 @@ export function TaskDetail() {
   const start = () => { try { api.startTask(task.id, me); say('已开始，状态改为进行中'); } catch (e) { say(err(e)); } };
   const tpl = d.template;
   return (
-    <GrowthSheet title="任务详情">
+    <GrowthSheet title="培养节点详情">
       <PageHead
         kicker={<>{task.kind === 'path' ? '路径任务' : '周期任务'}<i aria-hidden="true" />{module ? `${module.name}站` : '贯穿培养期'}<i aria-hidden="true" />{COMPLETION_LABEL[task.completion]}</>}
         title={task.name}
@@ -859,7 +859,7 @@ export function MentorBoard() {
   if (role !== 'mentor' && role !== 'admin') {
     return (
       <GrowthSheet title="带教看板">
-        <div className="card"><Empty size="lg" icon="lock" title="带教看板只给站带教、主带教和管理员" action={<Link className="btn sec sm" to={role === 'trainee' ? '/growth/me' : '/growth/path'}>{role === 'trainee' ? '看我的路径' : '看路径总览'}</Link>}>看板里有每个人的任务状态和逾期标记，这些只给相关带教和管理员看。</Empty></div>
+        <div className="card"><Empty size="lg" icon="lock" title="带教看板只给业务带教、主带教和管理员" action={<Link className="btn sec sm" to={role === 'trainee' ? '/growth/me' : '/growth/path'}>{role === 'trainee' ? '看我的路径' : '看路径总览'}</Link>}>看板里有每个人的任务状态和逾期标记，这些只给相关带教和管理员看。</Empty></div>
       </GrowthSheet>
     );
   }
@@ -922,7 +922,7 @@ export function MentorBoard() {
                           <span className="row" style={{ gap: 4, marginTop: 3, flexWrap: 'wrap' }}>{relTags(r.user.id, r.stationMentorId, r.mainMentorId).map(x => <StatusPill key={x.t} tone={x.tone}>{x.t}</StatusPill>)}{role === 'admin' && <span className="muted" style={{ fontSize: 11.5 }}>主带教 {mainMentorLabel(r.user.id)}</span>}</span>
                         </span></span>
                       </td>
-                      <td><b>{r.module.name}站</b> · 第 {Math.floor(daysSince(r.station.startAt, now) / 7) + 1} 周<span className="s">站带教 {stationMentorLabel(r.station)}</span></td>
+                      <td><b>{r.module.name}站</b> · 第 {Math.floor(daysSince(r.station.startAt, now) / 7) + 1} 周<span className="s">业务带教 {stationMentorLabel(r.station)}</span></td>
                       <td>
                         <div className="row" style={{ gap: 6, fontSize: 11.5 }}><span className="muted" style={{ width: 24 }}>时间</span><ProgressBar value={r.progress.time.pct} thin width={72} domain="week" /><span className="num" style={{ fontWeight: 600 }}>{r.progress.time.pct}%</span></div>
                         <div className="row" style={{ gap: 6, fontSize: 11.5, marginTop: 4 }}><span className="muted" style={{ width: 24 }}>完成</span><ProgressBar value={r.progress.completion.pct} thin width={72} domain="grow" /><span className="num" style={{ fontWeight: 600 }}>{r.progress.completion.pct}%</span>{r.progress.gap < 0 && <span style={{ color: 'var(--warn-ink)' }}>差 {-r.progress.gap} 条</span>}</div>
@@ -1028,15 +1028,15 @@ function HandoffPage({ stationId }: { stationId: string }) {
   const status: { t: string; tone: Tone } = note ? { t: '已写', tone: 'ok' } : !next ? { t: '最后一站，不用写', tone: 'plain' } : exempt ? { t: '免写', tone: 'plain' } : pos !== 'left' ? { t: '站还没结束', tone: 'plain' } : late ? { t: '已过期限', tone: 'due' } : { t: '待写', tone: 'warn' };
   const history = canView ? api.handoverCard(s.userId, me).filter(x => x.station.id !== s.id) : [];
   const save = () => {
-    try { api.writeHandover(s.id, pts, me); setMsg(''); say(`交接要点已保存，${next ? `下一站带教 ${nameOf(nextMentor)} 和` : ''}管理员能看到`); }
+    try { api.writeHandover(s.id, pts, me); setMsg(''); say(`交接要点已保存，${next ? `下一站业务带教 ${nameOf(nextMentor)} 和` : ''}管理员能看到`); }
     catch (e) { setMsg(err(e)); }
   };
   return (
     <GrowthSheet title="交接要点" action={null}>
       <PageHead
-        kicker={<>交接要点<i aria-hidden="true" />站末由原站带教填写</>}
+        kicker={<>交接要点<i aria-hidden="true" />站末由原站业务带教填写</>}
         title={<>{owner.name} · <em>{mod}站</em>交接</>}
-        sub={<>{fmtDate(s.startAt)}–{fmtDate(s.endAt)} · 站带教 {stationMentorLabel(s)}{next ? <> → 下一站 {moduleName(next)}（{fmtDate(next.startAt)} 起）· 站带教 {stationMentorLabel(next)}</> : ' · 这是最后一站'}</>}
+        sub={<>{fmtDate(s.startAt)}–{fmtDate(s.endAt)} · 业务带教 {stationMentorLabel(s)}{next ? <> → 下一站 {moduleName(next)}（{fmtDate(next.startAt)} 起）· 业务带教 {stationMentorLabel(next)}</> : ' · 这是最后一站'}</>}
         right={<StatusPill tone={status.tone} size="lg" icon={note ? 'check' : undefined}>{status.t}</StatusPill>}
       />
       {!canView ? (
@@ -1044,7 +1044,7 @@ function HandoffPage({ stationId }: { stationId: string }) {
       ) : (
         <div className="bento">
           <section className="card s8 vcol stretch" aria-label="要点">
-            <CardHead title="要点" sub="最多 3 条，写给下一站带教">{note && <span className="muted" style={{ fontSize: 12 }}>{nameOf(note.authorId)} · {fmtDateTime(note.at)}</span>}</CardHead>
+            <CardHead title="要点" sub="最多 3 条，写给下一站业务带教">{note && <span className="muted" style={{ fontSize: 12 }}>{nameOf(note.authorId)} · {fmtDateTime(note.at)}</span>}</CardHead>
             {exempt ? (
               <Empty icon="check" title={`连续两站都是 ${nameOf(writer)} 带，免写`}>同一位带教接着带，不需要交接；这一站不生成「写交接要点」待办。</Empty>
             ) : !next ? (
@@ -1058,11 +1058,11 @@ function HandoffPage({ stationId }: { stationId: string }) {
                   </label>
                 ))}
                 {msg && <div className="errmsg" role="alert">{msg}</div>}
-                <div className="row"><button type="button" className="btn pri" onClick={save}><Icon name="check" />{note ? '保存修改' : '保存交接要点'}</button><span className="muted" style={{ fontSize: 12 }}>保存后给下一站带教 {nameOf(nextMentor)} 和管理员看，不给本人看；再写会覆盖。</span></div>
+                <div className="row"><button type="button" className="btn pri" onClick={save}><Icon name="check" />{note ? '保存修改' : '保存交接要点'}</button><span className="muted" style={{ fontSize: 12 }}>保存后给下一站业务带教 {nameOf(nextMentor)} 和管理员看，不给本人看；再写会覆盖。</span></div>
               </div>
             ) : note ? (
               <>
-                {nextMentor === me.id && <div className="note" style={{ marginTop: 14 }}><Icon name="eye" /><span>你是下一站带教，这里<b>只读</b>；有疑问直接找 {nameOf(writer)}。</span></div>}
+                {nextMentor === me.id && <div className="note" style={{ marginTop: 14 }}><Icon name="eye" /><span>你是下一站业务带教，这里<b>只读</b>；有疑问直接找 {nameOf(writer)}。</span></div>}
                 <ol style={{ listStyle: 'none', padding: 0, margin: '14px 0 0', display: 'grid', gap: 10 }}>
                   {note.points.map((p, i) => (
                     <li key={i} className="well row" style={{ alignItems: 'flex-start', gap: 12, padding: 14 }}>
@@ -1088,8 +1088,8 @@ function HandoffPage({ stationId }: { stationId: string }) {
                 </div>
               ) : <p className="muted" style={{ marginTop: 12, fontSize: 12.5 }}>{exempt ? '免写，没有期限。' : '最后一站，没有期限。'}</p>}
               <div className="dl" style={{ marginTop: 14 }}>
-                <div><span className="k">谁写</span><span className="v">原站带教 {stationMentorLabel(s)}</span></div>
-                <div><span className="k">谁看</span><span className="v">下一站带教、主带教和管理员；本人看不到</span></div>
+                <div><span className="k">谁写</span><span className="v">原站业务带教 {stationMentorLabel(s)}</span></div>
+                <div><span className="k">谁看</span><span className="v">下一站业务带教、主带教和管理员；本人看不到</span></div>
                 <div><span className="k">免写</span><span className="v">连续两站同一位带教</span></div>
               </div>
             </section>
@@ -1116,7 +1116,7 @@ function HandoffPage({ stationId }: { stationId: string }) {
 
             <section className="card flat" aria-label="站评">
               <div className="row" style={{ gap: 8 }}><Tile icon="award" domain="exam" size="sm" /><b style={{ fontWeight: 600, fontSize: 13 }}>站评</b><span className="tag" style={{ height: 20, fontSize: 10.5, padding: '0 7px' }}>二期</span></div>
-              <p className="muted" style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7 }}>二期随考核模块上线：本站带教写三档 + 评语，和交接要点写在同一处；轮岗阶段评估由主带教依据各站站评汇总。</p>
+              <p className="muted" style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7 }}>二期随考核模块上线：本站业务带教写三档 + 评语，和交接要点写在同一处；轮岗阶段评估由主带教依据各站站评汇总。</p>
             </section>
           </div>
 

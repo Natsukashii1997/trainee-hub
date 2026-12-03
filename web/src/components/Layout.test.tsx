@@ -39,8 +39,10 @@ test('管培生：侧栏和顶栏都没有冻结页面的入口，底部身份�
   const side = await screen.findByRole('complementary', { name: '主导航' });
   const hrefs = within(side).getAllByRole('link').map(a => a.getAttribute('href'));
   expect(hrefs).toEqual(['/', '/', '/projects']); // 品牌标志、首页、我的项目
+  expect(within(side).getByRole('link', { name: 'TraineeOS' }).getAttribute('href')).toBe('/');
   expect(within(side).getByText('林夏')).toBeTruthy();
   const top = screen.getByRole('banner');
+  expect(within(top).getByRole('link', { name: 'TraineeOS' }).getAttribute('href')).toBe('/');
   expect(within(top).queryByRole('link', { name: /日程|待办/ })).toBeNull();
   expect(within(top).queryByText('日程')).toBeNull();
   expect(within(top).queryByText('待办')).toBeNull();

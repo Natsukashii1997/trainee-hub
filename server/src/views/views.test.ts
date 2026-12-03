@@ -204,7 +204,7 @@ describe('首页（两种角色）与决策看板', () => {
     assert.equal(linRow.focus.currentMilestone.id, 'ms-1-1');
     assert.equal(linRow.lastFeedback.grade, '需改进');
     const [repeated, pendingBy] = h.dashboard.signals;
-    assert.equal(repeated.label, '某项目连续两次未通过同一节点');
+    assert.equal(repeated.label, '某项目连续两次未通过同一里程碑');
     assert.deepEqual(pick(repeated.items, 'milestoneId'), ['ms-1-1']);
     const expected = Object.fromEntries((await pool.query("select u.id, count(s.id)::int as n from app_user u left join submission s on s.reviewer_id = u.id and s.review_state = 'pending' where u.role = 'mentor' group by u.id")).rows.map(r => [r.id, r.n]));
     assert.deepEqual(Object.fromEntries(pendingBy.items.map((x: Any) => [x.mentorId, x.pending])), expected);

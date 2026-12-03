@@ -8,7 +8,7 @@ const task = (id: string) => api.taskById(id)!;
 beforeEach(() => api.resetDemo());
 
 describe('产出与点评', () => {
-  it('本人、管理员看得到；其他管培生和同事看不到，任务详情直接不返回', () => {
+  it('本人、管理员看得到；其他管培生和同事看不到，培养节点详情直接不返回', () => {
     expect(api.canSeePrivate(u('u-xu'), task('t-u-xu-tt-11'))).toBe(true);
     expect(api.canSeePrivate(u('u-chang'), task('t-u-xu-tt-11'))).toBe(true);
     expect(api.canSeePrivate(u('u-lin'), task('t-u-xu-tt-11'))).toBe(false);

@@ -26,7 +26,7 @@ test('handoff: trainee blocked, exempt shown, next mentor read-only', () => {
   mount('admin', '/h/st-u-lin-0', <HandoffNotes />, '/h/:stationId');
   expect(screen.getByText(/免写/, { selector: 'b' })).toBeTruthy(); cleanup();
   mount('mentor', '/h/st-u-lin-2', <HandoffNotes />, '/h/:stationId');
-  expect(screen.getByText(/你是下一站带教/)).toBeTruthy(); cleanup();
+  expect(screen.getByText(/你是下一站业务带教/)).toBeTruthy(); cleanup();
 });
 test('task detail: mentor reviews 需改进, then adjusts due', () => {
   mount('mentor', '/t/t-u-lin-tt-8', <TaskDetail />, '/t/:id');

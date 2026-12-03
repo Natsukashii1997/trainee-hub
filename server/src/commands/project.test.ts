@@ -93,8 +93,8 @@ describe('C02 确认立项', () => {
   });
 });
 
-describe('C03 新建关键节点、C04 开始节点', () => {
-  test('项目成员在草拟项目里建节点并关联本项目的任务；开始节点', async () => {
+describe('C03 新建里程碑、C04 开始里程碑', () => {
+  test('项目成员在草拟项目里建节点并关联本项目的任务；开始里程碑', async () => {
     const r = await run(xu, 'C03', { projectId: 'pj-2', name: '漏斗核对', acceptanceCriteria: '数据有出处', dueAt: '2026-11-27T18:00:00+08:00', taskIds: ['k-xu-5'] }) as { milestoneId: string };
     const m = await one<{ status: string; due_at: Date; original_due_at: Date }>('select status, due_at, original_due_at from milestone where id = $1', [r.milestoneId]);
     assert.equal(m.status, 'todo');
@@ -108,11 +108,11 @@ describe('C03 新建关键节点、C04 开始节点', () => {
   test('反例：不是成员、已结束的项目、关联别的项目的任务、截止不带时区、重复开始', async () => {
     const input = { projectId: 'pj-2', name: '节点', acceptanceCriteria: '标准', dueAt: '2026-11-27T10:00:00Z' };
     await rejects(() => run(lin, 'C03', input), 403, /只能操作与自己相关的对象/);
-    await rejects(() => run(xu, 'C03', { ...input, taskIds: ['k-lin-3'] }), 400, /属于本项目的培养任务/);
+    await rejects(() => run(xu, 'C03', { ...input, taskIds: ['k-lin-3'] }), 400, /属于本项目的培养节点/);
     await rejects(() => run(xu, 'C03', { ...input, dueAt: '2026-11-27 18:00' }), 400, /带时区的时间/);
     await pool.query("update project set status = 'ended', end_type = 'aborted', abort_reason = '测试', closed_at = now() where id = 'pj-2'");
     await rejects(() => run(zhou, 'C03', input), 409, /项目已结束/);
-    await rejects(() => run(lin, 'C04', { milestoneId: 'ms-1-1' }), 409, /只有未开始的节点能开始/); // ms-1-1 已是进行中
+    await rejects(() => run(lin, 'C04', { milestoneId: 'ms-1-1' }), 409, /只有未开始的里程碑能开始/); // ms-1-1 已是进行中
   });
 });
 
@@ -126,7 +126,7 @@ describe('C05 调整截止', () => {
     assert.deepEqual(c, { reason: '业务部门数据晚到', actor_id: 'u-zhou' });
   });
 
-  test('培养任务：第一次调整记下原截止；再调整原截止不变；事件记所属管培生', async () => {
+  test('培养节点：第一次调整记下原截止；再调整原截止不变；事件记所属管培生', async () => {
     await run(zhou, 'C05', { subjectType: 'task', subjectId: 'k-lin-4', dueAt: '2026-11-13T10:00:00Z', reason: '一' });
     await run(zhou, 'C05', { subjectType: 'task', subjectId: 'k-lin-4', dueAt: '2026-11-16T10:00:00Z', reason: '二' });
     const t = await one<{ due_at: Date; original_due_at: Date }>('select due_at, original_due_at from task_instance where id = $1', ['k-lin-4']);
@@ -144,14 +144,14 @@ describe('C05 调整截止', () => {
   });
 });
 
-describe('C13 取消节点', () => {
-  test('带教取消节点并写原因', async () => {
+describe('C13 取消里程碑', () => {
+  test('带教取消里程碑并写原因', async () => {
     await run(zhou, 'C13', { milestoneId: 'ms-1-2', reason: '方案改为下期验证' });
     assert.deepEqual(await one('select status, cancel_reason from milestone where id = $1', ['ms-1-2']), { status: 'cancelled', cancel_reason: '方案改为下期验证' });
   });
   test('反例：没写原因；已通过的不能取消；已取消的不能再取消；管培生不能取消', async () => {
     await rejects(() => run(zhou, 'C13', { milestoneId: 'ms-1-2' }), 400, /缺少「取消原因」/);
-    await rejects(() => run(lin, 'C13', { milestoneId: 'ms-1-2', reason: 'x' }), 403, /管培生不能执行「取消节点」/);
+    await rejects(() => run(lin, 'C13', { milestoneId: 'ms-1-2', reason: 'x' }), 403, /管培生不能执行「取消里程碑」/);
     await pool.query("update milestone set status = 'passed' where id = 'ms-1-1'"); // 测试里直接置状态；业务上「已通过」只能来自评审（#38）
     await rejects(() => run(zhou, 'C13', { milestoneId: 'ms-1-1', reason: 'x' }), 409, /已通过/);
     await run(zhou, 'C13', { milestoneId: 'ms-1-2', reason: '第一次' });
