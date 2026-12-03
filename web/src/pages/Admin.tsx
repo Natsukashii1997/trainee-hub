@@ -236,7 +236,7 @@ export function MembersAdmin() {
       <PageHead
         kicker={<>期次与排期<i aria-hidden="true" />{users.length} 人</>}
         title={r01.length ? <>有 <em>{r01.length} 位新成员</em>等你分配角色</> : <>成员与角色</>}
-        sub="只用飞书登录。新登录的人默认是同事；open_id 在预置名单里的人首次登录直接成为该期管培生。站带教在「轮岗排期」里按站设置，这里只设主带教。"
+        sub="只用飞书登录。新登录的人默认是同事；open_id 在预置名单里的人首次登录直接成为该期管培生。业务带教在「轮岗排期」里按站设置，这里只设主带教。"
         right={<><MetaPill>管培生 <b>{count('trainee')}</b></MetaPill><MetaPill>带教人 <b>{count('mentor')}</b></MetaPill><MetaPill>同事 <b>{count('colleague')}</b></MetaPill></>}
       />
 
@@ -267,7 +267,7 @@ export function MembersAdmin() {
           <Segmented value={filter} onChange={setFilter} options={[{ value: 'all', label: '全部' }, ...ROLES.map(r => ({ value: r, label: ROLE_LABEL[r] }))]} />
         </CardHead>
         <table className="tbl">
-          <thead><tr><th style={{ width: 210 }}>成员</th><th style={{ width: 140 }}>角色</th><th>当前站 · 站带教</th><th style={{ width: 200 }}>主带教</th><th style={{ width: 120 }}>最近活跃</th></tr></thead>
+          <thead><tr><th style={{ width: 210 }}>成员</th><th style={{ width: 140 }}>角色</th><th>当前站 · 业务带教</th><th style={{ width: 200 }}>主带教</th><th style={{ width: 120 }}>最近活跃</th></tr></thead>
           <tbody>
             {list.map(u => {
               const pos = u.role === 'trainee' ? api.currentPosition(u.id) : null;
@@ -283,7 +283,7 @@ export function MembersAdmin() {
                   <td>
                     {pos ? <span className="row" style={{ gap: 8 }}>
                       <DomainTag domain={lineDomain(pos.module.line)} variant="dot">{pos.module.name}{pos.rotIndex >= 0 ? `岗 · 第 ${pos.week} 周` : ''}</DomainTag>
-                      <span className="muted" style={{ fontSize: 12 }}>站带教 {pos.station.stationMentorId ? nameOf(pos.station.stationMentorId) : <span className="ad-admin">未指定 · 管理员接</span>}</span>
+                      <span className="muted" style={{ fontSize: 12 }}>业务带教 {pos.station.stationMentorId ? nameOf(pos.station.stationMentorId) : <span className="ad-admin">未指定 · 管理员接</span>}</span>
                     </span> : <span className="muted">—</span>}
                   </td>
                   <td>
@@ -302,8 +302,8 @@ export function MembersAdmin() {
         </table>
       </section>
       <div className="ad-foot">
-        <div className="note"><Icon name="info" /><span><b>站带教</b>每站一位，负责本站路径任务的点评和交接要点；<b>主带教</b>贯穿全期，负责周期任务跟进和阶段评估汇总，不设时由管理员担任。带教权限按关系起止日推出，不靠改角色。</span></div>
-        <Link className="btn sec" to="/admin/rotation"><Icon name="swap" />去轮岗排期改站带教</Link>
+        <div className="note"><Icon name="info" /><span><b>业务带教</b>每站一位，负责本站路径任务的点评和交接要点；<b>主带教</b>贯穿全期，负责周期任务跟进和阶段评估汇总，不设时由管理员担任。带教权限按关系起止日推出，不靠改角色。</span></div>
+        <Link className="btn sec" to="/admin/rotation"><Icon name="swap" />去轮岗排期改业务带教</Link>
       </div>
     </AdminSheet>
   );
@@ -355,7 +355,7 @@ export function CohortAdmin() {
 
         <section className="card s4 ad-cta stretch" aria-label="启动新期次">
           <div className="row"><Tile icon="flag" domain="acc" /><b style={{ fontSize: 14.5 }}>启动新期次</b><DomainTag domain="acc">最简向导</DomainTag></div>
-          <p className="muted" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.7 }}>四步生成一期：之后在「轮岗排期」里分配站带教、处理挤岗。</p>
+          <p className="muted" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.7 }}>四步生成一期：之后在「轮岗排期」里分配业务带教、处理挤岗。</p>
           <ol className="ad-steps">{STEPS.map((s, i) => <li key={s}><i className="num">{i + 1}</i>{s}</li>)}</ol>
           <button type="button" className="btn pri full" style={{ marginTop: 'auto' }} onClick={() => setOpen(true)}>开始</button>
         </section>
@@ -480,7 +480,7 @@ function CohortWizard({ open, onClose }: { open: boolean; onClose: () => void })
           {rotMods.map((_, i) => <span key={i} className="h num">{rotStart ? ymdLabel(addDays(rotStart, i * per)) : `第 ${i + 1} 段`}</span>)}
           {people.map((p, r) => <MatrixRow key={r} name={p.name} cells={rotMods.map((_, c) => rotMods[(c + r) % rotMods.length])} />)}
         </div>
-        <div className="note"><Icon name="info" /><span>按错位轮转预排，尽量不挤岗。发布后在<b>轮岗排期</b>里分配每站的站带教、处理冲突；主带教在<b>成员与角色</b>里设。</span></div>
+        <div className="note"><Icon name="info" /><span>按错位轮转预排，尽量不挤岗。发布后在<b>轮岗排期</b>里分配每站的业务带教、处理冲突；主带教在<b>成员与角色</b>里设。</span></div>
         <div className="note warn"><Icon name="alert" /><span>原型里点「发布期次」只演示，不会写入数据。</span></div>
       </div>}
       {err && <div className="errmsg" role="alert" style={{ marginTop: 12 }}>{err}</div>}
@@ -492,7 +492,7 @@ function MatrixRow({ name, cells }: { name: string; cells: { id: string; name: s
 }
 
 // =====================================================================
-// 轮岗排期编辑：三视角 Gantt + 抽屉顺延 / 换顺序 / 换站带教（PRD 4.1、4.5）
+// 轮岗排期编辑：三视角 Gantt + 抽屉顺延 / 换顺序 / 换业务带教（PRD 4.1、4.5）
 // =====================================================================
 type RotView = 'person' | 'module' | 'mentor';
 type Adjust = 'postpone' | 'swap' | 'mentor';
@@ -535,7 +535,7 @@ export function RotationAdmin() {
         id: s.station.id, from, span: Math.max(1, to - from + 1), label: s.module.name,
         sub: s.pos === 'current' ? `第 ${wk} 周` : s.mentorId ? nameOf(s.mentorId) : '未指定',
         domain: lineDomain(s.module.line), state: s.pos === 'left' ? 'done' as const : s.pos === 'current' ? 'cur' as const : undefined,
-        title: `${s.module.name}岗 · ${fmtDate(s.station.startAt)}–${fmtDate(s.station.endAt)} · 站带教 ${s.mentorId ? nameOf(s.mentorId) : '未指定（管理员接）'}`,
+        title: `${s.module.name}岗 · ${fmtDate(s.station.startAt)}–${fmtDate(s.station.endAt)} · 业务带教 ${s.mentorId ? nameOf(s.mentorId) : '未指定（管理员接）'}`,
       };
     });
     const clashes = rp.stats.crowded.filter(c => c.userIds.includes(p.user.id)).flatMap(c => { const a = colOf(c.from), b = colOf(c.to); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
@@ -555,7 +555,7 @@ export function RotationAdmin() {
   const mentorRows: GanttRow[] = rp.byMentor.map(b => {
     const counts = cols.map(c => all.filter(s => (s.mentorId ?? null) === b.mentorId && covers(s.station, c.key)).length);
     const u = b.mentorId ? api.userById(b.mentorId) : null;
-    return { id: b.mentorId ?? 'none', label: u ? u.name : '未指定站带教', sub: u ? `${u.team} · 峰值 ${b.max} 人` : `由${nameOf(api.adminId())}接 · 峰值 ${b.max} 人`, lead: u ? <Avatar name={u.name} color={u.color} size="sm" /> : <Tile icon="user" domain="week" size="sm" />, counts, clashes: counts.map((n, i) => (n >= 3 ? i : -1)).filter(i => i >= 0) };
+    return { id: b.mentorId ?? 'none', label: u ? u.name : '未指定业务带教', sub: u ? `${u.team} · 峰值 ${b.max} 人` : `由${nameOf(api.adminId())}接 · 峰值 ${b.max} 人`, lead: u ? <Avatar name={u.name} color={u.color} size="sm" /> : <Tile icon="user" domain="week" size="sm" />, counts, clashes: counts.map((n, i) => (n >= 3 ? i : -1)).filter(i => i >= 0) };
   });
 
   const nextSwitch = rp.switches.find(s => Date.parse(s.at) > Date.parse(api.now()));
@@ -567,7 +567,7 @@ export function RotationAdmin() {
       <PageHead
         kicker={<>期次与排期<i aria-hidden="true" />{cols[0].sub} – {ymdLabel(last)}</>}
         title={<>轮岗排期 · <em>{rp.stats.crowded.length} 处挤岗</em>待处理</>}
-        sub="排期由每个人的个人路径汇总，不单独维护。点色块，在右侧抽屉里顺延、换顺序或换站带教；未开始的任务会按新日期重排，相关待办随之改派。"
+        sub="排期由每个人的个人路径汇总，不单独维护。点色块，在右侧抽屉里顺延、换顺序或换业务带教；未开始的任务会按新日期重排，相关待办随之改派。"
         right={<Segmented label="视角" value={view} onChange={setView} options={[{ value: 'person', label: '按人' }, { value: 'module', label: '按岗位' }, { value: 'mentor', label: '按带教' }]} />}
       />
       <div className="metrics" style={{ marginTop: 20 }}>
@@ -584,7 +584,7 @@ export function RotationAdmin() {
             ? [{ label: '老师线', domain: 'grow' }, { label: '客户线', domain: 'ment' }, { label: '市场线', domain: 'team' }, { label: '在站', domain: 'acc', kind: 'solid' }, { label: '已离站' }, { label: '下次换站', kind: 'switch' }, { label: '阶段评估', kind: 'eval' }, { label: '假期', kind: 'hol' }, { label: '挤岗', kind: 'clash' }]
             : [{ label: '本周', domain: 'acc' }, { label: '假期', kind: 'hol' }, { label: view === 'module' ? '挤岗' : '负载高', kind: 'clash' }]} />
         </div>
-        <Gantt cols={cols} rows={view === 'person' ? personRows : view === 'module' ? moduleRows : mentorRows} corner={view === 'person' ? '成员' : view === 'module' ? '岗位' : '站带教'} labelWidth={168} colWidth={70} rowHeight={view === 'person' ? 54 : 46} selectedId={selId ?? undefined} onBarClick={view === 'person' ? b => setSelId(b.id) : undefined} />
+        <Gantt cols={cols} rows={view === 'person' ? personRows : view === 'module' ? moduleRows : mentorRows} corner={view === 'person' ? '成员' : view === 'module' ? '岗位' : '业务带教'} labelWidth={168} colWidth={70} rowHeight={view === 'person' ? 54 : 46} selectedId={selId ?? undefined} onBarClick={view === 'person' ? b => setSelId(b.id) : undefined} />
       </section>
 
       <div className="bento" style={{ marginTop: 12 }}>
@@ -614,7 +614,7 @@ export function RotationAdmin() {
             {rp.switches.filter(s => Date.parse(s.at) > Date.parse(api.now())).slice(0, 4).map(s => (
               <div className="li" key={s.at}>
                 <span className="di d-acc"><Icon name="swap" /></span>
-                <span className="tx"><b>{fmtDate(s.at)} {fmtWeekday(s.at)} 换站</b><span>{s.userIds.length} 人 · 新站带教开站前 5 个工作日开始接人</span></span>
+                <span className="tx"><b>{fmtDate(s.at)} {fmtWeekday(s.at)} 换站</b><span>{s.userIds.length} 人 · 新站业务带教开站前 5 个工作日开始接人</span></span>
                 <span className="end num">{daysSince(api.now(), s.at)} 天后</span>
               </div>
             ))}
@@ -679,7 +679,7 @@ function StationDrawer({ station, onClose }: { station?: Station; onClose: () =>
       let what = '';
       if (mode === 'postpone') { api.postponeStation(s.id, days, reason, me); what = `${m.name}岗顺延 ${days} 个工作日`; }
       else if (mode === 'swap') { if (!otherVal) throw new Error('没有可以交换的未开始站'); api.swapStations(s.id, otherVal, reason, me); what = `${m.name}岗与${api.moduleById(api.stationById(otherVal)!.moduleId).name}岗换了顺序`; }
-      else { api.changeStationMentor(s.id, mentorVal || undefined, reason, me); what = `${m.name}岗站带教改为${mentorVal ? nameOf(mentorVal) : '管理员'}`; }
+      else { api.changeStationMentor(s.id, mentorVal || undefined, reason, me); what = `${m.name}岗业务带教改为${mentorVal ? nameOf(mentorVal) : '管理员'}`; }
       const moved = api.tasksOf(s.userId).filter(t => before.due.has(t.id) && before.due.get(t.id) !== t.dueAt).length;
       const reassigned = api.allTodos().filter(x => before.owners.has(x.id) && before.owners.get(x.id) !== x.ownerId).length;
       say(`${u.name}：${what}；${moved} 条未开始任务重排截止，${reassigned} 条待办改派`);
@@ -694,7 +694,7 @@ function StationDrawer({ station, onClose }: { station?: Station; onClose: () =>
       head={<div className="row"><Tile icon="swap" domain={lineDomain(m.line)} /><DomainTag domain={lineDomain(m.line)}>{m.line}</DomainTag><StatusPill tone={pos === 'current' ? 'acc' : pos === 'left' ? 'plain' : 'info'}>{STATION_POS_LABEL[pos]}</StatusPill></div>}
       footer={<><button type="button" className="btn ghost" onClick={onClose}>取消</button><button type="button" className="btn pri" onClick={apply}><Icon name="check" />确认调整</button></>}>
       <div className="dl">
-        <div><span className="k">站带教</span><span className="v">{s.stationMentorId ? nameOf(s.stationMentorId) : <span className="ad-admin">未指定 · 由管理员接</span>}</span></div>
+        <div><span className="k">业务带教</span><span className="v">{s.stationMentorId ? nameOf(s.stationMentorId) : <span className="ad-admin">未指定 · 由管理员接</span>}</span></div>
         <div><span className="k">主带教</span><span className="v">{api.pathOf(s.userId)?.mainMentorId ? nameOf(api.pathOf(s.userId)!.mainMentorId) : '管理员担任'}</span></div>
         <div><span className="k">本站任务</span><span className="v">{tasks.length} 条 · 已通过 {settle.passed} / {settle.total} · 未开始 {notStarted} 条（调整时重排）</span></div>
       </div>
@@ -704,7 +704,7 @@ function StationDrawer({ station, onClose }: { station?: Station; onClose: () =>
         <Segmented full value={mode} onChange={v => { setMode(v); setErr(''); }} options={[
           { value: 'postpone', label: '顺延', disabled: pos === 'left', title: pos === 'left' ? '已离站的站不能顺延' : undefined },
           { value: 'swap', label: '换顺序', disabled: pos !== 'upcoming' || !swappable.length, title: pos !== 'upcoming' ? '已开始的站不能换顺序' : !swappable.length ? '没有其他未开始的站' : undefined },
-          { value: 'mentor', label: '换站带教' },
+          { value: 'mentor', label: '换业务带教' },
         ]} />
       </div>
       <div className="stack" style={{ gap: 14, marginTop: 14 }}>
@@ -717,13 +717,13 @@ function StationDrawer({ station, onClose }: { station?: Station; onClose: () =>
         {mode === 'swap' && (
           <label className="field"><span>和哪一站交换</span>
             <select className="select" value={otherVal} onChange={e => setOther(e.target.value)}>
-              {swappable.map(x => <option key={x.id} value={x.id}>{api.moduleById(x.moduleId).name}岗 · {fmtDate(x.startAt)}–{fmtDate(x.endAt)} · 站带教 {x.stationMentorId ? nameOf(x.stationMentorId) : '未指定'}</option>)}
+              {swappable.map(x => <option key={x.id} value={x.id}>{api.moduleById(x.moduleId).name}岗 · {fmtDate(x.startAt)}–{fmtDate(x.endAt)} · 业务带教 {x.stationMentorId ? nameOf(x.stationMentorId) : '未指定'}</option>)}
             </select>
-            <small>两站交换时间段，任务随站重排；站带教跟着站走。</small>
+            <small>两站交换时间段，任务随站重排；业务带教跟着站走。</small>
           </label>
         )}
         {mode === 'mentor' && (
-          <label className="field"><span>站带教</span>
+          <label className="field"><span>业务带教</span>
             <select className="select" value={mentorVal} onChange={e => setMentor(e.target.value)}>
               <option value="">不指定（由管理员接）</option>
               {api.mentors().map(x => <option key={x.id} value={x.id}>{x.name} · {x.team}</option>)}
@@ -1716,14 +1716,14 @@ export function AIAccess() {
             {api.AI_FEATURES.map(x => (
               <button key={x.id} type="button" className="ax-fb" aria-pressed={x.id === pick} onClick={() => setPick(x.id)}>
                 <Tile icon={FEATURE_ICON[x.id][0]} domain={FEATURE_ICON[x.id][1]} />
-                <span className="grow1"><b>{x.name}</b><small>{x.where}</small><span className="ax-chips">{x.aiOutput ? <span className="chip ai">AI 产出</span> : <span className="chip plain">不调用 AI</span>}<span className="chip plain">{x.phase}</span></span></span>
+                <span className="grow1"><b>{x.name}</b><small>{x.where}</small><span className="ax-chips">{x.aiOutput ? <span className="chip ai">AI 产出</span> : <span className="chip plain">不调用 AI</span>}<span className="chip plain">{x.level}</span></span></span>
               </button>
             ))}
           </div>
         </section>
 
         <section className="card s8" aria-label="功能链路">
-          <div className="hd"><Tile icon={FEATURE_ICON[f.id][0]} domain={FEATURE_ICON[f.id][1]} /><span className="sub">{f.where} · {f.phase}</span><div className="r">{f.aiOutput ? <span className="chip ai">AI 产出</span> : <span className="chip plain">不调用 AI</span>}<span className="chip plain">{f.phase}</span></div></div>
+          <div className="hd"><Tile icon={FEATURE_ICON[f.id][0]} domain={FEATURE_ICON[f.id][1]} /><span className="sub">{f.where}</span><div className="r">{f.aiOutput ? <span className="chip ai">AI 产出</span> : <span className="chip plain">不调用 AI</span>}<span className="chip plain">{f.level}</span></div></div>
           <h2 className="ax-h">{f.name}</h2>
           <p className="ax-lead">{f.what}</p>
           <div className="ax-flow">

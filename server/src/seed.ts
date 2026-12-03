@@ -111,7 +111,7 @@ export async function seedDemo(client: pg.PoolClient, inTransaction = false): Pr
     for (const u of USERS)
       await q("insert into app_user (id, name, role, is_admin, cohort_id, joined_on) values ($1, $2, $3, $4, case when $3 = 'trainee' then 'c-demo' end, $5)", [u.id, u.name, u.role, u.isAdmin, COHORT_START]);
 
-    // 个人路径、站、培养任务
+    // 个人路径、站、培养节点
     for (const [user, stations] of Object.entries(STATIONS)) {
       await q("insert into personal_path (id, user_id, cohort_id, start_date, end_date, status) values ($1, $2, 'c-demo', $3, $4, 'running')", [pathId(user), user, COHORT_START, COHORT_END]);
       for (const s of stations) {
@@ -139,7 +139,7 @@ export async function seedDemo(client: pg.PoolClient, inTransaction = false): Pr
       }
     }
 
-    // 关键节点与关联的培养任务
+    // 里程碑与关联的培养节点
     await q("insert into milestone (id, project_id, name, goal, acceptance_criteria, original_due_at, due_at, status, created_by) values ('ms-1-1', 'pj-1', '问题定义', '把近四周来电按问题分类，找出量最大的三类', '分类口径经带教确认；三类问题各有样本和占比', $1, $1, 'doing', 'u-lin')", [dueOn('2026-11-13')]);
     await q("insert into milestone (id, project_id, name, goal, acceptance_criteria, original_due_at, due_at, status, created_by) values ('ms-1-2', 'pj-1', '分流方案验证', '在一个班组试用分流方案一周', '有试用前后的对比数据和客服主管反馈', $1, $1, 'todo', 'u-lin')", [dueOn('2026-12-04')]);
     await q("insert into milestone (id, project_id, name, goal, acceptance_criteria, original_due_at, due_at, status, created_by) values ('ms-2-1', 'pj-2', '现状梳理', '画出三个渠道的转化漏斗', '每个渠道的各环节数据有出处', $1, $1, 'todo', 'u-xu')", [dueOn('2026-11-20')]);

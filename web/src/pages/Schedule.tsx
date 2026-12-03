@@ -51,7 +51,7 @@ const STATUS: Record<NonNullable<ScheduleItem['status']>, [Tone, string]> = {
 };
 const isDone = (it: ScheduleItem) => it.status === 'submitted' || it.status === 'passed';
 
-/** 日程项跳回所属对象的家：任务详情 / 站 / 活动 / 路径 */
+/** 日程项跳回所属对象的家：培养节点详情 / 站 / 活动 / 路径 */
 export function refHref(it: ScheduleItem, viewer: User): string | null {
   switch (it.ref.type) {
     case 'task': return `/growth/tasks/${it.ref.id}`;
@@ -297,8 +297,8 @@ function ItemDetail({ item, me, upcoming, onPick }: { item: ScheduleItem | null;
   let desc: ReactNode = null;
   if (detail) desc = detail.template?.desc ?? detail.task.note;
   else if (ev) desc = <>{ev.topic ?? ev.title}{ev.speakerId && <><br />主讲 {api.userById(ev.speakerId).name} · {ev.place}</>}</>;
-  else if (item.kind === 'station' && station) desc = <>站带教 {api.userById(api.stationMentorOf(station)).name}{station.stationMentorId ? '' : '（未指定，由管理员接）'} · 本站任务 {api.stationSettle(station).passed} / {api.stationSettle(station).total} 已通过</>;
-  else if (item.kind === 'switch' && station) desc = <>从这天起到{api.moduleById(station.moduleId).name}站，站带教 {api.userById(api.stationMentorOf(station)).name}。开站前 5 个工作日机器人会在飞书提醒你。</>;
+  else if (item.kind === 'station' && station) desc = <>业务带教 {api.userById(api.stationMentorOf(station)).name}{station.stationMentorId ? '' : '（未指定，由管理员接）'} · 本站任务 {api.stationSettle(station).passed} / {api.stationSettle(station).total} 已通过</>;
+  else if (item.kind === 'switch' && station) desc = <>从这天起到{api.moduleById(station.moduleId).name}站，业务带教 {api.userById(api.stationMentorOf(station)).name}。开站前 5 个工作日机器人会在飞书提醒你。</>;
   else if (item.kind === 'holiday') desc = '按工作日日历，这天不排截止。';
   const when = item.shape === 'span' && item.endAt
     ? (item.kind === 'teamEvent' ? `${fmtDate(item.startAt)} ${fmtWeekday(item.startAt)} ${fmtTime(item.startAt)}–${fmtTime(item.endAt)}` : `${fmtDate(item.startAt)} – ${fmtDate(item.endAt)}`)
@@ -432,7 +432,7 @@ export function ScheduleMentees() {
       <PageHead
         kicker={<>两周 · {fmtDate(data.range[0])} – {fmtDate(lastDay.startAt)}<i aria-hidden="true" />第 {isoWeek(data.range[0])}–{isoWeek(lastDay.startAt)} 周</>}
         title={<>在带 <em>{sum.current} 人</em>{sum.incomingAt ? <> · {fmtDate(sum.incomingAt)} 到站 {sum.incoming} 人</> : null}{sum.leftoverUnreviewed ? <> · 上一站还有 {sum.leftoverUnreviewed} 份没评</> : null}</>}
-        sub={role === 'admin' ? '你看到的是没有指定站带教、由你接手的站。各位带教的情况在「轮岗排期 · 按带教」。' : '谁哪天交、你哪天要评完、谁哪天到。点格子看当天详情；人和进度在带教看板。'}
+        sub={role === 'admin' ? '你看到的是没有指定业务带教、由你接手的站。各位带教的情况在「轮岗排期 · 按带教」。' : '谁哪天交、你哪天要评完、谁哪天到。点格子看当天详情；人和进度在带教看板。'}
         right={<><Link className="btn sec sm" to="/growth/board"><Icon name="grid" />带教看板</Link><Pager unit="两周" step={2} offset={off} onChange={setOff} todayLabel="本周" /></>}
       />
       <div className="card" style={{ marginTop: 20, padding: '14px 16px 16px' }}>
@@ -447,7 +447,7 @@ export function ScheduleMentees() {
       <Drawer open={!!row && !!cell} onClose={() => setCell(null)} width={440}
         title={row ? `${row.user.name} · ${cell ? `${fmtCn(atBj(cell.date))} ${fmtWeekday(atBj(cell.date))}` : ''}` : ''}
         sub={row ? `${api.MENTEE_GROUP_LABEL[row.group]} · ${row.module.name}站 ${fmtDate(row.station.startAt)}–${fmtDate(row.station.endAt)}` : undefined}
-        head={row && <div className="row"><Avatar name={row.user.name} color={row.user.color} /><StatusPill tone="info">站带教 {api.userById(api.stationMentorOf(row.station)).name}</StatusPill></div>}
+        head={row && <div className="row"><Avatar name={row.user.name} color={row.user.color} /><StatusPill tone="info">业务带教 {api.userById(api.stationMentorOf(row.station)).name}</StatusPill></div>}
         footer={row && <><Link className="btn ghost" to={`/team/${row.user.id}`}>个人档案</Link><Link className="btn sec" to="/growth/board">带教看板</Link></>}>
         <div className="stack" style={{ gap: 10 }}>
           {cellItems.map(i => {
@@ -531,7 +531,7 @@ export function ScheduleRotation() {
         id: s.station.id, from: colOf(bjYmd(s.station.startAt)), span: spanOf(bjYmd(s.station.startAt), bjYmd(s.station.endAt)),
         label: s.module.name, sub: mentorName(s.mentorId), domain: LINE_DOMAIN[s.module.line ?? ''] ?? 'acc',
         state: s.pos === 'left' ? 'done' as const : s.pos === 'current' ? 'cur' as const : undefined,
-        title: `${p.user.name} · ${s.module.name}站 ${fmtDate(s.station.startAt)}–${fmtDate(s.station.endAt)} · 站带教 ${mentorName(s.mentorId)}`,
+        title: `${p.user.name} · ${s.module.name}站 ${fmtDate(s.station.startAt)}–${fmtDate(s.station.endAt)} · 业务带教 ${mentorName(s.mentorId)}`,
       })),
       clashes,
       markers: [
@@ -584,7 +584,7 @@ export function ScheduleRotation() {
       <PageHead
         kicker={<>{api.cohortsAll()[0]?.name ?? '本期'}<i aria-hidden="true" />{fmtDate(atBj(start))} – {fmtDate(atBj(end))} · 六站 · 每站两周</>}
         title={<>轮岗排期{futureIssues.length ? <> · <em>{futureIssues.reduce((s, x) => s + x.crowded.length + x.empty.length, 0)} 处</em>要调</> : null}</>}
-        sub={role === 'admin' ? '这里只读。顺延、换序、换站带教在「期次与排期 · 轮岗排期编辑」里改。' : '排期由管理员维护，你这里只读。'}
+        sub={role === 'admin' ? '这里只读。顺延、换序、换业务带教在「期次与排期 · 轮岗排期编辑」里改。' : '排期由管理员维护，你这里只读。'}
         right={role === 'admin' ? <Link className="btn pri" to="/admin/rotation"><Icon name="pen" />去编辑</Link> : <span className="pill"><Icon name="lock" size={13} />只读</span>}
       />
       <div className="bento" style={{ marginTop: 20 }}>
@@ -645,7 +645,7 @@ export function ScheduleRotation() {
         </>}>
         {station ? (
           <div className="dl">
-            <div><span className="k">站带教</span><span className="v">{station.stationMentorId ? api.userById(station.stationMentorId).name : `未指定（由${api.userById(api.adminId()).name}接）`}</span></div>
+            <div><span className="k">业务带教</span><span className="v">{station.stationMentorId ? api.userById(station.stationMentorId).name : `未指定（由${api.userById(api.adminId()).name}接）`}</span></div>
             <div><span className="k">业务线</span><span className="v">{api.moduleById(station.moduleId).line ?? '—'}</span></div>
             <div><span className="k">本站进度</span><span className="v">{settle ? `${settle.passed} / ${settle.total} 项已通过${settle.total && settle.passed === settle.total ? ' · 已结清' : ''}` : '只对本人、相关带教和管理员显示'}</span></div>
             {rp.stats.crowded.some(c => c.userIds.includes(station.userId) && c.moduleId === station.moduleId && c.from === bjYmd(station.startAt)) && <div className="note warn" style={{ display: 'flex' }}><Icon name="alert" /><span>这一段{api.moduleById(station.moduleId).name}岗有 <b>2 人以上</b>，管理员可能会调整顺序。</span></div>}

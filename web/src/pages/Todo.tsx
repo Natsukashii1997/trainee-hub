@@ -186,7 +186,7 @@ function AdminSummary() {
               return (
                 <div className="li" key={id}>
                   <Avatar name={u?.name ?? '—'} color={u?.color} size="sm" />
-                  <span className="tx"><b>{u?.name ?? '—'}{id === api.adminId() ? '（无站带教的站）' : ''}</b><span>最早一份 {fmtDue(b.oldest, now)} 到期</span></span>
+                  <span className="tx"><b>{u?.name ?? '—'}{id === api.adminId() ? '（无业务带教的站）' : ''}</b><span>最早一份 {fmtDue(b.oldest, now)} 到期</span></span>
                   <span className="end">{b.late > 0 && <StatusPill tone="due">超时 {b.late}</StatusPill>}<StatusPill tone="plain">{b.n} 份</StatusPill></span>
                 </div>
               );

@@ -1,5 +1,5 @@
-// 项目与关键节点的命令（PRD 4.2、4.5、第 5 节；issue #37）：C01 创建项目、C02 确认立项、C03 新建关键节点、
-// C04 开始节点、C05 调整截止、C13 取消节点。
+// 项目与里程碑的命令（PRD 4.2、4.5、第 5 节；issue #37）：C01 创建项目、C02 确认立项、C03 新建里程碑、
+// C04 开始里程碑、C05 调整截止、C13 取消里程碑。
 import type pg from 'pg';
 import type { CommandId } from '../authorize.ts';
 import { CommandError, type Handler, ids, text, time } from './kit.ts';
@@ -17,11 +17,11 @@ async function lockProject(tx: pg.PoolClient, projectId: string) {
   return { ...p.rows[0], members: m.rows.map(r => r.trainee_id) };
 }
 
-/** 锁住节点，连带取出所属项目的成员 */
+/** 锁住里程碑，连带取出所属项目的成员 */
 export async function lockMilestone(tx: pg.PoolClient, milestoneId: string) {
   const r = await tx.query<{ id: string; project_id: string; status: string; due_at: Date }>(
     'select id, project_id, status, due_at from milestone where id = $1 for update', [milestoneId]);
-  if (!r.rows[0]) throw new CommandError(404, '没有这个关键节点');
+  if (!r.rows[0]) throw new CommandError(404, '没有这个里程碑');
   const m = await tx.query<{ trainee_id: string }>('select trainee_id from project_member where project_id = $1', [r.rows[0].project_id]);
   return { ...r.rows[0], members: m.rows.map(x => x.trainee_id) };
 }
@@ -86,20 +86,20 @@ const C02: Handler = async (tx, actor, input) => {
 
 const C03: Handler = async (tx, actor, input) => {
   const projectId = text(input, 'projectId', '项目') as string;
-  const name = text(input, 'name', '节点名称') as string;
-  const goal = text(input, 'goal', '节点目标', false) ?? '';
+  const name = text(input, 'name', '里程碑名称') as string;
+  const goal = text(input, 'goal', '里程碑目标', false) ?? '';
   const acceptance = text(input, 'acceptanceCriteria', '验收标准') as string;
   const due = time(input, 'dueAt', '截止');
-  const taskIds = ids(input, 'taskIds', '关联的培养任务');
+  const taskIds = ids(input, 'taskIds', '关联的培养节点');
   const p = await lockProject(tx, projectId);
   if (taskIds.length) {
-    // 只能关联「在项目中完成」且挂在本项目上的培养任务（PRD 3.3）
+    // 只能关联「在项目中完成」且挂在本项目上的培养节点（PRD 3.3）
     const { rows } = await tx.query<{ id: string }>('select id from task_instance where id = any($1) and in_project and project_id = $2', [taskIds, projectId]);
-    if (rows.length !== taskIds.length) throw new CommandError(400, '只能关联设为「在项目中完成」且属于本项目的培养任务');
+    if (rows.length !== taskIds.length) throw new CommandError(400, '只能关联设为「在项目中完成」且属于本项目的培养节点');
   }
   return {
     traineeIds: p.members,
-    precondition: () => (p.status === 'ended' ? '项目已结束，不能再新建节点' : null),
+    precondition: () => (p.status === 'ended' ? '项目已结束，不能再新建里程碑' : null),
     apply: async () => {
       const { rows } = await tx.query<{ id: string }>(
         'insert into milestone (project_id, name, goal, acceptance_criteria, original_due_at, due_at, created_by) values ($1, $2, $3, $4, $5, $5, $6) returning id',
@@ -112,11 +112,11 @@ const C03: Handler = async (tx, actor, input) => {
 };
 
 const C04: Handler = async (tx, _actor, input) => {
-  const milestoneId = text(input, 'milestoneId', '关键节点') as string;
+  const milestoneId = text(input, 'milestoneId', '里程碑') as string;
   const m = await lockMilestone(tx, milestoneId);
   return {
     traineeIds: m.members,
-    precondition: () => (m.status === 'todo' ? null : `节点现在是「${STATUS_CN[m.status]}」，只有未开始的节点能开始`),
+    precondition: () => (m.status === 'todo' ? null : `里程碑现在是「${STATUS_CN[m.status]}」，只有未开始的里程碑能开始`),
     apply: async () => {
       await tx.query("update milestone set status = 'doing' where id = $1", [milestoneId]);
       return { result: { milestoneId, status: 'doing' }, events: [{ subjectType: 'milestone', subjectId: milestoneId, projectId: m.project_id }] };
@@ -126,7 +126,7 @@ const C04: Handler = async (tx, _actor, input) => {
 
 const C05: Handler = async (tx, actor, input) => {
   const subjectType = text(input, 'subjectType', '调整对象类型');
-  if (subjectType !== 'milestone' && subjectType !== 'task') throw new CommandError(400, '调整对象类型只能是关键节点或培养任务');
+  if (subjectType !== 'milestone' && subjectType !== 'task') throw new CommandError(400, '调整对象类型只能是里程碑或培养节点');
   const subjectId = text(input, 'subjectId', '调整对象') as string;
   const due = time(input, 'dueAt', '新截止');
   const reason = text(input, 'reason', '调整原因') as string;
@@ -143,7 +143,7 @@ const C05: Handler = async (tx, actor, input) => {
   } else {
     const { rows } = await tx.query<{ due_at: Date; user_id: string }>(
       'select t.due_at, p.user_id from task_instance t join personal_path p on p.id = t.path_id where t.id = $1 for update of t', [subjectId]);
-    if (!rows[0]) throw new CommandError(404, '没有这个培养任务');
+    if (!rows[0]) throw new CommandError(404, '没有这个培养节点');
     old = rows[0].due_at;
     traineeIds = [rows[0].user_id];
     personId = rows[0].user_id;
@@ -165,12 +165,12 @@ const C05: Handler = async (tx, actor, input) => {
 };
 
 const C13: Handler = async (tx, _actor, input) => {
-  const milestoneId = text(input, 'milestoneId', '关键节点') as string;
+  const milestoneId = text(input, 'milestoneId', '里程碑') as string;
   const reason = text(input, 'reason', '取消原因') as string;
   const m = await lockMilestone(tx, milestoneId);
   return {
     traineeIds: m.members,
-    precondition: () => (m.status === 'passed' || m.status === 'cancelled' ? `节点已经「${STATUS_CN[m.status]}」，不能取消` : null),
+    precondition: () => (m.status === 'passed' || m.status === 'cancelled' ? `里程碑已经「${STATUS_CN[m.status]}」，不能取消` : null),
     apply: async () => {
       await tx.query("update milestone set status = 'cancelled', cancel_reason = $2 where id = $1", [milestoneId, reason]);
       return { result: { milestoneId, status: 'cancelled' }, events: [{ subjectType: 'milestone', subjectId: milestoneId, projectId: m.project_id, payload: { reason } }] };

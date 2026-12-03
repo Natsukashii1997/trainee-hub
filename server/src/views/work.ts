@@ -13,7 +13,7 @@ export async function todo(db: Db, actor: Actor) {
      from submission s join app_user su on su.id = s.submitter_id
      left join milestone m on m.id = s.milestone_id left join project pj on pj.id = m.project_id left join task_instance t on t.id = s.task_id
      where s.reviewer_id = $1 and s.review_state = 'pending' order by s.submitted_at, s.id`, [actor.id]);
-  // 2. 我的下一步行动：负责人是我、未完成的「修改再交」和「推进后续节点」
+  // 2. 我的下一步行动：负责人是我、未完成的「修改再交」和「推进后续里程碑」
   const myActions = await actions(db, "a.owner_id = $1 and a.status = 'open' and a.kind in ('revise', 'advance')", [actor.id]);
   // 3. 受阻待响应：我带的人的节点上未响应的受阻记录
   const blockersToRespond = await q(db,
@@ -31,7 +31,7 @@ export async function todo(db: Db, actor: Actor) {
   return { toReview, myActions, blockersToRespond, projectsToConfirm };
 }
 
-/** 某位管培生正在推进的项目（主责优先），各带当前节点 */
+/** 某位管培生正在推进的项目（主责优先），各带当前里程碑 */
 async function activeProjects(db: Db, traineeId: string) {
   const rows = await q<{ id: string; name: string; status: string; role: string }>(db,
     `select p.id, p.name, p.status, pm.role from project p join project_member pm on pm.project_id = p.id
@@ -67,9 +67,9 @@ async function traineeHome(db: Db, me: string) {
     station: await currentStation(db, me),
     focus,
     projects,
-    // 最重要的下一步：未完成的「修改再交」「推进后续节点」
+    // 最重要的下一步：未完成的「修改再交」「推进后续里程碑」
     nextActions,
-    // 需要协调的事：受阻节点、待评审的成果
+    // 需要协调的事：受阻里程碑、待评审的成果
     blocked,
     pending,
     latestFeedback: await reviews(db, relatedSubmissionSql('s', '$1'), [me], 3),
@@ -82,7 +82,7 @@ async function traineeHome(db: Db, me: string) {
  * 管培生首页 v3.0 第一阶段要的数据（总纲 6.4；页面清单第 5 页 A 版）：
  * - waiting：在等带教的——等评审的成果（同 pending）、还没响应的受阻，前端按时间算「等了多久」
  * - toFix：这次要改的——待验证的反馈，最新的最多 3 条，另给总数
- * - week：本周（北京时间周一到周日）截止的里程碑与培养任务，加上本周和下周的换站
+ * - week：本周（北京时间周一到周日）截止的里程碑与培养节点，加上本周和下周的换站
  * - growth：进度卡——培养第几天、路径任务应完成与已通过、阶段、轮岗各站、当前站与下一站
  * - next：深色「下一步」卡——main 是现在最该做的一件事（未完成的下一步行动；没有时是主推项目的当前里程碑），
  *   then 是「做完接着做」（第二条行动；只有一条行动时是另一个里程碑上的当前里程碑）
@@ -198,7 +198,7 @@ export async function dashboard(db: Db, actor: Actor) {
      where u.role = 'mentor' and u.stopped_at is null group by u.id, u.name order by u.id`);
   return {
     signals: [
-      { key: 'repeated-revise', label: '某项目连续两次未通过同一节点', note: '同一节点最近两次评审都是需改进', items: repeatedRevise },
+      { key: 'repeated-revise', label: '某项目连续两次未通过同一里程碑', note: '同一里程碑最近两次评审都是需改进', items: repeatedRevise },
       { key: 'pending-by-mentor', label: '每位带教当前待评审的数量', note: '评审负责人是该带教、状态为待评审的成果版本数', items: pendingByMentor },
     ],
   };

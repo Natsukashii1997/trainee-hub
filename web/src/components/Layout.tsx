@@ -8,6 +8,8 @@ import { HealthStatus } from './Health';
    不设独立的日程、待办、知识资料、AI 资产入口，v2.1 冻结的原型页不出现在导航里（#49）。这些页面的路由先留着，第二阶段前重切时再定去留。
    顶栏：搜索与通知（C 占位）、演示身份切换（只在演示模式出现）。 */
 
+export const PRODUCT_NAME = 'TraineeOS';
+
 type Item = { to: string; icon: IconName; label: string; domain?: Domain; match?: string };
 type Group = { title: string; items: Item[] };
 
@@ -36,7 +38,7 @@ export function Sidebar() {
   const who = <><Avatar name={actor.name} /><span><b>{actor.name}</b><small>{roleLabel}</small></span></>;
   return (
     <aside className="side" aria-label="主导航">
-      <Link to="/" className="brand"><Mark /><div><b>管培生工作台</b><small>TRAINEE HUB</small></div></Link>
+      <Link to="/" className="brand"><Mark /><div><b>{PRODUCT_NAME}</b></div></Link>
       <div className="side-scroll">
         {navGroups(actor.role, actor.isAdmin).map(g => (
           <div key={g.title}>
@@ -138,7 +140,7 @@ export type Crumb = { label: string; to?: string };
 /** 主区：顶栏（面包屑、演示身份、搜索与通知占位、主按钮）+ 可选二级标签 + 内容。action 传 null 或不传都不显示主按钮。 */
 export function Sheet({ crumbs, tabs, action, children }: { crumbs: Crumb[]; tabs?: { to: string; label: string; tag?: string }[]; action?: ReactNode; children: ReactNode }) {
   const say = useToast();
-  const trail: Crumb[] = crumbs[0]?.label === '工作台' ? crumbs : [{ label: '工作台', to: '/' }, ...crumbs];
+  const trail: Crumb[] = [{ label: PRODUCT_NAME, to: '/' }, ...crumbs];
   return (
     <main className="main">
       <header className="top">

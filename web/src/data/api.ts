@@ -74,7 +74,7 @@ export const weekTasksOf = (userId: string, offset = 0) => {
 /** 查看人看得到的任务列表：本人、相关带教、管理员；其他人返回空（只看站级进度） */
 export const visibleTasksOf = (viewer: User, userId: string) => (canSeeTaskStatus(viewer, userId) ? tasksOf(userId) : []);
 
-/** 任务详情：查看人无权看任务状态时返回 null；私密部分（提交、点评）、考核（轻测成绩）按可见性裁掉 */
+/** 培养节点详情：查看人无权看任务状态时返回 null；私密部分（提交、点评）、考核（轻测成绩）按可见性裁掉 */
 export function taskDetail(taskId: string, viewer: User) {
   const task = taskById(taskId);
   if (!task || !canSeeTaskStatus(viewer, task.userId)) return null;
@@ -156,7 +156,7 @@ export function eventText(e: EventLog): string {
     case 'user.roleAssigned': return `${name(e.subjectId)} 的角色设为${String(e.payload?.role ?? '')}`;
     case 'user.stopped': return `${name(e.subjectId)} 中止培养`;
     case 'path.mainMentorChanged': return `主带教改为${e.payload?.to ? name(String(e.payload.to)) : '管理员'}`;
-    case 'station.mentorChanged': return `${stName}站带教改为${name(String(e.payload?.to ?? ''))}`;
+    case 'station.mentorChanged': return `${stName}站业务带教改为${name(String(e.payload?.to ?? ''))}`;
     case 'station.prepared': return `${name(e.actorId)} 已准备好接${name(e.personId)}到${stName}`;
     case 'station.postponed': return `${stName}顺延 ${String(e.payload?.workdays)} 个工作日`;
     case 'station.swapped': return '调整了轮岗顺序';

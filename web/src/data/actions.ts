@@ -85,14 +85,14 @@ export function submitTask(taskId: string, input: { url?: string; note?: string;
 }
 
 /**
- * 点评（PRD 4.2）：路径任务由所属站的站带教点评（没有站带教由管理员接）；月度物料由管理员确认。
+ * 点评（PRD 4.2）：路径任务由所属站的业务带教点评（没有业务带教由管理员接）；月度物料由管理员确认。
  * 三档 + 一两句总评；评「需改进」时同时给修改截止（点评后 3 个工作日）。
  */
 export function reviewTask(taskId: string, grade: Grade, comment: string, actor: User) {
   const task = taskById(taskId) ?? fail('任务不存在');
   const rule = ruleById(task.ruleId);
   if (task.kind === 'recurring' && !rule?.needsReview) fail('这类周期任务不需要点评');
-  if (!canReview(actor, task)) fail(task.completion === 'declare' ? '只有管理员能确认' : '只有本站站带教和管理员能点评');
+  if (!canReview(actor, task)) fail(task.completion === 'declare' ? '只有管理员能确认' : '只有本站业务带教和管理员能点评');
   if (task.status !== 'submitted') fail('还没有待点评的提交');
   const sub = latestSubmission(taskId) ?? fail('还没有提交');
   const rv = { id: newId('rv'), taskId, submissionId: sub.id, mentorId: actor.id, grade, comment: comment.trim(), at: now() };
@@ -104,7 +104,7 @@ export function reviewTask(taskId: string, grade: Grade, comment: string, actor:
   return rv;
 }
 
-/** 改截止（PRD 4.2）：本站站带教或管理员；必须写原因，留痕（原截止、新截止、原因、操作人）。需修改时改的是修改截止 */
+/** 改截止（PRD 4.2）：本站业务带教或管理员；必须写原因，留痕（原截止、新截止、原因、操作人）。需修改时改的是修改截止 */
 export function adjustDue(taskId: string, newDueAt: string, reason: string, actor: User) {
   const task = taskById(taskId) ?? fail('任务不存在');
   if (!canReview(actor, task)) fail('只有负责带教和管理员能改截止');
@@ -173,10 +173,10 @@ export function botWriteQuiz(taskId: string, result: number | '未答') {
 }
 
 // ---------- 站与路径（轮岗排期抽屉里的操作） ----------
-/** 交接要点（PRD 4.3）：原站带教（或管理员）写，最多 3 条；再写覆盖 */
+/** 交接要点（PRD 4.3）：原站业务带教（或管理员）写，最多 3 条；再写覆盖 */
 export function writeHandover(stationId: string, points: string[], actor: User) {
   const s = stationById(stationId) ?? fail('站不存在');
-  if (!isAdmin(actor) && stationMentorOf(s) !== actor.id) fail('只有这一站的站带教能写交接要点');
+  if (!isAdmin(actor) && stationMentorOf(s) !== actor.id) fail('只有这一站的业务带教能写交接要点');
   const list = points.map(p => p.trim()).filter(Boolean);
   if (!list.length) fail('至少写一条');
   if (list.length > 3) fail('最多 3 条');
@@ -188,10 +188,10 @@ export function writeHandover(stationId: string, points: string[], actor: User) 
   return note;
 }
 
-/** 换站接人：新站带教点「已准备」 */
+/** 换站接人：新站业务带教点「已准备」 */
 export function markStationPrepared(stationId: string, actor: User) {
   const s = stationById(stationId) ?? fail('站不存在');
-  if (!isAdmin(actor) && stationMentorOf(s) !== actor.id) fail('只有这一站的站带教能确认');
+  if (!isAdmin(actor) && stationMentorOf(s) !== actor.id) fail('只有这一站的业务带教能确认');
   s.preparedAt = now();
   logEvent({ type: 'station.prepared', subjectType: 'station', subjectId: s.id, personId: s.userId, actorId: actor.id, source: 'web', visibility: 'restricted', payload: { stationId } });
   commit();
@@ -255,9 +255,9 @@ export function swapStations(stationIdA: string, stationIdB: string, reason: str
   commit();
 }
 
-/** 换站带教（含后补）：这一站未关闭的 R02、R06、R08、R09 改派给新带教；已写的点评不动 */
+/** 换业务带教（含后补）：这一站未关闭的 R02、R06、R08、R09 改派给新带教；已写的点评不动 */
 export function changeStationMentor(stationId: string, mentorId: string | undefined, reason: string, actor: User) {
-  if (!isAdmin(actor)) fail('只有管理员能换站带教');
+  if (!isAdmin(actor)) fail('只有管理员能换业务带教');
   const s = stationById(stationId) ?? fail('站不存在');
   if (mentorId && findUser(mentorId)?.role !== 'mentor' && findUser(mentorId)?.role !== 'admin') fail('只能指定带教人');
   const from = stationMentorOf(s);

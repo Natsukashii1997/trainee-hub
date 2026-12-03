@@ -12,18 +12,18 @@ const STATUS_CN: Record<string, string> = {
   todo: '未开始', doing: '进行中', submitted: '待评审', revise: '需修改', passed: '已通过', cancelled: '已取消',
 };
 const GRADES = ['优秀', '达标', '需改进'] as const;
-const KINDS = { revise: '修改再交', advance: '推进后续节点', suggest: '建议' } as const;
+const KINDS = { revise: '修改再交', advance: '推进后续里程碑', suggest: '建议' } as const;
 type Kind = keyof typeof KINDS;
 
-/** 成果的主挂靠对象：一个关键节点或一个培养任务 */
+/** 成果的主挂靠对象：一个里程碑或一个培养节点 */
 interface Subject {
   kind: 'milestone' | 'task';
   id: string;
   status: string;
-  /** 节点所属项目；任务为空 */
+  /** 里程碑所属项目；任务为空 */
   projectId: string | null;
   projectStatus: string | null;
-  /** 节点：项目成员；任务：任务所属人 */
+  /** 里程碑：项目成员；任务：任务所属人 */
   traineeIds: string[];
   /** 任务所属人与站 */
   ownerId: string | null;
@@ -36,13 +36,13 @@ async function lockSubject(tx: pg.PoolClient, kind: 'milestone' | 'task', id: st
   if (kind === 'milestone') {
     const r = await tx.query<{ status: string; project_id: string; project_status: string }>(
       'select m.status, m.project_id, p.status as project_status from milestone m join project p on p.id = m.project_id where m.id = $1 for update of m', [id]);
-    if (!r.rows[0]) throw new CommandError(404, '没有这个关键节点');
+    if (!r.rows[0]) throw new CommandError(404, '没有这个里程碑');
     const m = await tx.query<{ trainee_id: string }>('select trainee_id from project_member where project_id = $1', [r.rows[0].project_id]);
     return { kind, id, status: r.rows[0].status, projectId: r.rows[0].project_id, projectStatus: r.rows[0].project_status, traineeIds: m.rows.map(x => x.trainee_id), ownerId: null, stationId: null, inProject: false };
   }
   const r = await tx.query<{ status: string; user_id: string; station_id: string; in_project: boolean }>(
     'select t.status, p.user_id, t.station_id, t.in_project from task_instance t join personal_path p on p.id = t.path_id where t.id = $1 for update of t', [id]);
-  if (!r.rows[0]) throw new CommandError(404, '没有这个培养任务');
+  if (!r.rows[0]) throw new CommandError(404, '没有这个培养节点');
   const t = r.rows[0];
   return { kind, id, status: t.status, projectId: null, projectStatus: null, traineeIds: [t.user_id], ownerId: t.user_id, stationId: t.station_id, inProject: t.in_project };
 }
@@ -78,9 +78,9 @@ async function insertSubmission(tx: pg.PoolClient, s: Subject, v: { version: num
 const eventScope = (s: Subject, personId: string | null) => ({ projectId: s.projectId, personId: s.kind === 'task' ? s.ownerId : personId });
 
 const C06: Handler = async (tx, actor, input) => {
-  const milestoneId = text(input, 'milestoneId', '关键节点', false);
-  const taskId = text(input, 'taskId', '培养任务', false);
-  if (Boolean(milestoneId) === Boolean(taskId)) throw new CommandError(400, '成果只能挂一个关键节点或一个培养任务');
+  const milestoneId = text(input, 'milestoneId', '里程碑', false);
+  const taskId = text(input, 'taskId', '培养节点', false);
+  if (Boolean(milestoneId) === Boolean(taskId)) throw new CommandError(400, '成果只能挂一个里程碑或一个培养节点');
   const url = text(input, 'url', '飞书链接') as string;
   const note = text(input, 'note', '说明', false);
   const s = await lockSubject(tx, milestoneId ? 'milestone' : 'task', (milestoneId ?? taskId) as string);
@@ -88,10 +88,10 @@ const C06: Handler = async (tx, actor, input) => {
   return {
     traineeIds: s.traineeIds,
     precondition: () => {
-      const what = s.kind === 'milestone' ? '节点' : '培养任务';
+      const what = s.kind === 'milestone' ? '里程碑' : '培养节点';
       if (s.status !== 'todo' && s.status !== 'doing') return `${what}现在是「${STATUS_CN[s.status]}」，只有未开始或进行中的${what}能提交成果`;
-      if (s.kind === 'milestone' && s.projectStatus !== 'active') return `项目现在是「${STATUS_CN[s.projectStatus as string]}」，只有推进中的项目能提交节点成果`;
-      if (s.inProject) return '这个培养任务设为「在项目中完成」，不单独交成果，由节点评审时认定';
+      if (s.kind === 'milestone' && s.projectStatus !== 'active') return `项目现在是「${STATUS_CN[s.projectStatus as string]}」，只有推进中的项目能提交里程碑成果`;
+      if (s.inProject) return '这个培养节点设为「在项目中完成」，不单独交成果，由里程碑评审时认定';
       if (prev) return '这个对象已经有成果版本，修改后请用「修改再交」';
       return null;
     },
@@ -147,12 +147,12 @@ function parseActions(input: Record<string, unknown>): ActionInput[] {
   return v.map((a, i) => {
     if (!a || typeof a !== 'object') throw new CommandError(400, `第 ${i + 1} 条下一步行动格式不对`);
     const o = a as Record<string, unknown>;
-    if (typeof o.kind !== 'string' || !Object.hasOwn(KINDS, o.kind)) throw new CommandError(400, `第 ${i + 1} 条下一步行动的类型只能是修改再交、推进后续节点或建议`);
+    if (typeof o.kind !== 'string' || !Object.hasOwn(KINDS, o.kind)) throw new CommandError(400, `第 ${i + 1} 条下一步行动的类型只能是修改再交、推进后续里程碑或建议`);
     return {
       kind: o.kind as Kind,
       content: text(o, 'content', `第 ${i + 1} 条下一步行动的内容`) as string,
       ownerId: text(o, 'ownerId', '负责人', false),
-      targetMilestoneId: text(o, 'targetMilestoneId', '关联节点', false),
+      targetMilestoneId: text(o, 'targetMilestoneId', '关联里程碑', false),
     };
   });
 }
@@ -165,7 +165,7 @@ const C08: Handler = async (tx, actor, input) => {
   const keyIssue = text(input, 'keyIssue', '关键问题', false);
   const judgment = text(input, 'judgment', '带教判断', false);
   const actions = parseActions(input);
-  const creditTaskIds = ids(input, 'creditTaskIds', '认定的培养任务');
+  const creditTaskIds = ids(input, 'creditTaskIds', '认定的培养节点');
   const feedback = parseFeedback(input);
   const verifications = parseVerifications(input);
 
@@ -178,7 +178,7 @@ const C08: Handler = async (tx, actor, input) => {
   const level = text(input, 'level', '反馈级别', false) ?? (s.kind === 'milestone' ? 'deep' : 'light');
   if (level !== 'light' && level !== 'deep') throw new CommandError(400, '反馈级别只能是轻反馈或深反馈');
 
-  // 负责人默认值（PRD 7.3）：修改再交 = 提交人；推进后续节点 = 项目主责管培生（任务成果为提交人）；建议可不指定
+  // 负责人默认值（PRD 7.3）：修改再交 = 提交人；推进后续里程碑 = 项目主责管培生（任务成果为提交人）；建议可不指定
   let lead: string | null = null;
   if (s.projectId) lead = (await tx.query<{ trainee_id: string }>("select trainee_id from project_member where project_id = $1 and role = 'lead'", [s.projectId])).rows[0]?.trainee_id ?? null;
   const owned = actions.map(a => ({ ...a, ownerId: a.ownerId ?? (a.kind === 'revise' ? row.submitter_id : a.kind === 'advance' ? (lead ?? row.submitter_id) : null) }));
@@ -190,10 +190,10 @@ const C08: Handler = async (tx, actor, input) => {
   const targets = [...new Set(owned.map(a => a.targetMilestoneId).filter((x): x is string => Boolean(x)))];
   if (targets.length) {
     const { rows } = await tx.query<{ project_id: string }>('select project_id from milestone where id = any($1)', [targets]);
-    if (rows.length !== targets.length) throw new CommandError(400, '下一步行动关联的节点不存在');
-    if (s.projectId && rows.some(x => x.project_id !== s.projectId)) throw new CommandError(400, '下一步行动只能关联本项目的节点');
+    if (rows.length !== targets.length) throw new CommandError(400, '下一步行动关联的里程碑不存在');
+    if (s.projectId && rows.some(x => x.project_id !== s.projectId)) throw new CommandError(400, '下一步行动只能关联本项目的里程碑');
   }
-  // 能认定的任务：与该节点关联、还没有已认定记录的培养任务
+  // 能认定的任务：与该节点关联、还没有已认定记录的培养节点
   let creditable = new Set<string>();
   let creditOwners: string[] = [];
   if (creditTaskIds.length && s.kind === 'milestone') {
@@ -220,9 +220,9 @@ const C08: Handler = async (tx, actor, input) => {
       if (!passed && !owned.some(a => a.kind === 'revise')) return '结论为需改进时，至少要有一条「修改再交」行动';
       if (passed && owned.some(a => a.kind === 'revise')) return '「修改再交」行动只用在需改进的评审里';
       if (creditTaskIds.length && !passed) return '认定只能出现在通过（优秀、达标）的评审里';
-      if (creditTaskIds.length && s.kind !== 'milestone') return '只有节点成果的评审能认定培养任务';
+      if (creditTaskIds.length && s.kind !== 'milestone') return '只有里程碑成果的评审能认定培养节点';
       const bad = creditTaskIds.filter(id => !creditable.has(id));
-      if (bad.length) return `这些任务不能认定（没有关联这个节点，或已经认定过）：${bad.join('、')}`;
+      if (bad.length) return `这些任务不能认定（没有关联这个里程碑，或已经认定过）：${bad.join('、')}`;
       return null;
     },
     apply: async () => {

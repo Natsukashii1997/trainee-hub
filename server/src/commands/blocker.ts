@@ -1,5 +1,5 @@
 // 受阻的命令（PRD 4.2、4.4、4.5、5.2；issue #39）：C10 标记受阻、C11 响应受阻、C12 解除受阻。
-// 受阻记录与响应是挂在节点上的独立对象；节点的「受阻」是标记（有未解除的受阻记录），不改节点状态。
+// 受阻记录与响应是挂在里程碑上的独立对象；里程碑的「受阻」是标记（有未解除的受阻记录），不改里程碑状态。
 // 响应 ≠ 解除：响应后仍受阻，只有解除才去掉标记。
 import type pg from 'pg';
 import type { CommandId } from '../authorize.ts';
@@ -19,7 +19,7 @@ async function lockBlocker(tx: pg.PoolClient, blockerId: string) {
 const unresolved = (status: string) => (status === 'resolved' ? '这条受阻记录已经解除' : null);
 
 const C10: Handler = async (tx, actor, input) => {
-  const milestoneId = text(input, 'milestoneId', '关键节点') as string;
+  const milestoneId = text(input, 'milestoneId', '里程碑') as string;
   const reason = text(input, 'reason', '受阻原因') as string;
   const decider = text(input, 'decider', '需要谁决定', false);
   const handlerInput = text(input, 'handlerId', '处理责任人', false);
@@ -29,8 +29,8 @@ const C10: Handler = async (tx, actor, input) => {
   return {
     traineeIds: m.members,
     precondition: () => {
-      if (m.status === 'passed' || m.status === 'cancelled') return `节点已经「${STATUS_CN[m.status]}」，不能标记受阻`;
-      if (open.rows[0]) return '这个节点已经有一条未解除的受阻记录';
+      if (m.status === 'passed' || m.status === 'cancelled') return `里程碑已经「${STATUS_CN[m.status]}」，不能标记受阻`;
+      if (open.rows[0]) return '这个里程碑已经有一条未解除的受阻记录';
       return null;
     },
     apply: async () => {
