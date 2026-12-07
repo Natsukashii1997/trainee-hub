@@ -1,6 +1,7 @@
 // 测试库安全闸门：后端测试开跑前要清空整个库，所以只认本项目本机实例上的测试库（PR #27 审核 P1-01）。
 // 两道关：连之前看连接串，连上之后再查一遍实际连到的库、地址、端口；任何一道不对都不清库。
 import type pg from 'pg';
+import { readSystemIdentifier } from '../../scripts/db-env.mjs';
 
 export const TEST_DB = { host: '127.0.0.1', port: Number(process.env.PGPORT_TRAINEE_HUB ?? 5433), database: 'trainee_hub_test' };
 
@@ -33,7 +34,12 @@ async function connectedDatabase(db: pg.Pool | pg.PoolClient): Promise<Connected
 }
 
 async function checkSystemIdentifier(db: pg.Pool | pg.PoolClient, actual: ConnectedDatabase): Promise<string | null> {
-  const expected = process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+  let expected: string | null;
+  try {
+    expected = readSystemIdentifier();
+  } catch {
+    expected = null;
+  }
   if (!expected) return '没有本机数据库实例标识，先跑 npm run db:up';
   let actualId: string;
   try {

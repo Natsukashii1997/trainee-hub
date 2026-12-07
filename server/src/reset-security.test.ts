@@ -1,5 +1,8 @@
 // 初始化故障注入：仅清空经过两道安全闸门的隔离测试库。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 import type pg from 'pg';
 import { createPool } from './db.ts';
@@ -92,16 +95,24 @@ test('实例标识不匹配或缺失时 resetDemo 拒绝清库并保留原数据
   await resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url);
   await pool.query('create table guard_identifier_sentinel (value text)');
   await pool.query("insert into guard_identifier_sentinel values ('保留数据')");
+  const previousHome = process.env.TRAINEE_HUB_HOME;
   const previousId = process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'trainee-hub-reset-guard-'));
+  const actualId = (await pool.query<{ system_identifier: string }>('select system_identifier::text from pg_control_system()')).rows[0].system_identifier;
   try {
-    process.env.TRAINEE_HUB_PG_SYSTEM_ID = '1';
+    process.env.TRAINEE_HUB_HOME = home;
+    process.env.TRAINEE_HUB_PG_SYSTEM_ID = actualId;
+    fs.writeFileSync(path.join(home, 'db.env'), 'TRAINEE_HUB_PG_SYSTEM_ID=1\n');
     await assert.rejects(resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url), /数据库实例标识 .* 与本机期望标识 1 不一致/);
-    delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+    fs.writeFileSync(path.join(home, 'db.env'), 'DATABASE_URL=postgres://example\n');
     await assert.rejects(resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url), /没有本机数据库实例标识，先跑 npm run db:up/);
     assert.deepEqual((await pool.query('select * from guard_identifier_sentinel')).rows, [{ value: '保留数据' }]);
   } finally {
+    if (previousHome === undefined) delete process.env.TRAINEE_HUB_HOME;
+    else process.env.TRAINEE_HUB_HOME = previousHome;
     if (previousId === undefined) delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
     else process.env.TRAINEE_HUB_PG_SYSTEM_ID = previousId;
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 

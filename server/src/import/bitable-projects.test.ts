@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type pg from 'pg';
 import { createPool } from '../db.ts';
@@ -270,18 +272,31 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
 
   test('实例标识不匹配或缺失时拒绝导入且不写入', async () => {
     const plan = makePlan();
+    const actualId = (await pool.query<{ system_identifier: string }>('select system_identifier::text from pg_control_system()')).rows[0].system_identifier;
+    const previousHome = process.env.TRAINEE_HUB_HOME;
     const previousId = process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'trainee-hub-import-guard-'));
     try {
-      process.env.TRAINEE_HUB_PG_SYSTEM_ID = '1';
+      process.env.TRAINEE_HUB_HOME = home;
+      process.env.TRAINEE_HUB_PG_SYSTEM_ID = actualId;
+      fs.writeFileSync(path.join(home, 'db.env'), 'TRAINEE_HUB_PG_SYSTEM_ID=1\n');
       await assert.rejects(applyImport(pool, plan, adminId, { env: { TRAINEE_HUB_DEMO: '1' }, databaseUrl: testUrl! }), /数据库实例标识 .* 与本机期望标识 1 不一致/);
-      delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+      fs.writeFileSync(path.join(home, 'db.env'), 'DATABASE_URL=postgres://example\n');
       await assert.rejects(applyImport(pool, plan, adminId, { env: { TRAINEE_HUB_DEMO: '1' }, databaseUrl: testUrl! }), /没有本机数据库实例标识，先跑 npm run db:up/);
       assert.equal(await count("select count(*) as n from project where id like 'bitable-project-%'"), 0);
       assert.equal(await count("select count(*) as n from event_log where source = 'import'"), 0);
       assert.equal(await count("select count(*) as n from import_ref where source = 'bitable:AI管培工作台'"), 0);
+      fs.writeFileSync(path.join(home, 'db.env'), `TRAINEE_HUB_PG_SYSTEM_ID=${actualId}\n`);
+      process.env.TRAINEE_HUB_PG_SYSTEM_ID = '1';
+      const result = await applyImport(pool, plan, adminId, { env: { TRAINEE_HUB_DEMO: '1' }, databaseUrl: testUrl! });
+      assert.equal(result.projectsCreated, 2);
+      assert.equal(result.milestonesCreated, 7);
     } finally {
+      if (previousHome === undefined) delete process.env.TRAINEE_HUB_HOME;
+      else process.env.TRAINEE_HUB_HOME = previousHome;
       if (previousId === undefined) delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
       else process.env.TRAINEE_HUB_PG_SYSTEM_ID = previousId;
+      fs.rmSync(home, { recursive: true, force: true });
     }
   });
 
