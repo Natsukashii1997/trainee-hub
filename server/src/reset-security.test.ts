@@ -4,7 +4,8 @@ import { after, before, test } from 'node:test';
 import type pg from 'pg';
 import { createPool } from './db.ts';
 import { resetDemo, seedAll } from './seed.ts';
-import { checkConnectedTestDb, checkTestUrl, TEST_DB } from './testdb.ts';
+import { checkConnectedTestDb, checkTestUrl } from './testdb.ts';
+import { TEST_DB } from './testdb.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const refused = checkTestUrl(url);
