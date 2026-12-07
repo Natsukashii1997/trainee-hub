@@ -268,6 +268,23 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
     }
   });
 
+  test('实例标识不匹配或缺失时拒绝导入且不写入', async () => {
+    const plan = makePlan();
+    const previousId = process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+    try {
+      process.env.TRAINEE_HUB_PG_SYSTEM_ID = '1';
+      await assert.rejects(applyImport(pool, plan, adminId, { env: { TRAINEE_HUB_DEMO: '1' }, databaseUrl: testUrl! }), /数据库实例标识 .* 与本机期望标识 1 不一致/);
+      delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+      await assert.rejects(applyImport(pool, plan, adminId, { env: { TRAINEE_HUB_DEMO: '1' }, databaseUrl: testUrl! }), /没有本机数据库实例标识，先跑 npm run db:up/);
+      assert.equal(await count("select count(*) as n from project where id like 'bitable-project-%'"), 0);
+      assert.equal(await count("select count(*) as n from event_log where source = 'import'"), 0);
+      assert.equal(await count("select count(*) as n from import_ref where source = 'bitable:AI管培工作台'"), 0);
+    } finally {
+      if (previousId === undefined) delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+      else process.env.TRAINEE_HUB_PG_SYSTEM_ID = previousId;
+    }
+  });
+
   test('事务内对账发现悬空引用时回滚本次全部写入', async () => {
     await pool.query("insert into import_ref (source, source_table, source_record_id, target_object_type, target_object_id) values ($1, '工作项目', 'rec_dangling', 'project', 'missing-project-target')", [DEFAULT_SOURCE]);
     await assert.rejects(apply(makePlan()), /导入后对账不一致.*目标不存在或类型错误/);

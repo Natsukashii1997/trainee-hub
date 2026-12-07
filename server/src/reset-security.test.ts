@@ -88,6 +88,23 @@ test('实际连接到未允许库时 resetDemo 拒绝清库并保留原数据', 
   }
 });
 
+test('实例标识不匹配或缺失时 resetDemo 拒绝清库并保留原数据', async () => {
+  await resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url);
+  await pool.query('create table guard_identifier_sentinel (value text)');
+  await pool.query("insert into guard_identifier_sentinel values ('保留数据')");
+  const previousId = process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+  try {
+    process.env.TRAINEE_HUB_PG_SYSTEM_ID = '1';
+    await assert.rejects(resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url), /数据库实例标识 .* 与本机期望标识 1 不一致/);
+    delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+    await assert.rejects(resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url), /没有本机数据库实例标识，先跑 npm run db:up/);
+    assert.deepEqual((await pool.query('select * from guard_identifier_sentinel')).rows, [{ value: '保留数据' }]);
+  } finally {
+    if (previousId === undefined) delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+    else process.env.TRAINEE_HUB_PG_SYSTEM_ID = previousId;
+  }
+});
+
 test('安全 H02：演示故事中途失败时，基础示例完整，报错写明重置前的数据已清掉、故事没写完', async () => {
   await resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url);
   await pool.query("create table audit_reset_sentinel (value text); insert into audit_reset_sentinel values ('原始合成数据')");
