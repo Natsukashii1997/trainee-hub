@@ -50,14 +50,15 @@ export function text(input: Record<string, unknown>, key: string, label: string,
 /** 链接来源不符合要求时返回可直接展示的中文原因；符合时返回 null。 */
 export function linkError(value: string, kind: 'result' | 'log' = 'result'): string | null {
   const label = kind === 'result' ? '成果' : '日志';
-  if (!value.startsWith('https://')) return `${label}链接必须以 https:// 开头`;
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     return `${label}链接格式不正确，请检查后重试`;
   }
+  if (url.protocol !== 'https:') return `${label}链接必须以 https:// 开头`;
   if (url.username || url.password) return `${label}链接不能包含用户名或密码`;
+  if (url.port) return `${label}链接不能带端口号`;
 
   const host = url.hostname.toLowerCase();
   const feishu = ['feishu.cn', 'larksuite.com'].some(domain => host === domain || host.endsWith(`.${domain}`));

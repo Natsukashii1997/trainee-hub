@@ -23,6 +23,13 @@ describe('提交与点评', () => {
     expect(api.isResultLink('https://feishu.cn.evil.com/docx/demo')).toBe(false);
     expect(api.isResultLink('https://user:pass@github.com/example/repo')).toBe(false);
   });
+  it('链接校验接受大写 HTTPS 和标准端口，拒绝非标准端口', () => {
+    expect(api.isResultLink('HTTPS://github.com/example/repo')).toBe(true);
+    expect(api.isResultLink('https://github.com:443/example/repo')).toBe(true);
+    expect(api.isResultLink('https://tenant.feishu.cn:443/docx/demo')).toBe(true);
+    expect(api.isResultLink('https://github.com:8443/example/repo')).toBe(false);
+    expect(api.isResultLink('https://tenant.feishu.cn:9443/docx/demo')).toBe(false);
+  });
   it('GitHub 链接可以作为任务成果提交', () => {
     const submission = api.submitTask('t-u-lin-tt-9', { url: 'https://github.com/example/result' }, u('u-lin'));
     expect(submission.url).toBe('https://github.com/example/result');

@@ -46,11 +46,10 @@ export function seedEvents() {
 
 // ---------- 任务 ----------
 export function isResultLink(value: string): boolean {
-  if (!value.startsWith('https://')) return false;
   try {
     const url = new URL(value);
     const host = url.hostname.toLowerCase();
-    return url.protocol === 'https:' && !url.username && !url.password && (
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && (
       ['feishu.cn', 'larksuite.com'].some(domain => host === domain || host.endsWith(`.${domain}`)) ||
       host === 'github.com' || host === 'www.github.com'
     );

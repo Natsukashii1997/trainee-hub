@@ -14,6 +14,14 @@ describe('成果与日志链接来源校验', () => {
     ]) assert.equal(linkError(url), null, url);
   });
 
+  it('接受大写 HTTPS 和标准端口，拒绝非标准端口', () => {
+    assert.equal(linkError('HTTPS://github.com/example/repo'), null);
+    assert.equal(linkError('https://github.com:443/example/repo'), null);
+    assert.equal(linkError('https://tenant.feishu.cn:443/docx/demo'), null);
+    assert.equal(linkError('https://github.com:8443/example/repo'), '成果链接不能带端口号');
+    assert.equal(linkError('https://tenant.feishu.cn:9443/docx/demo', 'log'), '日志链接不能带端口号');
+  });
+
   it('拒绝 HTTP、伪装域名、凭据和格式错误', () => {
     for (const url of [
       'http://feishu.cn/docx/demo',
