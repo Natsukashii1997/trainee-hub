@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import type pg from 'pg';
 import { createPool } from './db.ts';
 import { resetDemo, seedAll } from './seed.ts';
-import { checkConnectedTestDb, checkTestUrl } from './testdb.ts';
+import { checkConnectedTestDb, checkTestUrl, TEST_DB } from './testdb.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const refused = checkTestUrl(url);
@@ -65,6 +65,26 @@ test('安全 H02：整套初始化在重置阶段失败时，报错写明库里�
   await pool.query("create table audit_reset_sentinel (value text); insert into audit_reset_sentinel values ('原始合成数据')");
   await assert.rejects(seedAll(failing('insert into app_user'), { TRAINEE_HUB_DEMO: '1' }, url), /^Error: 初始化失败，库里的数据没有变：审计注入故障$/);
   assert.deepEqual((await pool.query('select * from audit_reset_sentinel')).rows, [{ value: '原始合成数据' }]);
+});
+
+test('实际连接到未允许库时 resetDemo 拒绝清库并保留原数据', async () => {
+  const database = `trainee_hub_guard_reset_${process.pid}_${Date.now()}`;
+  await pool.query(`create database "${database}"`);
+  const unexpectedUrl = new URL(url!);
+  unexpectedUrl.pathname = `/${database}`;
+  const unexpectedPool = createPool(unexpectedUrl.href);
+  try {
+    await unexpectedPool.query('create table guard_sentinel (value text)');
+    await unexpectedPool.query("insert into guard_sentinel values ('保留数据')");
+    await assert.rejects(
+      resetDemo(unexpectedPool, { TRAINEE_HUB_DEMO: '1' }, url),
+      new RegExp(`实际连到的是 127\\.0\\.0\\.1:${TEST_DB.port}/${database}`),
+    );
+    assert.deepEqual((await unexpectedPool.query('select * from guard_sentinel')).rows, [{ value: '保留数据' }]);
+  } finally {
+    await unexpectedPool.end();
+    await pool.query(`drop database "${database}"`);
+  }
 });
 
 test('安全 H02：演示故事中途失败时，基础示例完整，报错写明重置前的数据已清掉、故事没写完', async () => {

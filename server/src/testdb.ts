@@ -22,13 +22,34 @@ export function checkTestUrl(url: string | undefined): string | null {
   return null;
 }
 
-/** 连上之后核对实际连到的库、地址、端口；对了返回 null */
-export async function checkConnectedTestDb(db: pg.Pool | pg.PoolClient): Promise<string | null> {
+type ConnectedDatabase = { db: string; addr: string | null; port: number | null };
+
+/** 读取实际连接信息；所有实际连接守卫共用这一条查询。 */
+async function connectedDatabase(db: pg.Pool | pg.PoolClient): Promise<ConnectedDatabase> {
   const { rows } = await db.query<{ db: string; addr: string | null; port: number | null }>(
     'select current_database() as db, host(inet_server_addr()) as addr, inet_server_port() as port',
   );
-  const { db: name, addr, port } = rows[0];
-  if (name !== TEST_DB.database || addr !== TEST_DB.host || port !== TEST_DB.port)
-    return `实际连到的是 ${addr ?? '本机套接字'}:${port ?? '-'}/${name}，不是本项目测试库 ${TEST_DB.host}:${TEST_DB.port}/${TEST_DB.database}`;
+  return rows[0];
+}
+
+function actualConnectionLabel({ db, addr, port }: ConnectedDatabase): string {
+  return `${addr ?? '本机套接字'}:${port ?? '-'}/${db}`;
+}
+
+/** 连上之后只允许本项目本机实例上的开发库或测试库；对了返回 null。 */
+export async function checkConnectedProjectDb(db: pg.Pool | pg.PoolClient): Promise<string | null> {
+  const actual = await connectedDatabase(db);
+  if (actual.addr !== TEST_DB.host || actual.port !== TEST_DB.port || !['trainee_hub', TEST_DB.database].includes(actual.db)) {
+    return `实际连到的是 ${actualConnectionLabel(actual)}，只允许本项目本机库 ${TEST_DB.host}:${TEST_DB.port}/trainee_hub 或 ${TEST_DB.host}:${TEST_DB.port}/${TEST_DB.database}`;
+  }
+  return null;
+}
+
+/** 连上之后核对实际连到测试库；对了返回 null。 */
+export async function checkConnectedTestDb(db: pg.Pool | pg.PoolClient): Promise<string | null> {
+  const actual = await connectedDatabase(db);
+  if (actual.db !== TEST_DB.database || actual.addr !== TEST_DB.host || actual.port !== TEST_DB.port) {
+    return `实际连到的是 ${actualConnectionLabel(actual)}，不是本项目测试库 ${TEST_DB.host}:${TEST_DB.port}/${TEST_DB.database}`;
+  }
   return null;
 }

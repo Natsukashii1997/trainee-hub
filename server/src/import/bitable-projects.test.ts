@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type pg from 'pg';
-import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
+import { createPool } from '../db.ts';
+import { checkConnectedTestDb, checkTestUrl, TEST_DB } from '../testdb.ts';
 import {
   applyImport, DEFAULT_SOURCE, ImportBlockedError, planImport, reconcileImport,
   type BitableSource, type ImportUser,
@@ -99,6 +100,24 @@ describe('planImport：纯函数预览', () => {
     const plan = planImport(readFixture('bitable-blocked-sample.json'), [], users);
     assert.ok(plan.blockers.some(item => item.message === '缺少截止时间；里程碑截止为必填，整批阻断'));
   });
+
+  test('秒级截止时间被识别为不合理的毫秒时间戳', () => {
+    const source = sourceFixture();
+    source.tasks[0].fields['截止时间'] = 1_795_392_000;
+    const plan = planImport(source, [], users);
+    assert.ok(plan.blockers.some(item => item.sourceRecordId === source.tasks[0].record_id && item.message.includes('不像有效的毫秒时间戳（可能误传了秒）')));
+  });
+
+  test('未列出的源字段也进入 unmappedFields；稳定 ID 包含来源和源表', () => {
+    const source = sourceFixture();
+    source.projects[0].fields['新出现字段'] = '虚构值';
+    const plan = planImport(source, [], users);
+    assert.equal(plan.projects[0].unmappedFields['新出现字段'], '虚构值');
+    const otherSource = planImport(source, [], users, 'bitable:另一个虚构来源');
+    assert.notEqual(plan.projects[0].targetId, otherSource.projects[0].targetId);
+    const sameRecordOtherTable = planImport({ projects: [], tasks: [{ ...source.projects[0] }] }, [], users);
+    assert.notEqual(plan.projects[0].targetId, sameRecordOtherTable.milestones[0].targetId);
+  });
 });
 
 const testUrl = process.env.TEST_DATABASE_URL;
@@ -139,13 +158,21 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
   });
 
   const makePlan = () => planImport(sourceFixture(), [], localUsers);
+  const apply = (plan: ReturnType<typeof makePlan>) => applyImport(pool, plan, adminId, { env: { TRAINEE_HUB_DEMO: '1' }, databaseUrl: testUrl! });
   const count = async (sql: string) => Number((await pool.query<{ n: string }>(sql)).rows[0].n);
+  const openUnexpectedDatabase = async () => {
+    const database = `trainee_hub_guard_${process.pid}_${Date.now()}`;
+    await pool.query(`create database "${database}"`);
+    const databaseUrl = new URL(testUrl!);
+    databaseUrl.pathname = `/${database}`;
+    return { database, pool: createPool(databaseUrl.href) };
+  };
 
   test('写入项目、里程碑和事件，待确认项目为 draft，按引用对账一致', async () => {
     const source = sourceFixture();
     const plan = planImport(source, [], localUsers);
-    const result = await applyImport(pool, plan, adminId);
-    assert.deepEqual(result, { projectsCreated: 2, milestonesCreated: 7, alreadyImported: 0 });
+    const result = await apply(plan);
+    assert.deepEqual(result, { projectsCreated: 2, milestonesCreated: 7, alreadyImported: 0, reconciliation: { projects: { source: 2, imported: 2 }, tasks: { source: 7, imported: 7 } } });
     assert.equal(await count('select count(*) as n from project where id like \'bitable-project-%\''), 2);
     assert.equal(await count('select count(*) as n from milestone where id like \'bitable-milestone-%\''), 7);
     assert.equal(await count("select count(*) as n from event_log where source = 'import' and type = 'IMPORT'"), 9);
@@ -159,9 +186,9 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
 
   test('相同计划重复执行跳过已导入记录，不产生第二份项目、事件或引用', async () => {
     const plan = makePlan();
-    await applyImport(pool, plan, adminId);
-    const result = await applyImport(pool, plan, adminId);
-    assert.deepEqual(result, { projectsCreated: 0, milestonesCreated: 0, alreadyImported: 9 });
+    await apply(plan);
+    const result = await apply(plan);
+    assert.deepEqual(result, { projectsCreated: 0, milestonesCreated: 0, alreadyImported: 9, reconciliation: { projects: { source: 2, imported: 2 }, tasks: { source: 7, imported: 7 } } });
     assert.equal(await count("select count(*) as n from import_ref where source = 'bitable:AI管培工作台'"), 9);
     assert.equal(await count("select count(*) as n from event_log where source = 'import'"), 9);
   });
@@ -171,7 +198,7 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
     source.projects[0].fields['总负责人'] = [{ id: localUsers[0].feishu_open_id, name: localUsers[0].name }];
     const plan = planImport(source, [], localUsers);
     const beforeEvents = await count('select count(*) as n from event_log');
-    await assert.rejects(applyImport(pool, plan, adminId), ImportBlockedError);
+    await assert.rejects(apply(plan), ImportBlockedError);
     assert.equal(await count('select count(*) as n from project where id like \'bitable-project-%\''), 0);
     assert.equal(await count('select count(*) as n from event_log'), beforeEvents);
     assert.equal(await count('select count(*) as n from import_ref'), 0);
@@ -180,7 +207,7 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
   test('中途写入失败时整个事务回滚，不留项目、事件或引用', async () => {
     const plan = makePlan();
     plan.milestones[0].name = null as unknown as string;
-    await assert.rejects(applyImport(pool, plan, adminId));
+    await assert.rejects(apply(plan));
     assert.equal(await count('select count(*) as n from project where id like \'bitable-project-%\''), 0);
     assert.equal(await count('select count(*) as n from milestone where id like \'bitable-milestone-%\''), 0);
     assert.equal(await count("select count(*) as n from event_log where source = 'import'"), 0);
@@ -190,7 +217,7 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
   test('引用项目后来已结束时，拒绝按 C03 新建里程碑', async () => {
     const source = sourceFixture();
     const firstPlan = planImport(source, [], localUsers);
-    await applyImport(pool, firstPlan, adminId);
+    await apply(firstPlan);
     await pool.query("update project set status = 'ended', end_type = 'done', closed_at = now() where id = $1", [firstPlan.projects[0].targetId]);
     source.tasks.push({ record_id: 'rec_demo_task_after_close', fields: {
       '任务事项': '结束后新增的虚构任务',
@@ -200,8 +227,60 @@ describe('applyImport：本机测试库事务', { skip: databaseSkip }, () => {
     } });
     const refs = (await pool.query('select source, source_table, source_record_id, target_object_type, target_object_id from import_ref where source = $1', [DEFAULT_SOURCE])).rows;
     const plan = planImport(source, refs, localUsers);
-    await assert.rejects(applyImport(pool, plan, adminId), /项目已结束，不能再新建节点/);
+    await assert.rejects(apply(plan), /项目已结束，不能再新建节点/);
     assert.equal(await count('select count(*) as n from milestone where id like \'bitable-milestone-%\''), 7);
     assert.equal(await count("select count(*) as n from import_ref where source = 'bitable:AI管培工作台' and source_record_id = 'rec_demo_task_after_close'"), 0);
+  });
+
+  test('预览后主责被改为带教，事务内复核后整批拒绝且无新数据', async () => {
+    const plan = makePlan();
+    await pool.query("update app_user set role = 'mentor' where id = $1", [localUsers[0].id]);
+    await assert.rejects(apply(plan), /项目「虚构项目甲：资料整理」的主责人「虚构甲」不存在或不是在岗管培生/);
+    assert.equal(await count("select count(*) as n from project where id like 'bitable-project-%'"), 0);
+    assert.equal(await count("select count(*) as n from event_log where source = 'import'"), 0);
+    assert.equal(await count("select count(*) as n from import_ref where source = 'bitable:AI管培工作台'"), 0);
+  });
+
+  test('直接构造带教为主责的计划也在事务内拒绝', async () => {
+    const plan = makePlan();
+    plan.projects[0].leadName = '虚构带教';
+    await pool.query("update app_user set role = 'mentor' where id = $1", [localUsers[0].id]);
+    await assert.rejects(apply(plan), /虚构带教/);
+    assert.equal(await count("select count(*) as n from project where id like 'bitable-project-%'"), 0);
+  });
+
+  test('非演示环境拒绝调用 applyImport', async () => {
+    await assert.rejects(applyImport(pool, makePlan(), adminId, { env: {}, databaseUrl: testUrl! }), /演示模式/);
+    assert.equal(await count("select count(*) as n from project where id like 'bitable-project-%'"), 0);
+  });
+
+  test('连接串指向测试库但连接池实际连到未允许库时拒绝导入且不写入', async () => {
+    const unexpected = await openUnexpectedDatabase();
+    try {
+      await assert.rejects(
+        applyImport(unexpected.pool, makePlan(), adminId, { env: { TRAINEE_HUB_DEMO: '1' }, databaseUrl: testUrl! }),
+        new RegExp(`实际连到的是 127\\.0\\.0\\.1:${TEST_DB.port}/${unexpected.database}`),
+      );
+      assert.equal((await unexpected.pool.query<{ project: string | null }>("select to_regclass('public.project') as project")).rows[0].project, null);
+    } finally {
+      await unexpected.pool.end();
+      await pool.query(`drop database "${unexpected.database}"`);
+    }
+  });
+
+  test('事务内对账发现悬空引用时回滚本次全部写入', async () => {
+    await pool.query("insert into import_ref (source, source_table, source_record_id, target_object_type, target_object_id) values ($1, '工作项目', 'rec_dangling', 'project', 'missing-project-target')", [DEFAULT_SOURCE]);
+    await assert.rejects(apply(makePlan()), /导入后对账不一致.*目标不存在或类型错误/);
+    assert.equal(await count("select count(*) as n from project where id like 'bitable-project-%'"), 0);
+    assert.equal(await count("select count(*) as n from event_log where source = 'import'"), 0);
+    assert.equal(await count("select count(*) as n from import_ref where source = 'bitable:AI管培工作台' and source_record_id <> 'rec_dangling'"), 0);
+  });
+
+  test('并发执行同一计划只写入一份，其余引用全部跳过', async () => {
+    const results = await Promise.all([apply(makePlan()), apply(makePlan())]);
+    assert.equal(results.reduce((sum, result) => sum + result.projectsCreated, 0), 2);
+    assert.equal(results.reduce((sum, result) => sum + result.milestonesCreated, 0), 7);
+    assert.equal(results.reduce((sum, result) => sum + result.alreadyImported, 0), 9);
+    assert.equal(await count("select count(*) as n from import_ref where source = 'bitable:AI管培工作台'"), 9);
   });
 });

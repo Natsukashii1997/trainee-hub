@@ -9,6 +9,7 @@ import type { Actor } from './authorize.ts';
 import { runCommand } from './commands/index.ts';
 import { createPool } from './db.ts';
 import { LOCK_KEY, migrate } from './migrate.ts';
+import { checkConnectedProjectDb } from './testdb.ts';
 import { SAMPLE_WORKDAY_CALENDAR } from './workday.ts';
 
 /** 能不能运行初始化脚本：不能时返回中文原因，能时返回 null */
@@ -221,6 +222,8 @@ export async function resetDemo(pool: pg.Pool, env: Record<string, string | unde
   let discard = false;
   try {
     await client.query('begin');
+    const wrongDatabase = await checkConnectedProjectDb(client);
+    if (wrongDatabase) throw new Error(`拒绝清库：${wrongDatabase}`);
     // 与独立迁移互斥，先拿锁再清库；事务结束自动释放。
     await client.query('select pg_advisory_xact_lock($1)', [LOCK_KEY]);
     await client.query('drop schema public cascade; create schema public');
