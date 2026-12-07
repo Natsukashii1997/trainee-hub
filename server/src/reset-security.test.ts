@@ -1,10 +1,14 @@
 // 初始化故障注入：仅清空经过两道安全闸门的隔离测试库。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 import type pg from 'pg';
 import { createPool } from './db.ts';
 import { resetDemo, seedAll } from './seed.ts';
 import { checkConnectedTestDb, checkTestUrl } from './testdb.ts';
+import { TEST_DB } from './testdb.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const refused = checkTestUrl(url);
@@ -65,6 +69,51 @@ test('安全 H02：整套初始化在重置阶段失败时，报错写明库里�
   await pool.query("create table audit_reset_sentinel (value text); insert into audit_reset_sentinel values ('原始合成数据')");
   await assert.rejects(seedAll(failing('insert into app_user'), { TRAINEE_HUB_DEMO: '1' }, url), /^Error: 初始化失败，库里的数据没有变：审计注入故障$/);
   assert.deepEqual((await pool.query('select * from audit_reset_sentinel')).rows, [{ value: '原始合成数据' }]);
+});
+
+test('实际连接到未允许库时 resetDemo 拒绝清库并保留原数据', async () => {
+  const database = `trainee_hub_guard_reset_${process.pid}_${Date.now()}`;
+  await pool.query(`create database "${database}"`);
+  const unexpectedUrl = new URL(url!);
+  unexpectedUrl.pathname = `/${database}`;
+  const unexpectedPool = createPool(unexpectedUrl.href);
+  try {
+    await unexpectedPool.query('create table guard_sentinel (value text)');
+    await unexpectedPool.query("insert into guard_sentinel values ('保留数据')");
+    await assert.rejects(
+      resetDemo(unexpectedPool, { TRAINEE_HUB_DEMO: '1' }, url),
+      new RegExp(`实际连到的是 127\\.0\\.0\\.1:${TEST_DB.port}/${database}`),
+    );
+    assert.deepEqual((await unexpectedPool.query('select * from guard_sentinel')).rows, [{ value: '保留数据' }]);
+  } finally {
+    await unexpectedPool.end();
+    await pool.query(`drop database "${database}"`);
+  }
+});
+
+test('实例标识不匹配或缺失时 resetDemo 拒绝清库并保留原数据', async () => {
+  await resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url);
+  await pool.query('create table guard_identifier_sentinel (value text)');
+  await pool.query("insert into guard_identifier_sentinel values ('保留数据')");
+  const previousHome = process.env.TRAINEE_HUB_HOME;
+  const previousId = process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'trainee-hub-reset-guard-'));
+  const actualId = (await pool.query<{ system_identifier: string }>('select system_identifier::text from pg_control_system()')).rows[0].system_identifier;
+  try {
+    process.env.TRAINEE_HUB_HOME = home;
+    process.env.TRAINEE_HUB_PG_SYSTEM_ID = actualId;
+    fs.writeFileSync(path.join(home, 'db.env'), 'TRAINEE_HUB_PG_SYSTEM_ID=1\n');
+    await assert.rejects(resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url), /数据库实例标识 .* 与本机期望标识 1 不一致/);
+    fs.writeFileSync(path.join(home, 'db.env'), 'DATABASE_URL=postgres://example\n');
+    await assert.rejects(resetDemo(pool, { TRAINEE_HUB_DEMO: '1' }, url), /没有本机数据库实例标识，先跑 npm run db:up/);
+    assert.deepEqual((await pool.query('select * from guard_identifier_sentinel')).rows, [{ value: '保留数据' }]);
+  } finally {
+    if (previousHome === undefined) delete process.env.TRAINEE_HUB_HOME;
+    else process.env.TRAINEE_HUB_HOME = previousHome;
+    if (previousId === undefined) delete process.env.TRAINEE_HUB_PG_SYSTEM_ID;
+    else process.env.TRAINEE_HUB_PG_SYSTEM_ID = previousId;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('安全 H02：演示故事中途失败时，基础示例完整，报错写明重置前的数据已清掉、故事没写完', async () => {

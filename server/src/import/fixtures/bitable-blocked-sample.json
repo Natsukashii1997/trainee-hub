@@ -1,0 +1,23 @@
+{
+  "projects": [
+    {
+      "record_id": "rec_demo_blocked_project_01",
+      "fields": {
+        "项目名称": "虚构阻断项目",
+        "项目定义": "仅供阻断测试。",
+        "总负责人": [{ "id": "ou_demo_trainee_01", "name": "虚构甲" }],
+        "状态": "未启动"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "record_id": "rec_demo_blocked_task_01",
+      "fields": {
+        "任务事项": "缺少截止的虚构任务",
+        "所属项目": [{ "id": "rec_demo_blocked_project_01", "name": "虚构阻断项目" }],
+        "是否完成": false
+      }
+    }
+  ]
+}

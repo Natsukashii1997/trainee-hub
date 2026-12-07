@@ -10,11 +10,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getDataRoot, getEnvFile, readDbEnv } from './db-env.mjs';
 
-export const DATA_ROOT = process.env.TRAINEE_HUB_HOME ?? path.join(os.homedir(), 'Library/Application Support/trainee-hub');
+export const DATA_ROOT = getDataRoot();
 const PGDATA = path.join(DATA_ROOT, 'pgdata');
 const LOG = path.join(DATA_ROOT, 'postgres.log');
-const ENV_FILE = path.join(DATA_ROOT, 'db.env');
+const ENV_FILE = getEnvFile();
 const PG_BIN = process.env.PG_BIN ?? '/opt/homebrew/opt/postgresql@16/bin';
 const PORT = Number(process.env.PGPORT_TRAINEE_HUB ?? 5433);
 const USER = 'trainee_hub';
@@ -23,13 +24,16 @@ const DATABASES = { DATABASE_URL: 'trainee_hub', TEST_DATABASE_URL: 'trainee_hub
 const bin = name => path.join(PG_BIN, name);
 // macOS 上 LANG / LC_ALL 为空时，postmaster 启动会报「became multithreaded during startup」退出（docs/LESSONS.md L-02）
 const PG_ENV = { ...process.env, LC_ALL: process.env.LC_ALL || 'en_US.UTF-8' };
-const run = (name, args) => execFileSync(bin(name), args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: PG_ENV });
+const run = (name, args, env = PG_ENV) => execFileSync(bin(name), args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env });
 
-/** 读 db.env（KEY=VALUE 每行一条），返回对象；文件不存在返回空对象 */
-export function readDbEnv() {
-  if (!fs.existsSync(ENV_FILE)) return {};
-  return Object.fromEntries(fs.readFileSync(ENV_FILE, 'utf8').split('\n').filter(l => l.includes('=')).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
+/** 从 pg_controldata 英文输出中取实例系统标识号；缺失时失败，绝不返回空值。 */
+export function parseSystemIdentifier(output) {
+  const match = output.match(/^\s*Database system identifier:\s*(\d+)\s*$/m);
+  if (!match) throw new Error('pg_controldata 输出中没有 Database system identifier');
+  return match[1];
 }
+
+export { readDbEnv };
 
 function init() {
   if (!fs.existsSync(path.join(PG_BIN, 'initdb'))) throw new Error(`找不到 ${bin('initdb')}：先 brew install postgresql@16，或用 PG_BIN 指向它的 bin 目录`);
@@ -73,6 +77,10 @@ export async function up() {
   // 已有的目录和文件也每次收紧一遍：writeFileSync 的 mode 只在新建文件时生效（PR #27 审核 P3-03）
   fs.chmodSync(DATA_ROOT, 0o700);
   if (fs.existsSync(ENV_FILE)) fs.chmodSync(ENV_FILE, 0o600);
+  const controlOutput = run('pg_controldata', [PGDATA], { ...PG_ENV, LC_ALL: 'C', LANG: 'C' });
+  const systemIdentifier = parseSystemIdentifier(controlOutput);
+  const dbEnv = { ...readDbEnv(), TRAINEE_HUB_PG_SYSTEM_ID: systemIdentifier };
+  fs.writeFileSync(ENV_FILE, Object.entries(dbEnv).map(([key, value]) => `${key}=${value}`).join('\n') + '\n', { mode: 0o600 });
   if (!running()) {
     run('pg_ctl', ['-D', PGDATA, '-l', LOG, '-w', 'start']);
     console.log(`数据库已启动：127.0.0.1:${PORT}（日志 ${LOG}）`);
@@ -89,6 +97,7 @@ function stop() {
 function exec(args) {
   if (!args.length) throw new Error('用法：node scripts/db.mjs exec -- <命令…>');
   const env = { ...readDbEnv(), ...process.env };
+  delete env.TRAINEE_HUB_PG_SYSTEM_ID;
   const r = spawnSync(args[0], args.slice(1), { stdio: 'inherit', env });
   process.exitCode = r.status ?? 1;
 }
