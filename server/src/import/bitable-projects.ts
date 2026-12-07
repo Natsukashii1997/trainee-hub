@@ -1,5 +1,5 @@
 // 从本地多维表格 JSON 规划并导入项目与里程碑。此模块不连接飞书。
-// 这是一次性的受控特权写入通道，不走 runCommand；守卫以实际连接和本机 db.env 文件中的实例标识号为准，不认环境变量，只允许本项目本机开发库或测试库，端口转发到其他实例会被拒绝。它复用/对齐 C01 主责必须是在岗管培生、C01/C03 名称必填、C03 已结束项目不能新增节点、事件只追加及 source=import。按映射约定放宽目标与验收条件的必填要求，源缺失时存空字符串。
+// 这是一次性的受控特权写入通道，不走 runCommand；守卫以实际连接和本机 db.env 文件中的实例标识号为准，不认环境变量，只允许本项目本机开发库或测试库。独立初始化的其他 PostgreSQL 实例，即使经 SSH 本地端口转发连接，也会因实例标识号（system identifier）与本机 db.env 记录的不一致而被拒绝。本机制防的是连错库这类误操作，不防本机操作者主动复制整个数据库集群（如 pg_basebackup）及其身份凭据；本机数据目录（TRAINEE_HUB_HOME）及其中的 db.env 视为可信的本机配置。它复用/对齐 C01 主责必须是在岗管培生、C01/C03 名称必填、C03 已结束项目不能新增节点、事件只追加及 source=import。按映射约定放宽目标与验收条件的必填要求，源缺失时存空字符串。
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
