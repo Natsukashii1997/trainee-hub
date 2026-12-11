@@ -49,32 +49,6 @@ node ~/Library/Application\ Support/agent-kit/runtime/git-hooks/check-rules.mjs 
 - 后端测试每次会清空测试库再从头迁移，只对库名以 `_test` 结尾的库这么做。
 - Docker Compose 打包留到部署时再做（issue #19、PRD 第 16 节）。
 
-## 结构
-
-```
-AGENTS.md            入口（本文件）
-CURRENT.md           当前状态与唯一下一步；每轮交接写在顶部
-docs/
-  PRD.md             需求（上篇骨架是实现依据，下篇精细规则池是第二轮草案；附录 A 是视觉规范）
-  页面清单.md        每页的级别（A/B/C）、给谁、对象、命令、来去
-  骨架验收.md        骨架验收矩阵、八项骨架验收与纸面走查记录
-  history/           PRD 旧版存档（v1.1、v2.0 草案）
-  design/home-01.html  v1.0 的视觉稿（01 器，已被 V3 柔光取代，仅存档）
-  research/          需求研究归档（2026-11-06 结构重排报告、走查、视觉候选稿）
-  agents/            Matt Pocock 技能读的约定：issue 看板、分流标签、领域文档
-  LESSONS.md         本项目的坑（排障、改脚本前先搜）
-  OPERATIONS.md      操作手册：交接写法、报告与验收
-  templates/handoff.md  交接一节的骨架
-server/              后端（Node + TypeScript，Node 直接跑 .ts，不编译）
-  src/               入口 index.ts、HTTP 与来源校验 app.ts、统一授权入口 authorize.ts、演示模式 demo.ts、初始化脚本 seed.ts、连接池 db.ts、迁移 migrate.ts、测试 *.test.ts
-  migrations/        数据库迁移（NNNN_名称.sql）
-scripts/
-  hooks.json         通用规则检查的本仓库设置：扫哪些目录、依赖白名单（实现在 agent-kit git-hooks/，本仓库没装 git 钩子）
-  db.mjs             本机开发库：建、启、停、带连接串执行命令
-  dev.mjs            npm run dev:all 一条命令起数据库、后端、前端
-tests/               node:test 测试
-```
-
 ## Agent skills
 
 开发流程用 Matt Pocock skills（`~/.agents/skills/`）：大活走 `to-spec` → `to-tickets` → `implement` / `tdd` → `code-review` → PR；小改（一张 issue、一天内做完）跳过 `to-spec`。Claude 用 `/技能名`，Codex 用 `$技能名`；这几个技能只在点名时加载，不会自动触发。
