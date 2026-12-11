@@ -172,7 +172,7 @@ export interface TaskInstance {
 export interface Submission {
   id: string;
   taskId: string;
-  /** 飞书文档链接；机器人收的周报、本人声明可以没有 */
+  /** 飞书或 GitHub 成果链接；机器人收的周报、本人声明可以没有 */
   url?: string;
   at: string;
   version: number;
