@@ -1,9 +1,11 @@
 {
   "说明": [
     "通用规则检查的实现在 agent-kit git-hooks/（写法见那里的 config.mjs），本仓库只写和默认值不同的地方。",
-    "本仓库没装推送前钩子，规则检查在 CI 上跑（.github/workflows/ci.yml 检出 agent-kit 的固定完整提交号）；本机单跑：node ~/Library/Application\\ Support/agent-kit/runtime/git-hooks/check-rules.mjs .",
+    "提交、推送前钩子（scripts/hooks/）只转发到 agent-kit 共用实现（2026-12-12 装上，#102）；CI 上也跑规则检查（.github/workflows/ci.yml 检出 agent-kit 的固定完整提交号）；本机单跑：node ~/Library/Application\\ Support/agent-kit/runtime/git-hooks/check-rules.mjs .",
+    "推送前只跑前端测试和交接格式：npm test 里的后端测试（test:server）会先起本机开发数据库，推送时不该顺手起服务；后端测试靠 CI 和合并前按《工程流程》第 5 节在干净 worktree 跑 npm test。",
     "依赖白名单：前端 react、路由、字体、vite、vitest 一套；后端 pg（纯 JS 的 PostgreSQL 驱动，后端用 Node 自带 http 直接跑）和类型包。加依赖先改这里，并在交接里说明理由。"
   ],
+  "prePushTests": "npx vitest run && node --test tests/*.test.mjs",
   "checkRules": {
     "scan": ["web/src", "server"],
     "allowedDeps": [
