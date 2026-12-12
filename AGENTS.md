@@ -34,10 +34,11 @@ npm run dev:server               # 只起后端（改代码自动重启）
 TRAINEE_HUB_DEMO=1 npm run dev:all  # 演示模式起开发环境：可经 /api/demo/login 切换示例身份；不设时业务接口一律 401（PRD 2.2）
 npm run db:up                    # 建库并启动开发库（幂等）；db:stop 停止；db:migrate 执行迁移（幂等）
 TRAINEE_HUB_DEMO=1 npm run db:seed  # 清空本机开发库、从头迁移、写入虚构示例数据（只在演示模式下运行，PRD 4.1）
-npm test                         # vitest + 后端测试（连真测试库，会先 db:up）+ 交接格式，提交前跑；通用规则检查在 CI 上跑，本机用下面第三条
+npm test                         # vitest + 后端测试（连真测试库，会先 db:up）+ 交接格式，提交前跑；通用规则检查在推送前钩子和 CI 上跑，本机单跑用下面第三条
 npm run typecheck                # 前端与后端（server/tsconfig.json）的 tsc --noEmit
 node --test tests/*.test.mjs     # 交接格式
 node ~/Library/Application\ Support/agent-kit/runtime/git-hooks/check-rules.mjs .   # 只跑通用规则检查（共用实现在 agent-kit git-hooks/，本仓库设置在 scripts/hooks.json）
+git config core.hooksPath scripts/hooks   # 装提交、推送前的必经检查（每个克隆一次；只转发到 agent-kit，本机先在 agent-kit 跑 node tools/install.mjs --apply；不用 --no-verify 绕过）
 ```
 
 数据库：本机 Homebrew PostgreSQL 16（`brew install postgresql@16`），但不用 Homebrew 的默认实例，`scripts/db.mjs` 给本项目单独建一个：
