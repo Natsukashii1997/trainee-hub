@@ -246,3 +246,84 @@ describe('取用、收藏、我的常用', () => {
     assert.deepEqual(((await call('carol', '/api/v4/me/common')).body.resources as { id: string }[]).map(x => x.id), [a, b, d]);
   });
 });
+
+describe('并发：取用与下架、发新版本互不穿插（审查 TH109-P1-01）', () => {
+  /** 另开一个连接锁住资源行，在锁里改状态或换版本；取用请求必须等它提交后再判断 */
+  async function underLock(id: string, change: (c: pg.PoolClient) => Promise<void>, during: () => Promise<{ status: number; body: Body }>) {
+    const c = await pool.connect();
+    try {
+      await c.query('begin');
+      await c.query('select id from resource where id = $1 for update', [id]);
+      const pending = during();
+      await new Promise(r => setTimeout(r, 300));
+      await change(c);
+      await c.query('commit');
+      return await pending;
+    } catch (e) {
+      await c.query('rollback');
+      throw e;
+    } finally {
+      c.release();
+    }
+  }
+
+  test('取用时资源正好被下架：取用等下架提交后再判断，看不到了就 404，不留取用记录', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    const r = await underLock(
+      id,
+      c => c.query(`update resource set status = 'unpublished', unpublished_at = now() where id = $1`, [id]).then(() => {}),
+      () => call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' }),
+    );
+    assert.equal(r.status, 404);
+    assert.equal((await pool.query('select count(*)::int as n from resource_use where resource_id = $1', [id])).rows[0].n, 0);
+  });
+
+  test('取用时正好发了新版本：返回的正文和取用记录是同一个版本（新版本）', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    let v2 = '';
+    const r = await underLock(
+      id,
+      async c => {
+        const { rows } = await c.query(
+          `insert into resource_version (resource_id, no, content, example_output, created_by) values ($1, 2, '并发的第二版', 'o', $2) returning id`,
+          [id, ids.alice],
+        );
+        v2 = rows[0].id;
+        await c.query('update resource set current_version_id = $2 where id = $1', [id, v2]);
+      },
+      () => call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' }),
+    );
+    assert.equal(r.status, 200);
+    assert.equal(r.body.content, '并发的第二版');
+    assert.equal(r.body.versionNo, 2);
+    const { rows } = await pool.query('select version_id from resource_use where resource_id = $1', [id]);
+    assert.deepEqual(rows.map(x => x.version_id), [v2]);
+  });
+
+  test('收藏时资源正好被下架：等下架提交后判断，看不到了就 404，不留收藏', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    const r = await underLock(
+      id,
+      c => c.query(`update resource set status = 'unpublished', unpublished_at = now() where id = $1`, [id]).then(() => {}),
+      () => call('bob', `/api/v4/favorites/${id}`, 'PUT'),
+    );
+    assert.equal(r.status, 404);
+    assert.equal((await pool.query('select count(*)::int as n from resource_favorite where resource_id = $1', [id])).rows[0].n, 0);
+  });
+});
+
+describe('数据库约束：版本只能属于自己的资源（审查 TH109-P2-01）', () => {
+  test('当前版本指向别的资源的版本、取用记录配错版本，数据库都拒绝', async () => {
+    const a = await create('alice');
+    const b = await create('alice');
+    const vb = (await pool.query('select current_version_id as v from resource where id = $1', [b])).rows[0].v;
+    await assert.rejects(pool.query('update resource set current_version_id = $2 where id = $1', [a, vb]), /foreign key/);
+    await assert.rejects(
+      pool.query(`insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, 'copy')`, [ids.alice, a, vb]),
+      /foreign key/,
+    );
+  });
+});

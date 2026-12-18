@@ -41,13 +41,14 @@
 ## v4 阶段 0 · Prompt 资源库（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已提交，PR 待合并，无需发布）
 
 - 时间：开工 `2026-12-18 18:19`。来由：PRD v4.0 阶段 0「资源和版本、Prompt 粘贴上传、浏览、详情、复制、收藏、最小管理下架」（#107），叠在飞书登录（#106）之上。
-- 改了哪些文件：`server/migrations/0009_v4_resource.sql`（`resource`、`resource_version`、`resource_favorite`、`resource_use`、`resource_event`；用途标签只收 PRD 第 2 节八个、最多三个）；`server/src/v4/resources.ts`（可见性、权限、状态流转、版本、取用、收藏、我的常用）；`server/src/v4/resourceRoutes.ts`（路径与请求体校验）；`server/src/v4/router.ts`（登录后交给资源库）；`server/src/v4/resources.test.ts`（13 条）。
+- 改了哪些文件：`server/migrations/0009_v4_resource.sql`（`resource`、`resource_version`、`resource_favorite`、`resource_use`、`resource_event`；用途标签只收 PRD 第 2 节八个、最多三个）；`server/src/v4/resources.ts`（可见性、权限、状态流转、版本、取用、收藏、我的常用）；`server/src/v4/resourceRoutes.ts`（路径与请求体校验）；`server/src/v4/router.ts`（登录后交给资源库）；`server/src/v4/resources.test.ts`（17 条）。
 - 接口：`GET/POST /api/v4/resources`、`GET /api/v4/resources/mine`、`GET /api/v4/home/latest`、`GET /api/v4/me/common`、`GET /api/v4/resources/:id`、`GET /api/v4/resources/:id/versions/:no`、`POST /api/v4/resources/:id/{versions,edit,publish,unpublish,restore,use}`、`PUT/DELETE /api/v4/favorites/:id`。
 - 测试：见 PR 正文（`npm test` 原样结果）。
 - 验证：先写测试跑出 12 条失败，再写实现到 13 条全过。
+- 第 1 轮审查（ChatGPT，返修）：P1 取用没放进事务（刚下架还能取走、版本记录可能错配）→ 取用和收藏改成同一事务里 share 锁资源行、判可见、读版本、写记录；P2-01 当前版本和取用记录改联合外键，版本只能属于自己的资源；P2-02 Skill 上传转 #110。先补 4 条测试跑出红再修，17 条全过。
 - 截图：无界面改动。
 - 发布与回读：无需发布。
-- 与授权不一致之处、遗留问题、范围外发现：Skill 上传明确拒绝（要等安全扫描，另开票）；「原作者撤下、只有本人能恢复」（PRD 5.6，飞书收录才有原作者）没做，到阶段 4 再加；变量表单（功能 01）、帮到我了（功能 07）属阶段 1。
+- 与授权不一致之处、遗留问题、范围外发现：Skill 上传明确拒绝，转 #110（PRD 阶段 0 含「Skill 上传先不自动解析」，本单没做，阶段 0 要等 #110 做完才算齐）；「原作者撤下、只有本人能恢复」（PRD 5.6，飞书收录才有原作者）没做，到阶段 4 再加；变量表单（功能 01）、帮到我了（功能 07）属阶段 1。
 - 本轮新坑：无。
 
 ## v4 阶段 0 · 成员与飞书扫码登录（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已合并 PR #108 → 045b5af，无需发布）

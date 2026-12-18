@@ -37,11 +37,15 @@ create table resource_version (
   changelog      text not null default '' check (length(changelog) <= 500),
   created_by     text not null references member (id),
   created_at     timestamptz not null default now(),
-  unique (resource_id, no)
+  unique (resource_id, no),
+  -- 给下面两处联合外键用：版本只能被自己所属的资源引用
+  unique (resource_id, id)
 );
 
+-- 当前版本必须是这个资源自己的版本（联合外键；current_version_id 为空时不检查）。
+-- 延迟到提交时检查：新建资源和它的第一个版本在同一个事务里互相引用。
 alter table resource add constraint resource_current_version_fk
-  foreign key (current_version_id) references resource_version (id) deferrable initially deferred;
+  foreign key (id, current_version_id) references resource_version (resource_id, id) deferrable initially deferred;
 
 create table resource_favorite (
   member_id   text not null references member (id),
@@ -54,9 +58,10 @@ create table resource_use (
   id          text primary key default gen_random_uuid()::text,
   member_id   text not null references member (id),
   resource_id text not null references resource (id),
-  version_id  text not null references resource_version (id),
+  version_id  text not null,
   method      text not null check (method in ('copy', 'form', 'download')),
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  foreign key (resource_id, version_id) references resource_version (resource_id, id)
 );
 create index resource_use_member_idx on resource_use (member_id, created_at desc);
 

@@ -59,9 +59,13 @@ async function tx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promi
   }
 }
 
-/** 锁住资源行并做可见性检查；看不到的当不存在 */
-async function lockVisible(c: pg.PoolClient, id: string, m: Member): Promise<ResourceRow> {
-  const { rows } = await c.query<ResourceRow>(`select ${COLS} from resource r where r.id = $1 for update`, [id]);
+/**
+ * 锁住资源行并做可见性检查；看不到的当不存在。
+ * 改状态、发版本、改信息用 update 锁；取用、收藏用 share 锁：彼此可以并行，但都要等改动提交，
+ * 所以权限判断、读当前版本、写记录看到的是同一个状态。
+ */
+async function lockVisible(c: pg.PoolClient, id: string, m: Member, mode: 'update' | 'share' = 'update'): Promise<ResourceRow> {
+  const { rows } = await c.query<ResourceRow>(`select ${COLS} from resource r where r.id = $1 for ${mode === 'share' ? 'share' : 'update'}`, [id]);
   if (!rows[0] || !canSee(rows[0], m)) throw NOT_FOUND();
   return rows[0];
 }
@@ -167,18 +171,26 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
   return getResource(pool, m, id);
 }
 
+/** 取用：在同一个事务里锁行、判可见、读当前版本、写取用记录，返回的正文和记录的版本一定一致 */
 export async function useResource(pool: pg.Pool, m: Member, id: string, method: 'copy' | 'form') {
-  const r = await getResource(pool, m, id);
-  if (r.type !== 'prompt') throw new ApiError(409, '这类资源暂不支持取用');
-  const { rows } = await pool.query<{ id: string }>('select current_version_id as id from resource where id = $1', [id]);
-  await pool.query('insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, $4)', [m.id, id, rows[0].id, method]);
-  return { content: r.version.content, versionNo: r.version.no };
+  return tx(pool, async c => {
+    const r = await lockVisible(c, id, m, 'share');
+    if (r.type !== 'prompt') throw new ApiError(409, '这类资源暂不支持取用');
+    const { rows } = await c.query<{ id: string; no: number; content: string }>(
+      'select id, no, content from resource_version where id = $1 and resource_id = $2',
+      [r.current_version_id, id],
+    );
+    await c.query('insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, $4)', [m.id, id, rows[0].id, method]);
+    return { content: rows[0].content, versionNo: rows[0].no };
+  });
 }
 
 export async function setFavorite(pool: pg.Pool, m: Member, id: string, on: boolean) {
   if (on) {
-    await getResource(pool, m, id);
-    await pool.query('insert into resource_favorite (member_id, resource_id) values ($1, $2) on conflict do nothing', [m.id, id]);
+    await tx(pool, async c => {
+      await lockVisible(c, id, m, 'share');
+      await c.query('insert into resource_favorite (member_id, resource_id) values ($1, $2) on conflict do nothing', [m.id, id]);
+    });
   } else {
     await pool.query('delete from resource_favorite where member_id = $1 and resource_id = $2', [m.id, id]);
   }
