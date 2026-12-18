@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import HomeV4 from './HomeV4';
+import { createDustField, DUST_INTENSITY, MAX_PARTICLES, pushDustPointer, resetDustPointer, stepDust } from './cursorDust';
 import { barsOf, CELL, createField, GROUPS, litShare, seeded, step, tierFor, TIERS } from './pixelSim';
 
 function Where() {
@@ -86,18 +87,61 @@ describe('v4 首页', () => {
     expect(container.querySelector('.v4-root')?.classList.contains('v4-screen')).toBe(true);
   });
 
-  test('背景点阵不监听鼠标（常浩 2026-12-18：不要跟着鼠标的点阵）', () => {
-    // 给一个假的画布，让点阵组件整段跑完（含启动动画）
-    const ctx = { setTransform() {}, clearRect() {}, fillRect() {}, beginPath() {}, roundRect() {}, fill() {}, fillStyle: '' };
+  test('鼠标像素星尘仅挂在舞台层并随卸载清理；减少动态效果时不监听指针', () => {
+    const ctx = { setTransform() {}, clearRect() {}, fillRect() {}, beginPath() {}, roundRect() {}, fill() {}, fillStyle: '', globalAlpha: 1 };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
     const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
-    const add = vi.spyOn(window, 'addEventListener');
+    const addWin = vi.spyOn(window, 'addEventListener');
     const addDoc = vi.spyOn(document, 'addEventListener');
-    renderHome();
+    const { container, unmount } = renderHome();
     expect(raf).toHaveBeenCalled();
+    expect(container.querySelector('.v4-dust')).not.toBeNull();
+    // 不在全局 window / document 上挂鼠标或指针监听，只局限在舞台容器
     const mouse = /^(mouse|pointer)/;
-    expect(add.mock.calls.filter(([type]) => mouse.test(String(type)))).toEqual([]);
+    expect(addWin.mock.calls.filter(([type]) => mouse.test(String(type)))).toEqual([]);
     expect(addDoc.mock.calls.filter(([type]) => mouse.test(String(type)))).toEqual([]);
+    unmount();
+
+    // 减少动态效果时，舞台容器不挂 pointermove / pointerleave
+    const stageAdd = vi.spyOn(HTMLElement.prototype, 'addEventListener');
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
+    try {
+      renderHome();
+      const onStage = stageAdd.mock.calls.filter(([type], idx) => {
+        const el = stageAdd.mock.instances[idx] as HTMLElement | undefined;
+        return Boolean(el?.classList?.contains('v4-stage')) && mouse.test(String(type));
+      });
+      expect(onStage).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('鼠标像素星尘（偏淡）', () => {
+  test('按移动距离稀疏释放微粒，不超过上限，随时间淡出回收', () => {
+    const f = createDustField(seeded(9));
+    // 连续划动一大段距离
+    for (let i = 0; i < 80; i++) pushDustPointer(f, i * 16, 200, i * 16, 1);
+    expect(f.particles.length).toBeGreaterThan(0);
+    expect(f.particles.length).toBeLessThanOrEqual(MAX_PARTICLES);
+    const items = stepDust(f, 80 * 16 + 120, 16.67);
+    expect(items.length).toBeGreaterThan(0);
+    // 偏淡透明度上限受 DUST_INTENSITY 约束，不刺眼
+    expect(items.every(p => p.alpha <= 0.65 && TIERS.some(t => t.color === p.color))).toBe(true);
+    expect(DUST_INTENSITY).toBe(0.72);
+    // 超过最大生命周期后全部清理干净
+    const after = stepDust(f, 80 * 16 + 2000, 16.67);
+    expect(after).toEqual([]);
+    expect(f.particles).toHaveLength(0);
+  });
+
+  test('离开舞台重置指针后重新进入不误算长距离突爆', () => {
+    const f = createDustField(seeded(4));
+    pushDustPointer(f, 100, 100, 0, 1);
+    resetDustPointer(f);
+    pushDustPointer(f, 900, 500, 50, 1);
+    expect(f.particles).toHaveLength(0);
   });
 });
 
