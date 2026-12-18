@@ -6,7 +6,7 @@ import type pg from 'pg';
 import { cookieOf, send } from '../http.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
 import {
-  browserHasPendingLogin, consumeLogin, createSession, LOGIN_COOKIE, loginCookie, memberOfSession, revokeSession, SESSION_COOKIE, sessionCookie,
+  browserHasPendingLogin, consumeLogin, cookieName, createSession, LOGIN_COOKIE, loginCookie, memberOfSession, revokeSession, SESSION_COOKIE, sessionCookie,
   startLogin, upsertMember,
 } from './session.ts';
 
@@ -28,7 +28,7 @@ const isSecure = (config: FeishuConfig | null) => config?.redirectUri.startsWith
 async function callback(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, deps: V4Deps) {
   const { config, feishu } = deps;
   if (!config) return redirect(res, '/?login_error=not_configured');
-  const browser = cookieOf(req, LOGIN_COOKIE);
+  const browser = cookieOf(req, cookieName(LOGIN_COOKIE, isSecure(config)));
   // 每个出口都检查：这个浏览器没有别的登录在等了，就清掉绑定 cookie
   const finish = async (location: string, extra: string[] = []) => {
     const done = browser !== undefined && !(await browserHasPendingLogin(pool, browser));
@@ -71,7 +71,7 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     if (!deps.config) return send(res, 503, { error: '飞书登录未配置：需要在服务端设置 FEISHU_APP_ID、FEISHU_APP_SECRET、FEISHU_REDIRECT_URI、FEISHU_TENANT_KEY' });
     const { verifier, challenge } = newPkce();
-    const { state, browser } = await startLogin(pool, verifier, cookieOf(req, LOGIN_COOKIE));
+    const { state, browser } = await startLogin(pool, verifier, cookieOf(req, cookieName(LOGIN_COOKIE, isSecure(deps.config))));
     return redirect(res, authorizeUrl(deps.config, state, challenge), [loginCookie(browser, isSecure(deps.config))]);
   }
   if (pathname === '/api/v4/auth/feishu/callback') {
@@ -80,13 +80,13 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
   }
   if (pathname === '/api/v4/auth/logout') {
     if (method !== 'POST') return send(res, 405, { error: '只支持 POST' });
-    await revokeSession(pool, cookieOf(req, SESSION_COOKIE));
+    await revokeSession(pool, cookieOf(req, cookieName(SESSION_COOKIE, isSecure(deps.config))));
     res.setHeader('set-cookie', sessionCookie('', isSecure(deps.config), 0));
     return send(res, 200, { ok: true });
   }
 
   // 以下都要登录
-  const member = await memberOfSession(pool, cookieOf(req, SESSION_COOKIE));
+  const member = await memberOfSession(pool, cookieOf(req, cookieName(SESSION_COOKIE, isSecure(deps.config))));
   if (!member) return send(res, 401, { error: '未登录：请先用飞书扫码登录' });
   if (pathname === '/api/v4/me') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });

@@ -23,16 +23,20 @@ export async function readJson(req: http.IncomingMessage, limit = 64 * 1024): Pr
   }
 }
 
+/**
+ * 读一个 cookie。同名出现不止一次时返回 undefined（当作没有）：别的子域可以写 Domain cookie 混进来，
+ * 浏览器发送的先后不可靠，不能挑第一个用。
+ */
 export function cookieOf(req: http.IncomingMessage, name: string): string | undefined {
+  const found: string[] = [];
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === name) {
-      try {
-        return decodeURIComponent(part.slice(i + 1).trim());
-      } catch {
-        return undefined;
-      }
-    }
+    if (i > 0 && part.slice(0, i).trim() === name) found.push(part.slice(i + 1).trim());
   }
-  return undefined;
+  if (found.length !== 1) return undefined;
+  try {
+    return decodeURIComponent(found[0]);
+  } catch {
+    return undefined;
+  }
 }

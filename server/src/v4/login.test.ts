@@ -76,7 +76,7 @@ async function call(path: string, opts: { method?: string; cookie?: string; clie
     const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, redirect: 'manual', body: method === 'POST' ? '{}' : undefined });
     const text = await res.text();
     const cookies = res.headers.getSetCookie();
-    const named = (name: string) => cookies.find(c => c.startsWith(`${name}=`)) ?? null;
+    const named = (name: string) => cookies.find(c => c.startsWith(`${name}=`) || c.startsWith(`__Host-${name}=`)) ?? null;
     return { status: res.status, location: res.headers.get('location'), setCookie: named('th_session'), loginCookie: named('th_login'), body: text ? (JSON.parse(text) as Record<string, unknown>) : {} };
   } finally {
     server.close();
@@ -87,7 +87,7 @@ async function call(path: string, opts: { method?: string; cookie?: string; clie
 async function start(config: FeishuConfig = CONFIG, browser?: string) {
   const r = await call('/api/v4/auth/feishu/start', { config, cookie: browser });
   assert.equal(r.status, 302);
-  assert.match(r.loginCookie!, /^th_login=[A-Za-z0-9_-]{43}; Path=\/api\/v4\/auth\/feishu; HttpOnly; SameSite=Lax; Max-Age=600(; Secure)?$/);
+  assert.match(r.loginCookie!, /^(th_login=[A-Za-z0-9_-]{43}; Path=\/api\/v4\/auth\/feishu; HttpOnly; SameSite=Lax; Max-Age=600|__Host-th_login=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure)$/);
   const loc = new URL(r.location!);
   return { state: loc.searchParams.get('state')!, challenge: loc.searchParams.get('code_challenge')!, loc, browser: r.loginCookie!.split(';')[0] };
 }
@@ -304,6 +304,73 @@ describe('飞书登录：回调必须回到发起登录的浏览器（登录 CSR
     assert.equal(await expired(), n - 100);
     await start();
     assert.equal(await expired(), Math.max(0, n - 200));
+  });
+});
+
+const HTTPS: FeishuConfig = { ...CONFIG, redirectUri: 'https://hub.example.com/api/v4/auth/feishu/callback' };
+
+describe('同名 cookie 注入（兄弟子域写 Domain cookie）', () => {
+  test('本机 http：请求里同名 th_login 出现两次（不论先后），一律拒绝，不去飞书换令牌', async () => {
+    const attacker = await start();
+    const victim = await start();
+    const fake = fakeFeishu({ ck: user('ou_toss') });
+    for (const cookie of [`${attacker.browser}; ${victim.browser}`, `${victim.browser}; ${attacker.browser}`]) {
+      const r = await call(cb('ck', attacker.state), { client: fake.client, cookie });
+      assert.equal(r.location, '/?login_error=bad_state', cookie);
+      assert.equal(r.setCookie, null);
+    }
+    assert.equal(fake.seen.length, 0);
+    assert.equal((await call(cb('ck', attacker.state), { client: fake.client, cookie: attacker.browser })).location, '/', '攻击者那一笔没被烧掉，说明是因为重复才拒');
+  });
+
+  test('https：绑定和会话 cookie 用 __Host- 前缀（Secure、Path=/、不带 Domain），正常登录、多标签页照常', async () => {
+    const t1 = await start(HTTPS);
+    assert.match(t1.browser, /^__Host-th_login=/);
+    const t2 = await start(HTTPS, t1.browser);
+    assert.equal(t2.browser, t1.browser);
+    const fake = fakeFeishu({ ch: user('ou_https') });
+    const r1 = await call(cb('ch', t1.state), { client: fake.client, cookie: t1.browser, config: HTTPS });
+    assert.equal(r1.location, '/');
+    assert.match(r1.setCookie!, /^__Host-th_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
+    assert.ok(!/Domain=/i.test(r1.setCookie!));
+    const r2 = await call(cb('ch', t2.state), { client: fake.client, cookie: t1.browser, config: HTTPS });
+    assert.equal(r2.location, '/');
+    assert.match(r2.loginCookie!, /^__Host-th_login=; Path=\/; .*Max-Age=0; Secure$/);
+    const session = r1.setCookie!.split(';')[0];
+    assert.equal((await call('/api/v4/me', { cookie: session, config: HTTPS })).status, 200);
+  });
+
+  test('https：不带前缀的 th_login / th_session（别的子域能写的那种）一概不认；重复的 __Host- 也拒绝', async () => {
+    const a = await start(HTTPS);
+    const value = a.browser.slice('__Host-th_login='.length);
+    const fake = fakeFeishu({ cp: user('ou_plain') });
+    assert.equal((await call(cb('cp', a.state), { client: fake.client, cookie: `th_login=${value}`, config: HTTPS })).location, '/?login_error=bad_state');
+    const other = await start(HTTPS);
+    assert.equal((await call(cb('cp', a.state), { client: fake.client, cookie: `${a.browser}; ${other.browser}`, config: HTTPS })).location, '/?login_error=bad_state');
+    assert.equal(fake.seen.length, 0);
+    const ok = await call(cb('cp', a.state), { client: fake.client, cookie: a.browser, config: HTTPS });
+    assert.equal(ok.location, '/');
+    const token = ok.setCookie!.split(';')[0].slice('__Host-th_session='.length);
+    assert.equal((await call('/api/v4/me', { cookie: `th_session=${token}`, config: HTTPS })).status, 401);
+    assert.equal((await call('/api/v4/me', { cookie: `__Host-th_session=${token}`, config: HTTPS })).status, 200);
+  });
+
+  test('会话 cookie 同名出现两次，当作没登录', async () => {
+    const a = await login('cs1', { cs1: user('ou_s1') });
+    const b = await login('cs2', { cs2: user('ou_s2') });
+    assert.equal((await call('/api/v4/me', { cookie: a.cookie })).status, 200);
+    assert.equal((await call('/api/v4/me', { cookie: `${b.cookie}; ${a.cookie}` })).status, 401);
+    assert.equal((await call('/api/v4/me', { cookie: `${a.cookie}; ${a.cookie}` })).status, 401);
+  });
+
+  test('回调地址是 http 且不是本机：算没配置（正式环境必须 https）', () => {
+    const env = { FEISHU_APP_ID: 'a', FEISHU_APP_SECRET: 'b', FEISHU_TENANT_KEY: 't' };
+    assert.equal(readFeishuConfig({ ...env, FEISHU_REDIRECT_URI: 'http://hub.example.com/api/v4/auth/feishu/callback' }), null);
+    assert.equal(readFeishuConfig({ ...env, FEISHU_REDIRECT_URI: 'ftp://127.0.0.1/cb' }), null);
+    assert.equal(readFeishuConfig({ ...env, FEISHU_REDIRECT_URI: 'not a url' }), null);
+    for (const ok of ['http://127.0.0.1:5320/cb', 'http://localhost:5320/cb', 'https://hub.example.com/cb']) {
+      assert.ok(readFeishuConfig({ ...env, FEISHU_REDIRECT_URI: ok }), ok);
+    }
   });
 });
 

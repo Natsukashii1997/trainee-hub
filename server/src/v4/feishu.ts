@@ -38,13 +38,24 @@ export interface FeishuClient {
 /** 飞书那边没成功；message 是给人看的中文，不含令牌和密钥 */
 export class FeishuError extends Error {}
 
-/** 四项缺一项就算没配置（返回 null），登录入口直接报「未配置」，不猜默认值 */
+/** 回调地址只能是 https；本机开发（127.0.0.1、localhost）才允许 http。正式环境用 http 会丢掉 __Host- cookie 保护 */
+function redirectAllowed(uri: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return false;
+  }
+  return u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost'));
+}
+
+/** 四项缺一项（或回调地址不合规）就算没配置（返回 null），登录入口直接报「未配置」，不猜默认值 */
 export function readFeishuConfig(env: Record<string, string | undefined>): FeishuConfig | null {
   const appId = env.FEISHU_APP_ID?.trim();
   const appSecret = env.FEISHU_APP_SECRET?.trim();
   const redirectUri = env.FEISHU_REDIRECT_URI?.trim();
   const tenantKey = env.FEISHU_TENANT_KEY?.trim();
-  if (!appId || !appSecret || !redirectUri || !tenantKey) return null;
+  if (!appId || !appSecret || !redirectUri || !tenantKey || !redirectAllowed(redirectUri)) return null;
   const adminOpenIds = new Set((env.FEISHU_ADMIN_OPEN_IDS ?? '').split(',').map(s => s.trim()).filter(Boolean));
   return { appId, appSecret, redirectUri, tenantKey, adminOpenIds };
 }

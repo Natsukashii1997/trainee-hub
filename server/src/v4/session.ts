@@ -7,6 +7,12 @@ import type { FeishuUser } from './feishu.ts';
 export const SESSION_COOKIE = 'th_session';
 /** 登录浏览器绑定：发起登录时发给浏览器，回调时必须带回来，且和那一笔登录对上 */
 export const LOGIN_COOKIE = 'th_login';
+
+/**
+ * 回调地址是 https 时 cookie 名加 __Host- 前缀：浏览器只接受 Secure、Path=/、不带 Domain 的这种 cookie，
+ * 兄弟子域写不进来（防同名 cookie 注入）。本机 http 开发用不了这个前缀，用原名；正式环境必须 https（readFeishuConfig 会拦）。
+ */
+export const cookieName = (base: string, secure: boolean) => (secure ? `__Host-${base}` : base);
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const CLEANUP_BATCH = 100;
 export const SESSION_DAYS = 30;
@@ -64,9 +70,10 @@ export async function consumeLogin(pool: pg.Pool, state: string, browser: string
   return rows[0]?.fresh ? rows[0].code_verifier : null;
 }
 
-/** 浏览器绑定 cookie：只发给登录接口这一段路径；SameSite=Lax 让飞书跳回来的那一下能带上 */
+/** 浏览器绑定 cookie：SameSite=Lax 让飞书跳回来的那一下能带上；https 时按 __Host- 规则 Path=/，本机 http 时只发给登录接口这一段路径 */
 export function loginCookie(browser: string, secure: boolean, maxAgeSeconds = LOGIN_MINUTES * 60): string {
-  return `${LOGIN_COOKIE}=${browser}; Path=/api/v4/auth/feishu; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
+  const attrs = secure ? 'Path=/' : 'Path=/api/v4/auth/feishu';
+  return `${cookieName(LOGIN_COOKIE, secure)}=${browser}; ${attrs}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
 }
 
 type MemberRow = { id: string; name: string; avatar_url: string | null; is_admin: boolean; disabled_at: Date | null };
@@ -115,5 +122,5 @@ export async function revokeSession(pool: pg.Pool, token: string | undefined): P
 
 /** 会话 cookie：HttpOnly；SameSite=Lax（飞书授权回来是跨站跳转，Strict 会让跳回首页的那一下带不上）；回调地址是 https 时加 Secure */
 export function sessionCookie(token: string, secure: boolean, maxAgeSeconds = SESSION_DAYS * 24 * 3600): string {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
+  return `${cookieName(SESSION_COOKIE, secure)}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
 }
