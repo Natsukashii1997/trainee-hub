@@ -72,7 +72,15 @@ export function TopNav() {
   return (
     <header className="v4-header">
       <Link to="/v4" className="v4-logo" aria-label="TraineeOS 首页" />
-      <nav className="v4-nav" ref={navRef} onMouseLeave={leave} aria-label="主导航">
+      <nav
+        className="v4-nav"
+        ref={navRef}
+        onMouseLeave={leave}
+        onBlur={e => {
+          if (!navRef.current?.contains(e.relatedTarget as Node | null)) leave();
+        }}
+        aria-label="主导航"
+      >
         <span
           className={`v4-pill${hover !== null ? ' on' : ''}${instant ? ' instant' : ''}`}
           style={pill ? { transform: `translateX(${pill.left}px)`, width: pill.width } : undefined}

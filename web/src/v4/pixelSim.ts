@@ -1,10 +1,11 @@
 // v4 首页背景点阵的模拟（#112）。画法照原站：方格网（边长 1/0.14 ≈ 7.14px），每格按亮度画一根竖条，
 // 亮度分四档，越亮越粗：黄色细线 → 浅绿 → 淡紫 → 纯蓝；同一列上下相邻、同一档的格子连成一根圆头竖条。
-// 亮度来自若干团斜向前进的平行线，走过的格子留下渐暗的拖尾。
+// 亮度来自若干团平滑移动的对称高斯光斑（横向条带团、竖向流光柱、斜向波纹三种形态），
+// 首尾和生命周期都柔和淡入淡出，避免机械的锯齿斜线和生硬跳出。
 // 只按时间推进，不读鼠标位置（常浩 2026-12-18：不要原站跟着鼠标的那圈点阵）。
 // 纯计算，不碰 DOM，便于测试；画到 canvas 上由 PixelField.tsx 负责。
 
-/** 格子边长（像素），照原站每像素 0.14 格 */
+/** 格子边长（像素），照原站每像素 0.14 格（u_resolution=0.07 @ DPR 2） */
 export const CELL = 1 / 0.14;
 
 /** 四档的颜色和竖条宽度（占格宽的比例），照原站着色器参数 */
@@ -14,29 +15,36 @@ export const TIERS = [
   { color: '#cd99fd', width: 0.495 },
   { color: '#0000ff', width: 0.66 },
 ] as const;
-/** 不同档相接处留的缝（占格高的比例）和圆头程度 */
+/** 不同档相接处留的缝（占格高的比例）和圆头程度（u_gapCell=0.045, u_capRoundness=0.44） */
 export const GAP = 0.045;
 export const CAP_ROUNDNESS = 0.44;
 
 export interface Head {
+  /** 光斑中心当前所在格子坐标（连续浮点，保证首尾平滑过渡） */
   x: number;
   y: number;
+  /** 前进方向（水平、竖直或对角） */
   dx: number;
   dy: number;
-  /** 每走一格要多少毫秒 */
+  /** 每移动一格需要多少毫秒 */
   stepMs: number;
-  /** 距下一步还剩多少毫秒 */
+  /** 启动前延迟（毫秒），同团不同泳道错峰出现 */
   wait: number;
-  /** 还能走几步 */
+  /** 剩余可走格数 */
   steps: number;
-  /** 这条线落下的亮度：中间几条 1.3，两边的低一些 */
+  /** 这条泳道的峰值亮度：内侧泳道 1.05–1.18（达纯蓝），外侧柔和些 */
   strength: number;
+  /** 沿运动方向的半宽（格），形成对称的 黄→绿→紫→蓝→紫→绿→黄 包络 */
+  halfLen: number;
+  /** 已运行时间和总生命周期（毫秒），用正弦包络控制柔和淡入淡出 */
+  age: number;
+  duration: number;
 }
 
 export interface Field {
   cols: number;
   rows: number;
-  /** 每格亮度，0 到 1.3 */
+  /** 每格亮度，0 到 ~1.2 */
   heat: Float32Array;
   heads: Head[];
   rand: () => number;
@@ -59,78 +67,150 @@ export function createField(width: number, height: number, rand: () => number = 
   return { cols, rows, heat: new Float32Array(cols * rows), heads: [], rand };
 }
 
-const DIRECTIONS: [number, number][] = [[-1, 1], [1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [0, 1]];
-/** 同时在流动的团数 */
-export const GROUPS = 11;
-/** 亮度每毫秒均匀下降多少：最亮的 1.3 约 1.1 秒暗到看不见。
-    线刚走过时亮度超过 1，先保持一段蓝色再依次变紫、绿、黄，各档占比接近原站视频（蓝约三成，其余三档各占两成上下） */
-const FADE_PER_MS = 1 / 1000;
+/** 同时在流动的团数（对照原站同时约 6–8 处柔和光斑，总亮格占比约 1.4%–1.7%） */
+export const GROUPS = 8;
 
-/** 生成一团：3–5 条平行线、相隔两格，沿同一方向走；从两侧出发 */
-export function spawnGroup(f: Field) {
+const DIAG_DIRS: [number, number][] = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+
+/** 生成一团：按原站三种典型形态分配（横向条带 45%、竖向流光柱 30%、斜向波纹 25%） */
+export function spawnGroup(f: Field, warmStart = false) {
   const r = f.rand;
-  const [dx, dy] = DIRECTIONS[Math.floor(r() * DIRECTIONS.length)];
-  const side = r();
-  const fx = side < 0.5 ? r() * 0.3 : 0.7 + r() * 0.3;
+  const kind = r();
+  let dx: number;
+  let dy: number;
+  let px: number;
+  let py: number;
+  let lanes: number;
+  let baseHalfLen: number;
+
+  if (kind < 0.48) {
+    // 横向条带团：3–5 条水平泳道隔行排开，每条对称渐变，形成原站典型的横向椭圆形云团
+    dx = r() < 0.5 ? 1 : -1;
+    dy = 0;
+    px = 0;
+    py = 2;
+    lanes = 3 + Math.floor(r() * 3);
+    baseHalfLen = 6.2 + r() * 3.4;
+  } else if (kind < 0.82) {
+    // 竖向流光柱：3–4 条竖直泳道隔列排开，同列同档自动连成长竖条
+    dx = 0;
+    dy = r() < 0.5 ? 1 : -1;
+    px = 2 + (r() < 0.35 ? 1 : 0);
+    py = 0;
+    lanes = 3 + Math.floor(r() * 2);
+    baseHalfLen = 5.0 + r() * 3.2;
+  } else {
+    // 斜向波纹：3–4 条对角泳道隔三格排开，轻柔疏朗地斜向漂移
+    [dx, dy] = DIAG_DIRS[Math.floor(r() * DIAG_DIRS.length)];
+    px = 3;
+    py = 0;
+    lanes = 3 + Math.floor(r() * 2);
+    baseHalfLen = 4.4 + r() * 2.4;
+  }
+
+  // 在左右两侧分布（让两侧都保持轻盈均衡，避开中间 29%–71% 文字安静区）
+  const leftSide = r() < 0.5;
+  const fx = leftSide ? 0.03 + r() * 0.21 : 0.76 + r() * 0.21;
   const x0 = Math.floor(fx * f.cols);
-  // 顶栏一带（约前 12 行）不生成，免得压在按钮上
-  const y0 = 12 + Math.floor(r() * Math.max(1, f.rows - 18));
-  const lanes = 3 + Math.floor(r() * 3);
-  const stepMs = 80 + r() * 50;
-  const steps = 12 + Math.floor(r() * 18);
-  // 平行线沿垂直于前进方向排开；斜向走时沿水平方向排开
-  const px = dy === 0 ? 0 : 2;
-  const py = dy === 0 ? 2 : 0;
+  // 允许延伸到顶栏两侧边缘区域，避开最底渐隐边
+  const y0 = 3 + Math.floor(r() * Math.max(1, f.rows - 12));
+  const stepMs = 150 + r() * 100;
+  const duration = 2800 + r() * 1800;
   const mid = (lanes - 1) / 2;
+  const initAge = warmStart ? (0.15 + r() * 0.45) * duration : 0;
+
   for (let i = 0; i < lanes; i++) {
     const edge = mid ? Math.abs(i - mid) / mid : 0;
+    // 外侧泳道略短、略柔，整体轮廓呈自然椭圆/水滴形，而非生硬矩形
+    const halfLen = Math.max(2.8, baseHalfLen * (1 - edge * (0.24 + r() * 0.16)));
+    const phaseShift = (r() - 0.5) * 2.4;
+    const laneX = x0 + px * (i - mid) + dx * phaseShift;
+    const laneY = y0 + py * (i - mid) + dy * phaseShift;
+    const wait = warmStart ? 0 : Math.abs(i - mid) * (60 + r() * 60) + r() * 100;
+    const laneDur = duration * (1 - edge * 0.12);
+    const age = Math.min(initAge, laneDur * 0.72);
+    const totalSteps = Math.max(6, Math.ceil(laneDur / stepMs));
+    const moved = age / stepMs;
     f.heads.push({
-      x: x0 + px * i,
-      y: y0 + py * i,
+      x: laneX + dx * moved,
+      y: laneY + dy * moved,
       dx,
       dy,
       stepMs,
-      wait: r() * stepMs + Math.abs(i - mid) * stepMs * 0.8,
-      steps: steps - Math.floor(r() * 4),
-      strength: 1.3 - edge * (0.3 + r() * 0.25),
+      wait,
+      steps: Math.max(1, totalSteps - Math.floor(moved)),
+      strength: 1.32 - edge * (0.36 + r() * 0.18),
+      halfLen,
+      age,
+      duration: laneDur,
     });
   }
 }
 
-/** 中间放标题、按钮、搜索框的一竖条（宽度的 29%–71%）不点亮，边缘 4 格内渐弱，免得压字 */
+/** 中间放标题、按钮、搜索框的一竖条（宽度的 29%–71%）不点亮，边缘 6 格内柔缓渐弱，免得压字 */
 export function quietFactor(f: Field, x: number): number {
   const lo = f.cols * 0.29;
   const hi = f.cols * 0.71;
   const out = x < lo ? lo - x : x > hi ? x - hi : 0;
-  return Math.min(1, out / 4);
+  return Math.min(1, out / 6);
 }
 
 const groupsAlive = (f: Field) => new Set(f.heads.map(h => `${h.dx},${h.dy},${h.stepMs}`)).size;
 
-/** 推进 dtMs 毫秒：先整体变暗，再让每条线走格、点亮落脚的格子；走完的线补新的团 */
+/** 推进 dtMs 毫秒：平滑移动各条高斯光斑并重绘亮度场；生命周期结束的补新团 */
 export function step(f: Field, dtMs: number) {
-  const drop = dtMs * FADE_PER_MS;
-  for (let i = 0; i < f.heat.length; i++) {
-    const h = f.heat[i];
-    // 紫色一档过得快些、黄色细线留得久些，比例更接近原站
-    const v = h - drop * (h >= 0.6 && h < 0.8 ? 1.3 : h < 0.4 ? 0.75 : 1);
-    f.heat[i] = v < 0.05 ? 0 : v;
+  if (f.heads.length === 0) {
+    while (groupsAlive(f) < GROUPS) spawnGroup(f, true);
   }
+
+  f.heat.fill(0);
+  const { cols, rows, heat } = f;
+
   for (const h of f.heads) {
-    h.wait -= dtMs;
-    while (h.wait <= 0 && h.steps > 0) {
-      h.wait += h.stepMs;
-      h.x += h.dx;
-      h.y += h.dy;
-      h.steps--;
-      if (h.x >= 0 && h.y >= 0 && h.x < f.cols && h.y < f.rows) {
-        const k = h.y * f.cols + h.x;
-        f.heat[k] = Math.max(f.heat[k], h.strength * quietFactor(f, h.x));
+    if (h.wait > 0) {
+      h.wait = Math.max(0, h.wait - dtMs);
+      continue;
+    }
+    h.age += dtMs;
+    const move = dtMs / h.stepMs;
+    h.x += h.dx * move;
+    h.y += h.dy * move;
+    h.steps = Math.max(0, Math.ceil((h.duration - h.age) / h.stepMs));
+
+    const progress = h.age / h.duration;
+    if (progress <= 0 || progress >= 1) continue;
+    // 平滑的正弦包络：柔和淡入、中间舒展巡航、柔和淡出
+    const env = Math.pow(Math.sin(Math.PI * progress), 0.62);
+    const peak = h.strength * env;
+    if (peak < 0.2) continue;
+
+    // 沿运动方向绘制对称高斯包络（黄→绿→紫→蓝→紫→绿→黄）
+    const span = Math.ceil(h.halfLen * 1.45);
+    const baseCx = Math.round(h.x);
+    const baseCy = Math.round(h.y);
+    const dirLenSq = h.dx * h.dx + h.dy * h.dy || 1;
+
+    for (let s = -span; s <= span; s++) {
+      const cx = baseCx + h.dx * s;
+      const cy = baseCy + h.dy * s;
+      if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+      const q = quietFactor(f, cx);
+      if (q <= 0) continue;
+      // 投影到泳道连续中心，避免跳格感
+      const proj = ((cx - h.x) * h.dx + (cy - h.y) * h.dy) / dirLenSq;
+      const u = proj / h.halfLen;
+      const v = peak * Math.exp(-1.8 * u * u) * q;
+      if (v >= 0.2) {
+        const k = cy * cols + cx;
+        if (v > heat[k]) heat[k] = v;
       }
     }
   }
-  f.heads = f.heads.filter(h => h.steps > 0 && h.x > -2 && h.y > -2 && h.x < f.cols + 2 && h.y < f.rows + 2);
-  while (groupsAlive(f) < GROUPS) spawnGroup(f);
+
+  f.heads = f.heads.filter(
+    h => h.age < h.duration && h.steps > 0 && h.x > -14 && h.y > -14 && h.x < cols + 14 && h.y < rows + 14,
+  );
+  while (groupsAlive(f) < GROUPS) spawnGroup(f, false);
 }
 
 /** 亮度 → 档位：-1 不画，0 黄色细线，1 浅绿，2 淡紫，3 纯蓝（照原站 0.2 / 0.4 / 0.6 / 0.8 分界） */

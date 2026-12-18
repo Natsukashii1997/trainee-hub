@@ -27,8 +27,8 @@ export function SearchPrompt() {
         if (q) navigate(`/v4/share?q=${encodeURIComponent(q)}`);
       }}
     >
-      {/* 尺寸和线宽照原站那一框的图标：27px、40 格画布上 2 格粗 */}
-      <svg className="v4-search-icon" viewBox="0 0 40 40" width="27" height="27" fill="none" aria-hidden="true">
+      {/* 尺寸和线宽照原站那一框的图标：1.6em（27.2px）、40 格画布上 2 格粗 */}
+      <svg className="v4-search-icon" viewBox="0 0 40 40" width="27.2" height="27.2" fill="none" aria-hidden="true">
         <circle cx="18" cy="18" r="7.5" stroke="currentColor" strokeWidth="2" />
         <path d="M23.5 23.5L30 30" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
@@ -45,7 +45,7 @@ export function SearchPrompt() {
         />
         {showHint && (
           <span className="v4-search-hint" aria-hidden="true">
-            <span className="v4-search-glow" style={{ animationDelay: `${done + 300}ms` }}>
+            <span className="v4-search-glow" style={{ animationDelay: `${done + 42}ms` }}>
               {[...SEARCH_TYPED].map((ch, i) => (
                 <span key={i} className="v4-char" style={{ animationDelay: `${START_MS + i * CHAR_MS}ms`, '--at': `${START_MS + (i - 1) * CHAR_MS}ms` } as CSSProperties}>
                   {ch}

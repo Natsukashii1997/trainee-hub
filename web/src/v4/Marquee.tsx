@@ -3,8 +3,8 @@
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-/** 滚动速度照原站：一组 3938px 走 55 秒，约 72px/秒；内容长短变了速度不变 */
-export const PX_PER_SECOND = 72;
+/** 滚动速度照原站：一组 3938px 走 55 秒，约 71.6px/秒；内容长短变了速度不变 */
+export const PX_PER_SECOND = 71.6;
 
 export interface MarqueeItem { label: string; to: string }
 
@@ -18,7 +18,7 @@ function Glyph() {
   // 3×3 的小像素块，呼应背景点阵
   const on = [0, 2, 4, 6, 8];
   return (
-    <svg className="v4-marquee-glyph" viewBox="0 0 15 15" width="22" height="22" aria-hidden="true">
+    <svg className="v4-marquee-glyph" viewBox="0 0 15 15" width="18" height="18" aria-hidden="true">
       {on.map(i => <rect key={i} x={(i % 3) * 5} y={Math.floor(i / 3) * 5} width="4" height="4" rx="0.5" />)}
     </svg>
   );
