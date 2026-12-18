@@ -4,6 +4,8 @@ import { type CSSProperties, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 export const SEARCH_HINT = '搜索 Prompt、Skill 或知识';
+/** 框里逐字打出来的提示：长度接近原站那句指令，框不显得空 */
+export const SEARCH_TYPED = '搜索团队的 Prompt、Skill 和知识，试试「周报」';
 /** 第一个字出现的时间和每个字的间隔（毫秒），照原站 0.5s 起、每字 42ms */
 const START_MS = 500;
 const CHAR_MS = 42;
@@ -13,7 +15,7 @@ export function SearchPrompt() {
   const [focused, setFocused] = useState(false);
   const navigate = useNavigate();
   const showHint = !value && !focused;
-  const done = START_MS + SEARCH_HINT.length * CHAR_MS;
+  const done = START_MS + SEARCH_TYPED.length * CHAR_MS;
 
   return (
     <form
@@ -25,9 +27,10 @@ export function SearchPrompt() {
         if (q) navigate(`/v4/share?q=${encodeURIComponent(q)}`);
       }}
     >
-      <svg className="v4-search-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-        <path d="M10.4 10.4L13.5 13.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      {/* 尺寸和线宽照原站那一框的图标：27px、40 格画布上 2 格粗 */}
+      <svg className="v4-search-icon" viewBox="0 0 40 40" width="27" height="27" fill="none" aria-hidden="true">
+        <circle cx="18" cy="18" r="7.5" stroke="currentColor" strokeWidth="2" />
+        <path d="M23.5 23.5L30 30" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
       <span className="v4-search-caret" aria-hidden="true">›</span>
       <span className="v4-search-field">
@@ -43,7 +46,7 @@ export function SearchPrompt() {
         {showHint && (
           <span className="v4-search-hint" aria-hidden="true">
             <span className="v4-search-glow" style={{ animationDelay: `${done + 300}ms` }}>
-              {[...SEARCH_HINT].map((ch, i) => (
+              {[...SEARCH_TYPED].map((ch, i) => (
                 <span key={i} className="v4-char" style={{ animationDelay: `${START_MS + i * CHAR_MS}ms`, '--at': `${START_MS + (i - 1) * CHAR_MS}ms` } as CSSProperties}>
                   {ch}
                 </span>

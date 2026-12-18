@@ -1,4 +1,4 @@
-// v4 顶部：通告条 + 顶栏（logo、四页导航、右侧主按钮）（#112）。
+// v4 顶栏：logo、四页导航、右侧主按钮（#112）。原站顶上的通告条不要（常浩 2026-12-18）。
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -35,32 +35,6 @@ export const NAV: NavItem[] = [
   },
 ];
 
-export function Banner() {
-  const [open, setOpen] = useState(() => localStorage.getItem('v4-banner-closed') !== '1');
-  if (!open) return null;
-  return (
-    <div className="v4-banner">
-      <p className="v4-banner-text">Skill 现在上传即用，拖进来就能分享给全组。</p>
-      <span className="v4-banner-sep" aria-hidden="true" />
-      <Link className="v4-banner-link" to="/v4/share?type=skill">
-        了解更多
-        <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
-      </Link>
-      <button
-        type="button"
-        className="v4-banner-close"
-        aria-label="关闭通告"
-        onClick={() => {
-          localStorage.setItem('v4-banner-closed', '1');
-          setOpen(false);
-        }}
-      >
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.3" /></svg>
-      </button>
-    </div>
-  );
-}
-
 interface Rect { left: number; width: number }
 
 export function TopNav() {
@@ -91,6 +65,9 @@ export function TopNav() {
     leaveTimer.current = window.setTimeout(() => setHover(null), 120);
   };
   const menu = hover === null ? undefined : NAV[hover].menu;
+  // 收起时面板要淡出 150ms：这段时间里继续显示上一次的内容，不闪一个空框
+  const lastMenu = useRef<MenuItem[]>([]);
+  if (menu) lastMenu.current = menu;
 
   return (
     <header className="v4-header">
@@ -127,7 +104,7 @@ export function TopNav() {
           role="menu"
           aria-hidden={!menu}
         >
-          {(menu ?? []).map(m => (
+          {(menu ?? lastMenu.current).map(m => (
             <Link key={m.title} to={m.to} className="v4-menu-item" role="menuitem" onClick={() => setHover(null)}>
               <span className="v4-menu-icon">{m.icon}</span>
               <span className="v4-menu-text">
@@ -139,8 +116,12 @@ export function TopNav() {
         </div>
       </nav>
       <Link to="/v4/share/new" className="v4-cta">
-        上传分享
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+        <span>上传分享</span>
+        {/* 悬停时箭头右移 3px，并从左边画出一截箭杆，照原站 */}
+        <svg className="v4-cta-arrow" viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true">
+          <path d="M7.5 4L13.5 10L7.5 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <path className="v4-cta-shaft" d="M13.5 10H0" stroke="currentColor" strokeWidth="2" strokeDasharray="15" strokeDashoffset="15" />
+        </svg>
       </Link>
     </header>
   );

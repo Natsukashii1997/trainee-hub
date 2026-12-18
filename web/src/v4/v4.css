@@ -1,9 +1,9 @@
-/* v4.0 视觉（#112）：按 base.org 首页 1:1 复刻，数值取自 2026-12-18 在 1440×900 下实测的计算样式。
+/* v4.0 视觉（#112）：按 base.org 首页 1:1 复刻，数值取自 2026-12-18 在 1440×900 下实测的计算样式和着色器参数。
    原站专有字体 baseSans 不能用，西文换仓库已有的 Geist，中文回落苹方。只做电脑版，不加窄屏断点。
    全部样式挂在 .v4-root 下，不影响 v3 页面。 */
 .v4-root {
   --v4-blue: #0000ff;
-  --v4-cursor: #2f4bff;
+  --v4-cursor: #0052ff;
   --v4-black: #000;
   --v4-fg: #111;
   --v4-fg-2: #3a3a3a;
@@ -19,27 +19,25 @@
   font-size: 16px;
   line-height: 24px;
   font-variant-numeric: normal;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* ---------- 顶部区域：点阵铺在后面 ---------- */
-.v4-top { position: relative; height: 684px; isolation: isolate; }
-.v4-top-plain { height: auto; min-height: 684px; }
-.v4-pixels { position: absolute; inset: 0 0 auto 0; width: 100%; z-index: -1; pointer-events: none; display: block; }
+/* ---------- 一屏布局：上下留白按窗口高度伸缩 ----------
+   固定部分（顶栏、主视觉、搜索框、滚动带）共 459px；四段留白按原站 145 : 86 : 86 : 84 分剩下的高度，
+   前三段到原站数值就不再变大。900 高时各元素位置和原站去掉通告条后一致，再矮就等比收紧，始终不用往下滑。 */
+.v4-screen { height: 100vh; min-height: 600px; display: flex; flex-direction: column; overflow: hidden; }
+.v4-stage { position: relative; flex: 317 1 auto; max-height: 684px; display: flex; flex-direction: column; isolation: isolate; }
+.v4-space { display: block; flex-basis: 0; }
+.v4-space-top { flex-grow: 145; max-height: 145px; }
+.v4-space-mid { flex-grow: 86; max-height: 86px; }
+.v4-space-bottom { flex-grow: 84; }
 
-/* 通告条 */
-.v4-banner { position: relative; height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px;
-  background: rgb(247 247 247 / 0.55); border-bottom: 1px solid rgb(222 222 222 / 0.7); }
-.v4-banner-text { font-size: 14px; line-height: 20px; letter-spacing: -0.01em; color: var(--v4-fg); }
-.v4-banner-sep { width: 1px; height: 14px; background: #dcdcdc; margin: 0 4px; }
-.v4-banner-link { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; line-height: 20px; letter-spacing: -0.01em; color: var(--v4-blue); }
-.v4-banner-link svg { transition: transform 150ms ease; }
-.v4-banner-link:hover svg { transform: translateX(2px); }
-.v4-banner-close { position: absolute; right: 20px; top: 50%; translate: 0 -50%; width: 24px; height: 24px; display: grid; place-items: center;
-  border-radius: 6px; color: var(--v4-muted); transition: background-color 150ms ease, color 150ms ease; }
-.v4-banner-close:hover { background: rgb(0 0 0 / 0.05); color: var(--v4-fg); }
+/* 点阵铺满顶栏到搜索框这一段，底边 60px 渐隐 */
+.v4-pixels { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; display: block;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 60px), transparent); }
 
 /* 顶栏 */
-.v4-header { position: relative; max-width: 1200px; height: 64px; margin: 0 auto; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; }
+.v4-header { position: relative; flex: none; width: 100%; max-width: 1200px; height: 64px; margin: 0 auto; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; }
 .v4-logo { width: 28px; height: 28px; border-radius: 2px; background: var(--v4-blue); transition: opacity 150ms ease; }
 .v4-logo:hover { opacity: 0.85; }
 .v4-nav { position: absolute; left: 50%; top: 15px; translate: -50% 0; display: flex; z-index: 10; }
@@ -47,8 +45,8 @@
   opacity: 0; pointer-events: none; transition: transform 200ms var(--v4-ease), width 200ms var(--v4-ease), opacity 150ms ease; }
 .v4-pill.instant { transition: opacity 150ms ease; }
 .v4-pill.on { opacity: 1; }
-.v4-nav-item { position: relative; z-index: 1; height: 34px; display: flex; align-items: center; gap: 4px; padding: 6px 12px;
-  font-size: 15px; line-height: 21px; color: var(--v4-fg); border-radius: 8px; outline: none; }
+.v4-nav-item { position: relative; z-index: 1; height: 34.4px; display: flex; align-items: center; gap: 4px; padding: 6px 12px;
+  font-size: 16px; line-height: 22.4px; color: var(--v4-fg); border-radius: 999px; outline: none; }
 .v4-nav-item:focus-visible { outline: 2px solid #5b7cff; outline-offset: 2px; }
 .v4-chevron { opacity: 0.5; transition: opacity 200ms ease; }
 .v4-chevron path { transition: d 200ms ease; }
@@ -71,34 +69,36 @@
 .v4-menu-desc { font-size: 14px; line-height: 20px; letter-spacing: -0.01em; color: var(--v4-muted); }
 
 /* 右侧主按钮 */
-.v4-cta { height: 34px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px 1px 14px; border-radius: 999px;
-  background: var(--v4-blue); color: #fff; font-size: 15px; line-height: 21px; transition: background-color 150ms ease, scale 150ms ease; }
-.v4-cta:hover { background: #0000d9; }
-.v4-cta:active { scale: 0.97; }
+.v4-cta { height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px 1px; border-radius: 999px;
+  background: var(--v4-blue); color: #fff; font-size: 14px; line-height: 20px; letter-spacing: -0.01em; transition: background-color 150ms ease; }
+.v4-cta:hover { background: #0000cc; }
+.v4-cta-arrow { transition: transform 300ms ease-out; }
+.v4-cta-shaft { transition: stroke-dashoffset 300ms ease-out; }
+.v4-cta:hover .v4-cta-arrow { transform: translateX(3px); }
+.v4-cta:hover .v4-cta-shaft { stroke-dashoffset: 0; }
 
 /* ---------- 主视觉 ---------- */
-.v4-hero { position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 145px; text-align: center; }
+.v4-hero { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .v4-title { font-size: 56px; line-height: 64px; font-weight: 400; letter-spacing: -0.04em; color: var(--v4-black); text-wrap: balance; }
 .v4-sub { margin-top: 16px; font-size: 20px; line-height: 28px; letter-spacing: -0.025em; color: var(--v4-muted); }
 .v4-actions { margin-top: 30px; display: flex; gap: 16px; }
 .v4-btn { height: 48px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 15px; line-height: 21px;
-  transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, scale 150ms ease; }
-.v4-btn:active { scale: 0.97; }
-.v4-btn-primary { gap: 8px; padding: 0 20px 0 16px; background: var(--v4-blue); color: #fff; }
-.v4-btn-primary:hover { background: #0000d9; }
-.v4-btn-square { width: 24px; height: 24px; display: grid; place-items: center; }
-.v4-btn-square::before { content: ""; width: 16px; height: 16px; border-radius: 2px; background: #fff; }
-.v4-btn-secondary { padding: 0 20px; background: #fff; color: var(--v4-fg-2); box-shadow: inset 0 0 0 1px var(--v4-line); }
-.v4-btn-secondary:hover { background: #f7f7f7; }
-.v4-soon { padding-bottom: 120px; }
+  user-select: none; transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, padding 150ms ease, opacity 150ms ease, scale 150ms ease; }
+.v4-btn:active { scale: 0.97; transition-duration: 200ms; transition-timing-function: cubic-bezier(0, 0, 0.2, 1); }
+.v4-btn-primary { gap: 6px; padding: 0 20px 0 16px; background: var(--v4-blue); color: #fff; }
+.v4-btn-primary:hover, .v4-btn-primary:active { background: #002982; }
+.v4-btn-icon { flex: none; width: 24px; height: 0; display: inline-flex; align-items: center; justify-content: center; overflow: visible; }
+.v4-btn-square { flex: none; display: block; width: 18px; height: 18px; border-radius: 2px; background: #fff; }
+.v4-btn-secondary { gap: 4px; padding: 0 20px; background: #fff; color: var(--v4-fg-2); box-shadow: inset 0 0 0 1px var(--v4-line); }
+.v4-btn-secondary:hover, .v4-btn-secondary:active { background: #f8f8f8; }
 
 /* 搜索框：照原站「复制指令」框 */
-.v4-search-row { margin-top: 86px; }
-.v4-search { width: 552px; height: 53px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-radius: 12px;
+.v4-search-row { flex: none; display: flex; justify-content: center; }
+.v4-search { width: 551px; height: 53px; display: flex; align-items: center; padding: 0 16px; border-radius: 12px;
   border: 1px solid var(--v4-line); background: #fff; transition: border-color 150ms ease; cursor: text; }
 .v4-search:hover, .v4-search:focus-within { border-color: var(--v4-muted); }
-.v4-search-icon { flex: none; color: var(--v4-fg-2); }
-.v4-search-caret { flex: none; margin-left: 4px; font-family: var(--v4-mono); font-size: 17px; color: var(--v4-blue); }
+.v4-search-icon { flex: none; margin-right: 8px; color: var(--v4-fg-2); }
+.v4-search-caret { flex: none; margin-right: 10px; font-family: var(--v4-mono); font-size: 17px; line-height: 25px; color: var(--v4-cursor); }
 .v4-search-field { position: relative; flex: 1; min-width: 0; height: 51px; display: flex; align-items: center; }
 .v4-search-field input { width: 100%; height: 100%; border: 0; outline: none; background: transparent; padding: 0;
   font-family: var(--v4-mono); font-size: 17px; color: var(--v4-fg-2); caret-color: var(--v4-cursor); }
@@ -114,10 +114,10 @@
 @keyframes v4-cursor-on { 0%, 100% { opacity: 1; } }
 @keyframes v4-cursor-in { 0% { opacity: 0; } }
 @keyframes v4-cursor-blink { 0% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes v4-glow { 0%, 100% { text-shadow: none; } 40% { text-shadow: 0 0 18px rgb(47 75 255 / 0.35); } }
+@keyframes v4-glow { 0%, 100% { text-shadow: none; } 40% { text-shadow: 0 0 18px rgb(0 82 255 / 0.35); } }
 
 /* ---------- 滚动带 ---------- */
-.v4-strip { max-width: 1200px; margin: 0 auto; padding: 40px 32px 80px; display: flex; flex-direction: column; align-items: center; }
+.v4-strip { flex: none; width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 32px; display: flex; flex-direction: column; align-items: center; }
 .v4-strip-label { font-size: 14px; line-height: 20px; letter-spacing: -0.01em; color: var(--v4-muted); }
 .v4-marquee { position: relative; width: 100%; margin-top: 16px; overflow: hidden; opacity: 0.7;
   mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent); }
@@ -132,5 +132,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .v4-marquee-track, .v4-char, .v4-char::before, .v4-cursor, .v4-search-glow { animation: none; }
-  .v4-pill, .v4-menu, .v4-chevron path { transition: none; }
+  .v4-pill, .v4-menu, .v4-chevron path, .v4-btn, .v4-cta-arrow, .v4-cta-shaft { transition: none; }
+  .v4-btn:active { scale: 1; }
 }
