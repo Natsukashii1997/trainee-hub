@@ -36,7 +36,7 @@ describe('v4 首页', () => {
     renderHome();
     const nav = screen.getByRole('navigation', { name: '主导航' });
     expect([...nav.querySelectorAll('.v4-nav-item')].map(a => a.textContent)).toEqual(['首页', '分享', '知识', '发现']);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('团队的 AI 工具箱，拿来就能用。');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('一个人的探索，一群人的起点。');
     expect(screen.getByRole('link', { name: '逛逛分享' }).getAttribute('href')).toBe('/v4/share');
     expect(screen.getByRole('link', { name: '上传一个' }).getAttribute('href')).toBe('/v4/share/new');
     expect(screen.getByRole('search').querySelector('input')).toBe(screen.getByLabelText('搜索 Prompt、Skill 或知识'));

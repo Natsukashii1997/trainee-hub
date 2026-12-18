@@ -17,9 +17,9 @@ export default function HomeV4() {
         <span className="v4-space v4-space-top" aria-hidden="true" />
         <section className="v4-hero">
           <h1 className="v4-title">
-            团队的 AI 工具箱，
+            一个人的探索，
             <br />
-            拿来就能用。
+            一群人的起点。
           </h1>
           <p className="v4-sub">好用的 Prompt、Skill 和知识都在这里，搜一下就能取用。</p>
           <div className="v4-actions">

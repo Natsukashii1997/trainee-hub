@@ -18,7 +18,7 @@ function Glyph() {
   // 3×3 的小像素块，呼应背景点阵
   const on = [0, 2, 4, 6, 8];
   return (
-    <svg className="v4-marquee-glyph" viewBox="0 0 15 15" width="18" height="18" aria-hidden="true">
+    <svg className="v4-marquee-glyph" viewBox="0 0 15 15" width="16" height="16" aria-hidden="true">
       {on.map(i => <rect key={i} x={(i % 3) * 5} y={Math.floor(i / 3) * 5} width="4" height="4" rx="0.5" />)}
     </svg>
   );

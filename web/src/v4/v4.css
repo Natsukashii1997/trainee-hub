@@ -10,7 +10,7 @@
   --v4-fg-2: #3a3a3a;
   --v4-muted: #6f6f6f;
   --v4-line: #efefef;
-  --v4-sans: "Geist Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --v4-sans: "Geist Sans", "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", sans-serif;
   --v4-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
   --v4-ease: cubic-bezier(0.22, 1, 0.36, 1);
   min-height: 100vh;
@@ -85,7 +85,7 @@
 
 /* ---------- 主视觉 ---------- */
 .v4-hero { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; text-align: center; }
-.v4-title { font-size: 56px; line-height: 64px; font-weight: 400; letter-spacing: -0.04em; color: var(--v4-black); text-wrap: balance; }
+.v4-title { font-size: 56px; line-height: 64px; font-weight: 300; letter-spacing: -0.03em; color: var(--v4-black); text-wrap: balance; }
 .v4-sub { margin-top: 16px; font-size: 20px; line-height: 28px; letter-spacing: -0.025em; color: var(--v4-muted); }
 .v4-actions { margin-top: 30px; display: flex; gap: 16px; filter: drop-shadow(0 0 80px #fff); }
 .v4-btn { height: 48px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 15px; line-height: 21px; outline: none;
@@ -132,7 +132,7 @@
   mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent); }
 .v4-marquee-track { display: flex; width: max-content; animation: v4-marquee var(--v4-marquee-dur, 30s) linear infinite; }
 .v4-marquee-group { display: flex; flex: none; align-items: center; gap: 40px; padding-right: 40px; height: 56px; }
-.v4-marquee-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 24px; line-height: 32px; font-weight: 600;
+.v4-marquee-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 20px; line-height: 28px; font-weight: 500;
   letter-spacing: -0.02em; color: var(--v4-fg-2); outline: none; transition: color 150ms ease; }
 .v4-marquee-item:hover { color: var(--v4-blue); }
 .v4-marquee-item:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; border-radius: 6px; }
