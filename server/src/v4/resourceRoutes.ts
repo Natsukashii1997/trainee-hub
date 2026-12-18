@@ -1,0 +1,158 @@
+// v4.0 资源库接口（issue #107）：解析路径、校验请求体，再交给 resources.ts。调用前已确认登录。
+import type http from 'node:http';
+import type pg from 'pg';
+import { readJson, send } from '../http.ts';
+import {
+  addVersion, ApiError, changeStatus, createResource, editResource, getResource, getVersion, listCommon, listMine, listPublished,
+  type ResourceInput, setFavorite, TAGS, useResource, type VersionInput,
+} from './resources.ts';
+import type { Member } from './session.ts';
+
+type Body = Record<string, unknown>;
+const bad = (message: string) => new ApiError(400, message);
+
+function text(body: Body, key: string, label: string, max: number, required: boolean): string {
+  const v = body[key] ?? '';
+  if (typeof v !== 'string') throw bad(`${label}要是文字`);
+  const s = v.trim();
+  if (required && !s) throw bad(`${label}不能为空`);
+  if (s.length > max) throw bad(`${label}最多 ${max} 个字`);
+  return s;
+}
+
+function resourceInput(body: Body): ResourceInput {
+  const tags = body.tags ?? [];
+  if (!Array.isArray(tags) || tags.some(t => typeof t !== 'string')) throw bad('用途标签要是文字列表');
+  const unique = [...new Set(tags as string[])];
+  if (unique.length > 3) throw bad('用途标签最多选 3 个');
+  const unknown = unique.find(t => !(TAGS as readonly string[]).includes(t));
+  if (unknown) throw bad(`没有「${unknown}」这个用途标签，只能从 ${TAGS.join('、')} 里选`);
+  const original = body.original ?? false;
+  if (typeof original !== 'boolean') throw bad('原创标识要是 true 或 false');
+  return { title: text(body, 'title', '标题', 100, true), summary: text(body, 'summary', '一句话介绍', 300, true), tags: unique, original };
+}
+
+function versionInput(body: Body): VersionInput {
+  const content = body.content;
+  if (typeof content !== 'string' || !content.trim()) throw bad('正文不能为空');
+  if (content.length > 50000) throw bad('正文最多 50000 个字');
+  return {
+    content,
+    exampleInput: text(body, 'exampleInput', '效果样例的输入', 5000, false),
+    exampleOutput: text(body, 'exampleOutput', '效果样例的输出', 20000, false),
+    changelog: text(body, 'changelog', '更新说明', 500, false),
+  };
+}
+
+async function bodyOf(req: http.IncomingMessage): Promise<Body> {
+  const body = await readJson(req, 256 * 1024);
+  if (!body) throw bad('请求体要是 JSON 对象，最大 256 KB');
+  return body;
+}
+
+function listFilter(url: URL, limit: number) {
+  const type = url.searchParams.get('type') ?? undefined;
+  const tag = url.searchParams.get('tag') ?? undefined;
+  const q = url.searchParams.get('q')?.trim() || undefined;
+  if (type && type !== 'prompt' && type !== 'skill') throw bad('类型只能是 prompt 或 skill');
+  if (tag && !(TAGS as readonly string[]).includes(tag)) throw bad(`没有「${tag}」这个用途标签`);
+  if (q && q.length > 100) throw bad('搜索词最多 100 个字');
+  return { type, tag, q, limit };
+}
+
+const ID = '([0-9a-f-]{36})';
+const ROUTES: [string, RegExp][] = [
+  ['list', /^\/api\/v4\/resources$/],
+  ['mine', /^\/api\/v4\/resources\/mine$/],
+  ['latest', /^\/api\/v4\/home\/latest$/],
+  ['common', /^\/api\/v4\/me\/common$/],
+  ['one', new RegExp(`^/api/v4/resources/${ID}$`)],
+  ['action', new RegExp(`^/api/v4/resources/${ID}/(publish|unpublish|restore|edit|versions|use)$`)],
+  ['version', new RegExp(`^/api/v4/resources/${ID}/versions/(\\d{1,6})$`)],
+  ['favorite', new RegExp(`^/api/v4/favorites/${ID}$`)],
+];
+
+/** 处理了返回 true；路径不归资源库管返回 false（由上层回 404） */
+export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, member: Member): Promise<boolean> {
+  const method = req.method ?? 'GET';
+  let name = '';
+  let match: RegExpMatchArray | null = null;
+  for (const [n, re] of ROUTES) {
+    match = url.pathname.match(re);
+    if (match) {
+      name = n;
+      break;
+    }
+  }
+  if (!match) {
+    // 不像编号的资源路径当作不存在，不交给数据库
+    if (/^\/api\/v4\/(resources|favorites)\//.test(url.pathname)) {
+      send(res, 404, { error: '没有这个资源，或你没有权限查看' });
+      return true;
+    }
+    return false;
+  }
+  const allow = (...methods: string[]) => {
+    if (!methods.includes(method)) throw new ApiError(405, `只支持 ${methods.join('、')}`);
+  };
+  try {
+    const id = match[1];
+    switch (name) {
+      case 'list':
+        if (method === 'POST') {
+          const body = await bodyOf(req);
+          if (body.type === 'skill') throw bad('Skill 上传还没开放：这一版只收 Prompt，Skill 要等安全扫描上线（PRD 第 5.1 节）');
+          if (body.type !== 'prompt') throw bad('类型只能是 prompt');
+          send(res, 201, { resource: await createResource(pool, member, 'prompt', resourceInput(body), versionInput(body)) });
+          break;
+        }
+        allow('GET');
+        send(res, 200, { resources: await listPublished(pool, member, listFilter(url, 50)) });
+        break;
+      case 'mine':
+        allow('GET');
+        send(res, 200, { resources: await listMine(pool, member) });
+        break;
+      case 'latest':
+        allow('GET');
+        send(res, 200, { resources: await listPublished(pool, member, { limit: 12 }) });
+        break;
+      case 'common':
+        allow('GET');
+        send(res, 200, { resources: await listCommon(pool, member) });
+        break;
+      case 'one':
+        allow('GET');
+        send(res, 200, { resource: await getResource(pool, member, id) });
+        break;
+      case 'version':
+        allow('GET');
+        send(res, 200, { version: await getVersion(pool, member, id, Number(match[2])) });
+        break;
+      case 'favorite':
+        allow('PUT', 'DELETE');
+        await setFavorite(pool, member, id, method === 'PUT');
+        send(res, 200, { ok: true });
+        break;
+      case 'action': {
+        allow('POST');
+        const action = match[2];
+        const body = await bodyOf(req);
+        if (action === 'versions') send(res, 201, { version: await addVersion(pool, member, id, versionInput(body)) });
+        else if (action === 'edit') send(res, 200, { resource: await editResource(pool, member, id, resourceInput(body)) });
+        else if (action === 'use') {
+          if (body.method !== 'copy' && body.method !== 'form') throw bad('取用方式只能是 copy 或 form');
+          send(res, 200, await useResource(pool, member, id, body.method));
+        } else {
+          const reason = action === 'unpublish' ? text(body, 'reason', '下架原因', 500, false) : '';
+          send(res, 200, { resource: await changeStatus(pool, member, id, action as 'publish' | 'unpublish' | 'restore', reason) });
+        }
+        break;
+      }
+    }
+  } catch (e) {
+    if (e instanceof ApiError) send(res, e.status, { error: e.message });
+    else throw e;
+  }
+  return true;
+}
