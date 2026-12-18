@@ -1,17 +1,18 @@
 # 管培生工作台（trainee-hub） 协作约定（Codex / Claude 必读）
 
-管培生团队的工作台：把培养路径、飞书资料、AI 资产与贡献聚合在一处，给管培生、带教人和管理员日常使用，以后可扩展到全公司。进入顺序：本文件 → [CURRENT.md](CURRENT.md)（当前状态与唯一下一步）。需求以 [docs/PRD.md](docs/PRD.md) 为准。所有面向用户的文字用简体中文。本文件只放怎么开始和做什么事之前读哪份；操作细节在 [docs/OPERATIONS.md](docs/OPERATIONS.md)，按需读对应一节。
+团队的 AI 资源分享平台（2026-12-18 起，PRD v4.0）：分享 Prompt 和 Skill、获取企业知识和问答记录、发现 AI 资讯和开源项目；管培生在飞书里向 Agent 提问，在网站上搜索、取用、上传。进入顺序：本文件 → [CURRENT.md](CURRENT.md)（当前状态与唯一下一步）。需求以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 为准；现有代码还是按 v3.0 写的，代码按 v4.0 阶段 0 改造前，下表里指向 PRD.md、总纲、页面清单的几行只用来理解现有代码。所有面向用户的文字用简体中文。本文件只放怎么开始和做什么事之前读哪份；操作细节在 [docs/OPERATIONS.md](docs/OPERATIONS.md)，按需读对应一节。
 
 ## 做什么事之前读哪份
 
 | 要做的事 | 先读 |
 |---|---|
-| 改需求、加功能 | 先读 [docs/PRD-v3.0-总纲.md](docs/PRD-v3.0-总纲.md)（v3.0 的方向、范围、阶段，冲突时以它为准）；再读 [docs/PRD.md](docs/PRD.md)（文首对照表写明各节在 v3.0 下有效、推后还是冻结；上篇是对象、命令、状态边界的依据，下篇「精细规则池」是草案，不实现） |
-| 写后端、加命令或查询 | [docs/PRD.md](docs/PRD.md) 第 4 节业务命令与状态边界、第 13 节数据模型；[docs/骨架验收.md](docs/骨架验收.md) |
-| 做界面、新页面 | 第一阶段按页面推进：顺序和每页的流程见 [总纲 12.2](docs/PRD-v3.0-总纲.md) 与 [docs/页面清单.md](docs/页面清单.md) 文首的 8 页；一页做完、常浩确认后再做下一页。[docs/页面清单.md](docs/页面清单.md)（每页级别 A/B/C、对象、命令）；[docs/PRD.md](docs/PRD.md) 附录 A 视觉规范（V3 柔光）；[web/src/components/README.md](web/src/components/README.md) 组件用法与示例页 `/dev/kit`；视觉基准 [v3-home.html](docs/research/2026-11-06-structure/design/v3-home.html) |
-| 改数据、加规则或查询 | [web/src/data/README.md](web/src/data/README.md)（全部导出与对应 PRD 小节） |
+| 改需求、加功能 | [docs/PRD-v4.0.md](docs/PRD-v4.0.md)（方向、页面、对象、六个功能、开发顺序；第 10 节是还没定的事）。旧的 [PRD-v3.0-总纲](docs/PRD-v3.0-总纲.md) 和 [PRD.md](docs/PRD.md) 已被取代，只用来理解现有代码 |
+| 做 v4.0 的界面 | **先停下问常浩，由他确认整体风格基调后再动手**（常浩 2026-12-18 要求，#104）；换掉 V3 柔光属于换整体风格，按全局规则出三版预览 |
+| 写后端、加命令或查询 | v4.0 的新对象、新接口（资源、版本、收藏、取用记录、知识卡片等）只以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 3–6 节为准，不沿用旧 PRD 的对象、命令和状态。旧 [docs/PRD.md](docs/PRD.md) 第 4、13 节和 [docs/骨架验收.md](docs/骨架验收.md) 只用来看懂、兼容现有代码，不是新需求依据 |
+| 改现有（v3.0）界面 | 第一阶段按页面推进：顺序和每页的流程见 [总纲 12.2](docs/PRD-v3.0-总纲.md) 与 [docs/页面清单.md](docs/页面清单.md) 文首的 8 页；一页做完、常浩确认后再做下一页。[docs/页面清单.md](docs/页面清单.md)（每页级别 A/B/C、对象、命令）；[docs/PRD.md](docs/PRD.md) 附录 A 视觉规范（V3 柔光）；[web/src/components/README.md](web/src/components/README.md) 组件用法与示例页 `/dev/kit`；视觉基准 [v3-home.html](docs/research/2026-11-06-structure/design/v3-home.html) |
+| 改数据、加规则或查询 | [web/src/data/README.md](web/src/data/README.md)（现有代码的全部导出；表里的「PRD」列指旧 PRD，是代码索引，不是 v4.0 的需求依据） |
 | 排障、改脚本、装 launchd 或定时任务 | 先 `grep -n 关键词 docs/LESSONS.md`，再搜全局坑 `/Users/nat/Documents/ChatGPT/个人/work/agent-kit/LESSONS.md` |
-| 加或改用到 AI 的功能、改机器人接口 | 下面「AI 接入」一节；[docs/PRD.md](docs/PRD.md) 第 14、15 节；[docs/机器人接口.md](docs/机器人接口.md) |
+| 加或改用到 AI 的功能、改机器人接口 | v4.0 的 AI 功能以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 11 节为准，问答写入见第 5.3 节。下面「AI 接入」一节、旧 [docs/PRD.md](docs/PRD.md) 第 14、15 节和 [docs/机器人接口.md](docs/机器人接口.md) 描述的是现有代码（`aiAccess.test.ts` 按它们核对），只用来看懂现有接口和配置，旧的带教功能定义不直接沿用 |
 | 用词（里程碑、培养节点、主带教等）；对照 TraineeOS 产品文档；迁移牛马之家带教 | [docs/GLOSSARY.md](docs/GLOSSARY.md)；[决定记录](docs/research/2026-11-14-traineeos/决定记录.md)；[牛马之家迁移对照表](docs/research/2026-11-14-traineeos/牛马之家迁移对照表.md) |
 | 开需求、拆任务、实现、审查 | 下面「Agent skills」一节 |
 | 写交接、验收别人的交接 | [docs/templates/handoff.md](docs/templates/handoff.md) 骨架；[OPERATIONS](docs/OPERATIONS.md)「交接写法」「报告与验收」 |
@@ -78,10 +79,18 @@ single-context：根目录 `GLOSSARY.md` 与 `docs/adr/`，用到时再建。见
 
 ## AI 接入
 
-全局规则 P-13 的项目落地。详细规则在 [docs/PRD.md](docs/PRD.md) 第 15 节，界面在管理区「AI 与接入」页（只对管理者显示）。本节、PRD 第 15 节、设置页三处内容一致，改 AI 功能时三处一起改。
+全局规则 P-13 的项目落地。本节分两部分：先写 v4.0 要做的 AI 功能（需求依据），再写现有代码的 AI 接入现状（只描述现状，不是需求）。
 
-- **本应用当前不调用 AI；第一阶段也没有 AI 写入（总纲第 9、12.3 节）。** 默认执行方：无（以后接入时支持 Claude、Codex，现在都是「未启用」）。AI 产出只来自外部的亚古兽（常浩的企业分身），经机器人接口写入草稿、带教审核后生效（PRD v2.1）；答疑答案草稿与机器人接口最小版（#17）为第二阶段候选，当前最小接口仅在演示模式可联调。
-- 功能清单（阶段按 v3.0 总纲 9、12.3 标；B = 可交互原型，C = 远期，见 PRD 第 15 节）：
+### v4.0 要做的 AI 功能（需求依据）
+
+以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 11 节为准，这里只列名字：Skill 上架信息补全、Skill 扫描里的语义判断（只能把结果往上调）、Prompt 变量建议、飞书收录内容提取、飞书答疑。执行方在设置里可切换 Claude / Codex（飞书两项由企业 Agent 负责），所有 AI 产出要有人确认才生效。代码按 v4.0 改造时，下面的「现状」部分、设置页「AI 与接入」页、`web/src/data/aiAccess.ts` 及其测试一起改成 v4.0 的清单。
+
+### 现有代码（v3.0）的 AI 接入现状（只描述现状，不是 v4.0 需求）
+
+下面的内容和现有代码、设置页一致，`web/src/data/aiAccess.test.ts` 按它核对。功能清单里的带教类功能（推荐 AI 资产、带教反馈草稿、轻测等）属于 v3.0，v4.0 不再推进，不要照着实现；详细规则在旧 [docs/PRD.md](docs/PRD.md) 第 15 节，界面在管理区「AI 与接入」页（只对管理者显示）。
+
+- **本应用当前不调用 AI；v3.0 第一阶段也没有 AI 写入（旧总纲第 9、12.3 节）。** 默认执行方：无（以后接入时支持 Claude、Codex，现在都是「未启用」）。AI 产出只来自外部的亚古兽（常浩的企业分身），经机器人接口写入草稿、带教审核后生效（PRD v2.1）；答疑答案草稿与机器人接口最小版（#17）为第二阶段候选，当前最小接口仅在演示模式可联调。
+- 现有代码里的功能清单（阶段按 v3.0 总纲 9、12.3 标；B = 可交互原型，C = 远期，见旧 PRD 第 15 节；v4.0 不再推进）：
 
 | 功能 | 级别 | 执行方 | 接入方式 | 读哪些数据 | 产出写到哪里 |
 |---|---|---|---|---|---|
@@ -93,7 +102,7 @@ single-context：根目录 `GLOSSARY.md` 与 `docs/adr/`，用到时再建。见
 
 - 对外开放：带教机器人接口（HTTP 接口，不是 MCP），对亚古兽开放；读写范围见 PRD 第 14 节，按密钥的权限范围逐项开；在「AI 与接入」页吊销密钥即关闭。
 - 数据对象：AI 资产库（人工贡献、管理者审核，不是 AI 产出）；Tidings 入口（只跳转，不取数据）。
-- 硬性要求：AI 产出必须带执行方、接入方式、模型、时间、审核人的留痕，缺执行方的接口拒收；密钥只存哈希，页面只显示「已配置 / 未配置」，不进仓库；以后新加 AI 功能，默认同时支持 Claude 和 Codex，执行方不可用时直接报错、指向设置页，不自动换家（PRD 15.4）。
+- 硬性要求（v3.0 和 v4.0 都适用）：AI 产出必须带执行方、接入方式、模型、时间、审核人的留痕，缺执行方的接口拒收；密钥只存哈希，页面只显示「已配置 / 未配置」，不进仓库；以后新加 AI 功能，默认同时支持 Claude 和 Codex，执行方不可用时直接报错、指向设置页，不自动换家（PRD 15.4）。
 
 ## 交接格式
 
