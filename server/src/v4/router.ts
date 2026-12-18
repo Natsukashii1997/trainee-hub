@@ -80,8 +80,9 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
   }
   if (pathname === '/api/v4/auth/logout') {
     if (method !== 'POST') return send(res, 405, { error: '只支持 POST' });
-    await revokeSession(pool, cookieOf(req, cookieName(SESSION_COOKIE, isSecure(deps.config))));
-    res.setHeader('set-cookie', sessionCookie('', isSecure(deps.config), 0));
+    // 不靠当前配置推断 cookie 名：配置丢了（或从 http 换到 https）时，之前发的会话也要能吊销、能清掉
+    for (const secure of [true, false]) await revokeSession(pool, cookieOf(req, cookieName(SESSION_COOKIE, secure)));
+    res.setHeader('set-cookie', [sessionCookie('', true, 0), sessionCookie('', false, 0)]);
     return send(res, 200, { ok: true });
   }
 

@@ -41,11 +41,12 @@
 ## v4 阶段 0 · 成员与飞书扫码登录（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已提交，PR 待合并，无需发布）
 
 - 时间：开工 `2026-12-18 18:13`。来由：PRD v4.0 阶段 0「地基」第一块；常浩同意先做不涉及界面的后端（#106）。
-- 改了哪些文件：`server/migrations/0008_v4_member.sql`（新建 `member`、`login_attempt`、`member_session`，v4.0 成员独立于 v3.0 的 `app_user`）；`server/src/v4/feishu.ts`（飞书授权页地址、换令牌、读用户信息，凭据只从环境变量读）；`server/src/v4/session.ts`（一次性 state 与 PKCE、成员建档、会话，库里只存哈希）；`server/src/v4/router.ts`（`/api/v4/auth/feishu/start`、`callback`、`/api/v4/auth/logout`、`/api/v4/me`）；`server/src/http.ts`（回 JSON、读请求体、读 cookie 三个小工具给 v4 用；`app.ts` 里原有的同名函数没挪，推送前检查要求无测试保护的文件只做最小改动）；`server/src/app.ts`（只加 `/api/v4/*` 入口和可注入的飞书客户端，12 行）；`server/src/v4/login.test.ts`（31 条）；`docs/飞书登录.md`；`AGENTS.md` 导航表加一行。
+- 改了哪些文件：`server/migrations/0008_v4_member.sql`（新建 `member`、`login_attempt`、`member_session`，v4.0 成员独立于 v3.0 的 `app_user`）；`server/src/v4/feishu.ts`（飞书授权页地址、换令牌、读用户信息，凭据只从环境变量读）；`server/src/v4/session.ts`（一次性 state 与 PKCE、成员建档、会话，库里只存哈希）；`server/src/v4/router.ts`（`/api/v4/auth/feishu/start`、`callback`、`/api/v4/auth/logout`、`/api/v4/me`）；`server/src/http.ts`（回 JSON、读请求体、读 cookie 三个小工具给 v4 用；`app.ts` 里原有的同名函数没挪，推送前检查要求无测试保护的文件只做最小改动）；`server/src/app.ts`（只加 `/api/v4/*` 入口和可注入的飞书客户端，12 行）；`server/src/v4/login.test.ts`（32 条）；`docs/飞书登录.md`；`AGENTS.md` 导航表加一行。
 - 测试：见 PR 正文（`npm test` 原样结果）。
 - 验证：替身飞书跑完整流程；临时改坏企业校验、去掉 state 一次性限制，各让 1 条测试变红，已还原。
 - 第 1 轮审查（ChatGPT，返修）：P1 登录回调没绑定发起的浏览器（登录 CSRF）→ 加浏览器绑定 cookie `th_login`，state 与绑定都对上才用掉；先补攻击测试跑出红再修，临时去掉比对时 3 条攻击测试变红，已还原。P2 中间态清理、飞书 HTTP 状态单独检查、存储说明更正，一并改了。
-- 第 2 轮审查（ChatGPT，返修）：P1 同名 cookie 注入（兄弟子域写 Domain cookie 混进绑定）→ https 时绑定和会话 cookie 都用 `__Host-` 前缀，同名 cookie 出现不止一次一律当作没有，回调地址非本机必须 https；同一问题在会话 cookie 上也存在，一并修了。先补测试跑出 6 条红再修；临时改回「取第一个同名 cookie」时 3 条测试变红，已还原。真实飞书没有联调：需要常浩建好飞书应用并给出环境变量（docs/飞书登录.md）。
+- 第 2 轮审查（ChatGPT，返修）：P1 同名 cookie 注入（兄弟子域写 Domain cookie 混进绑定）→ https 时绑定和会话 cookie 都用 `__Host-` 前缀，同名 cookie 出现不止一次一律当作没有，回调地址非本机必须 https；同一问题在会话 cookie 上也存在，一并修了。先补测试跑出 6 条红再修；临时改回「取第一个同名 cookie」时 3 条测试变红，已还原。
+- 第 3 轮审查（ChatGPT，通过，受审 `d76218e`）：P2-04 飞书配置丢了时登出读错 cookie 名、吊销不了 `__Host-` 会话 → 合并前补改：登出时两种名字都吊销、都清（补改未复审，见 PR 正文）。真实飞书没有联调：需要常浩建好飞书应用并给出环境变量（docs/飞书登录.md）。
 - 截图：无界面改动。
 - 发布与回读：无需发布。
 - 与授权不一致之处、遗留问题、范围外发现：v4.0 的演示登录（不经飞书的开发用身份）没做，界面开工前再加；会话没有续期，30 天到期要重新扫码。

@@ -383,6 +383,18 @@ describe('会话', () => {
     assert.equal((await call('/api/v4/me', { cookie: a.cookie })).status, 401);
   });
 
+  test('飞书配置丢了也能登出：https 下发的 __Host- 会话照样吊销，两种名字的 cookie 都清', async () => {
+    const r = await login('clo', { clo: user('ou_logout') }, HTTPS);
+    const session = r.setCookie!.split(';')[0];
+    assert.match(session, /^__Host-th_session=/);
+    const out = await call('/api/v4/auth/logout', { method: 'POST', cookie: session, config: null });
+    assert.equal(out.status, 200);
+    const token = decodeURIComponent(session.slice('__Host-th_session='.length));
+    const { rows } = await pool.query('select revoked_at from member_session where token_hash = $1', [sha256hex(token)]);
+    assert.ok(rows[0].revoked_at);
+    assert.equal((await call('/api/v4/me', { cookie: session, config: HTTPS })).status, 401);
+  });
+
   test('过期的会话不认；乱填的 cookie 不认', async () => {
     const a = await login('c10', { c10: user('ou_exp') });
     const token = decodeURIComponent(a.cookie!.split('=')[1]);
