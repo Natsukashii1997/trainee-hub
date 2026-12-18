@@ -38,7 +38,7 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
-## v4 阶段 0 · Skill 上传即用（后端）（2026-12-18，Claude，常浩回复「skill不用这么复杂，就是上传就能用就行，不用审」；已提交，PR 待合并，无需发布）
+## v4 阶段 0 · Skill 上传即用（后端）（2026-12-18，Claude，常浩回复「skill不用这么复杂，就是上传就能用就行，不用审」；已提交，ChatGPT 第 2 轮审查通过，待合并，无需发布）
 
 - 时间：开工 `2026-12-18 21:22`。来由：#109 审查指出 PRD 阶段 0 含 Skill 上传（转 #110）；PRD 原规定 Skill 要扫描才能上架和下载，而规则清单定在阶段 1，阶段 0 的 Skill 只能停在草稿。问常浩后，常浩定：Skill 上传就能用、不用审。
 - 改了哪些文件：`docs/PRD-v4.0.md`（开头加修订记录；第 3、4、5.1、5.6、6、8、10、11 节删掉 Skill 扫描、三档、管理者放行，Skill 效果样例改选填）；`AGENTS.md`（v4 AI 功能清单删掉「Skill 扫描里的语义判断」）；`server/migrations/0010_v4_skill_package.sql`（版本加 `package` 等四列，正文非空改由应用层按类型检查）；`server/src/v4/skillPackage.ts`（文件包校验、下载响应头）；`server/src/v4/resources.ts`（版本内容和类型对得上、Skill 上架不要效果样例、`downloadPackage`）；`server/src/v4/resourceRoutes.ts`（收 skill、`POST /api/v4/resources/:id/download`、带包请求 15 MB 上限）；`server/src/v4/skills.test.ts`（9 条）；`server/src/v4/resources.test.ts`（一条旧断言改名）。

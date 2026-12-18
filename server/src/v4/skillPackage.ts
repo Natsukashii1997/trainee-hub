@@ -19,7 +19,8 @@ const END_LEN = 22;
 /**
  * 只看 ZIP 的目录结构是否完整（#111 审查 TH111-P1-01）：开头是文件头；末尾有目录尾且正好到文件结束；
  * 目录紧挨在目录尾前面，条数对得上；每条目录指向的文件头在、数据没越界。不解压、不校验 CRC。
- * 10 MB 以内用不到 ZIP64，带 ZIP64 标记和分卷的一律不收。不合格返回中文原因。
+ * 10 MB 以内用不到 ZIP64：目录尾里用了 ZIP64 占位值（条数 0xFFFF、目录大小或偏移 0xFFFFFFFF）的不收，分卷的不收；
+ * 只在文件条目的扩展字段里带 ZIP64 信息的小文件照收（目录尾正常就能定位）。不合格返回中文原因。
  */
 export function zipProblem(b: Buffer): string | null {
   if (b.length < 30 + END_LEN || b.readUInt32LE(0) !== LOCAL_SIG) return '文件包要是 ZIP';
