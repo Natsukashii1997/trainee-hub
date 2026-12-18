@@ -248,14 +248,25 @@ describe('取用、收藏、我的常用', () => {
 });
 
 describe('并发：取用与下架、发新版本互不穿插（审查 TH109-P1-01）', () => {
-  /** 另开一个连接锁住资源行，在锁里改状态或换版本；取用请求必须等它提交后再判断 */
+  /** 轮询数据库，直到有别的连接正被 holder 挡住（请求确实卡在锁上），最多等 5 秒 */
+  async function waitUntilBlockedBy(holderPid: number) {
+    for (let i = 0; i < 250; i++) {
+      const { rows } = await pool.query('select exists (select 1 from pg_stat_activity where $1 = any (pg_blocking_pids(pid))) as blocked', [holderPid]);
+      if (rows[0].blocked) return;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.fail('请求没有进入锁等待：资源行锁保护可能失效');
+  }
+
+  /** 另开一个连接锁住资源行，确认请求已在等这把锁，再在锁里改状态或换版本；请求必须等它提交后再判断 */
   async function underLock(id: string, change: (c: pg.PoolClient) => Promise<void>, during: () => Promise<{ status: number; body: Body }>) {
     const c = await pool.connect();
     try {
       await c.query('begin');
       await c.query('select id from resource where id = $1 for update', [id]);
+      const holderPid = (await c.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0].pid;
       const pending = during();
-      await new Promise(r => setTimeout(r, 300));
+      await waitUntilBlockedBy(holderPid);
       await change(c);
       await c.query('commit');
       return await pending;
