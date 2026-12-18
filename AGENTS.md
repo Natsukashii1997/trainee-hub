@@ -84,7 +84,7 @@ single-context：根目录 `GLOSSARY.md` 与 `docs/adr/`，用到时再建。见
 
 ### v4.0 要做的 AI 功能（需求依据）
 
-以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 11 节为准，这里只列名字：Skill 上架信息补全、Skill 扫描里的语义判断（只能把结果往上调）、Prompt 变量建议、飞书收录内容提取、飞书答疑。执行方在设置里可切换 Claude / Codex（飞书两项由企业 Agent 负责），所有 AI 产出要有人确认才生效。代码按 v4.0 改造时，下面的「现状」部分、设置页「AI 与接入」页、`web/src/data/aiAccess.ts` 及其测试一起改成 v4.0 的清单。
+以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 11 节为准，这里只列名字：Skill 上架信息补全、Prompt 变量建议、飞书收录内容提取、飞书答疑。执行方在设置里可切换 Claude / Codex（飞书两项由企业 Agent 负责），所有 AI 产出要有人确认才生效。代码按 v4.0 改造时，下面的「现状」部分、设置页「AI 与接入」页、`web/src/data/aiAccess.ts` 及其测试一起改成 v4.0 的清单。
 
 ### 现有代码（v3.0）的 AI 接入现状（只描述现状，不是 v4.0 需求）
 

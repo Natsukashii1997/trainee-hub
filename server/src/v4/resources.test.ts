@@ -89,7 +89,7 @@ describe('新建与校验', () => {
     assert.equal((await call(null, '/api/v4/resources', 'POST', prompt())).status, 401);
   });
 
-  test('新建是草稿、版本 1，署名默认是自己；Skill 这一版不收', async () => {
+  test('新建是草稿、版本 1，署名默认是自己；Skill 不带文件包不收（上传规则见 skills.test.ts）', async () => {
     const r = await call('alice', '/api/v4/resources', 'POST', prompt());
     assert.equal(r.status, 201);
     const res = r.body.resource as Body;
@@ -98,7 +98,7 @@ describe('新建与校验', () => {
     assert.equal((res.version as Body).no, 1);
     const skill = await call('alice', '/api/v4/resources', 'POST', prompt({ type: 'skill' }));
     assert.equal(skill.status, 400);
-    assert.match(String(skill.body.error), /Skill/);
+    assert.match(String(skill.body.error), /文件包/);
   });
 
   test('标题、介绍、正文必填；标签只能是八个用途之一、最多三个', async () => {
