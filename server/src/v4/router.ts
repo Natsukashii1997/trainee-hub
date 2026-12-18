@@ -4,6 +4,7 @@
 import type http from 'node:http';
 import type pg from 'pg';
 import { cookieOf, send } from '../http.ts';
+import { handleResources } from './resourceRoutes.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
 import {
   browserHasPendingLogin, consumeLogin, cookieName, createSession, LOGIN_COOKIE, loginCookie, memberOfSession, revokeSession, SESSION_COOKIE, sessionCookie,
@@ -93,5 +94,6 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     return send(res, 200, { me: member });
   }
+  if (await handleResources(pool, req, res, url, member)) return;
   return send(res, 404, { error: '没有这个接口' });
 }

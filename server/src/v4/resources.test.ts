@@ -1,0 +1,340 @@
+// v4.0 Prompt 资源库的测试（issue #107）：状态与可见性、发布条件、版本、取用、收藏、我的常用、下架与恢复。
+// 连真测试库；成员和会话直接建，不走飞书。和其他后端测试用同一把测试锁。
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import type pg from 'pg';
+import { createApp } from '../app.ts';
+import { createPool } from '../db.ts';
+import { migrate } from '../migrate.ts';
+import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
+import { createSession, SESSION_COOKIE, upsertMember } from './session.ts';
+
+const url = process.env.TEST_DATABASE_URL;
+const refused = checkTestUrl(url);
+if (refused) throw new Error(`不清库，停止测试：${refused}`);
+
+const TEST_LOCK = 5_320_002;
+let pool: pg.Pool;
+let lockClient: pg.PoolClient;
+const cookies: Record<string, string> = {};
+const ids: Record<string, string> = {};
+
+async function addMember(key: string, isAdmin = false) {
+  const m = (await upsertMember(pool, { openId: `ou_${key}`, unionId: null, tenantKey: 't', name: `成员${key}`, avatarUrl: null }, isAdmin))!;
+  ids[key] = m.id;
+  cookies[key] = `${SESSION_COOKIE}=${encodeURIComponent(await createSession(pool, m.id))}`;
+}
+
+before(async () => {
+  pool = createPool(url);
+  lockClient = await pool.connect();
+  const wrong = await checkConnectedTestDb(lockClient);
+  if (wrong) throw new Error(`不清库，停止测试：${wrong}`);
+  await lockClient.query('select pg_advisory_lock($1)', [TEST_LOCK]);
+  await lockClient.query('drop schema public cascade; create schema public');
+  await migrate(pool);
+  await addMember('alice');
+  await addMember('bob');
+  await addMember('admin', true);
+});
+after(async () => {
+  await lockClient.query('select pg_advisory_unlock($1)', [TEST_LOCK]);
+  lockClient.release();
+  await pool.end();
+});
+
+type Body = Record<string, unknown>;
+async function call(who: string | null, path: string, method = 'GET', body?: unknown): Promise<{ status: number; body: Body }> {
+  const server = createApp(pool, { feishu: { config: null } });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const headers: Record<string, string> = {};
+    if (who) headers.cookie = cookies[who];
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as Body };
+  } finally {
+    server.close();
+  }
+}
+
+const prompt = (over: Body = {}): Body => ({
+  type: 'prompt',
+  title: '经营分析助手',
+  summary: '填几个空就能出一份经营分析',
+  tags: ['调研与分析'],
+  original: true,
+  content: '你是一名经营分析师，请分析{{分析对象}}在{{时间范围}}的{{核心指标}}。',
+  exampleInput: '分析对象：大学辅导',
+  exampleOutput: '结论：试听转化率下降主要来自……',
+  ...over,
+});
+
+async function create(who: string, over: Body = {}) {
+  const r = await call(who, '/api/v4/resources', 'POST', prompt(over));
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return (r.body.resource as { id: string }).id;
+}
+async function publish(who: string, id: string) {
+  const r = await call(who, `/api/v4/resources/${id}/publish`, 'POST', {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+}
+const listIds = (r: { body: Body }) => (r.body.resources as { id: string }[]).map(x => x.id);
+
+describe('新建与校验', () => {
+  test('没登录一律 401', async () => {
+    assert.equal((await call(null, '/api/v4/resources')).status, 401);
+    assert.equal((await call(null, '/api/v4/resources', 'POST', prompt())).status, 401);
+  });
+
+  test('新建是草稿、版本 1，署名默认是自己；Skill 这一版不收', async () => {
+    const r = await call('alice', '/api/v4/resources', 'POST', prompt());
+    assert.equal(r.status, 201);
+    const res = r.body.resource as Body;
+    assert.equal(res.status, 'draft');
+    assert.equal(res.authorName, '成员alice');
+    assert.equal((res.version as Body).no, 1);
+    const skill = await call('alice', '/api/v4/resources', 'POST', prompt({ type: 'skill' }));
+    assert.equal(skill.status, 400);
+    assert.match(String(skill.body.error), /Skill/);
+  });
+
+  test('标题、介绍、正文必填；标签只能是八个用途之一、最多三个', async () => {
+    for (const bad of [{ title: '' }, { summary: '' }, { content: '' }, { tags: ['随便'] }, { tags: ['写作与表达', '数据处理', '产品与设计', '编程与开发'] }, { tags: '写作与表达' }, { original: 'yes' }]) {
+      const r = await call('alice', '/api/v4/resources', 'POST', prompt(bad));
+      assert.equal(r.status, 400, JSON.stringify(bad));
+    }
+  });
+});
+
+describe('状态与可见性', () => {
+  test('草稿只有所有者和管理者看得到，不进列表；别人看是 404', async () => {
+    const id = await create('alice');
+    assert.equal((await call('alice', `/api/v4/resources/${id}`)).status, 200);
+    assert.equal((await call('admin', `/api/v4/resources/${id}`)).status, 200);
+    assert.equal((await call('bob', `/api/v4/resources/${id}`)).status, 404);
+    assert.ok(!listIds(await call('bob', '/api/v4/resources')).includes(id));
+    assert.ok(!listIds(await call('alice', '/api/v4/resources')).includes(id));
+    assert.ok(listIds(await call('alice', '/api/v4/resources/mine')).includes(id));
+  });
+
+  test('没有效果样例输出不能上架；只有所有者能上架', async () => {
+    const id = await create('alice', { exampleOutput: '' });
+    const r = await call('alice', `/api/v4/resources/${id}/publish`, 'POST', {});
+    assert.equal(r.status, 409);
+    assert.match(String(r.body.error), /效果样例/);
+    const id2 = await create('alice');
+    assert.equal((await call('bob', `/api/v4/resources/${id2}/publish`, 'POST', {})).status, 404);
+    assert.equal((await call('admin', `/api/v4/resources/${id2}/publish`, 'POST', {})).status, 403);
+  });
+
+  test('上架后全员可见、进列表和最近上新，可按类型、标签、关键词筛', async () => {
+    const id = await create('alice', { title: '周报润色', tags: ['写作与表达'] });
+    await publish('alice', id);
+    assert.equal((await call('bob', `/api/v4/resources/${id}`)).status, 200);
+    assert.ok(listIds(await call('bob', '/api/v4/resources')).includes(id));
+    assert.ok(listIds(await call('bob', `/api/v4/resources?tag=${encodeURIComponent('写作与表达')}`)).includes(id));
+    assert.ok(!listIds(await call('bob', `/api/v4/resources?tag=${encodeURIComponent('数据处理')}`)).includes(id));
+    assert.ok(listIds(await call('bob', `/api/v4/resources?q=${encodeURIComponent('润色')}`)).includes(id));
+    assert.ok(!listIds(await call('bob', '/api/v4/resources?type=skill')).includes(id));
+    assert.equal(listIds(await call('bob', '/api/v4/home/latest'))[0], id);
+    assert.equal((await call('bob', '/api/v4/resources?tag=xx')).status, 400);
+  });
+
+  test('下架：所有者或管理者可以，别人不行；下架后别人看不到，不退回草稿，可以恢复；都留痕', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/unpublish`, 'POST', {})).status, 403);
+    const off = await call('admin', `/api/v4/resources/${id}/unpublish`, 'POST', { reason: '内容重复' });
+    assert.equal(off.status, 200);
+    assert.equal((off.body.resource as Body).status, 'unpublished');
+    assert.equal((await call('bob', `/api/v4/resources/${id}`)).status, 404);
+    assert.ok(!listIds(await call('bob', '/api/v4/resources')).includes(id));
+    assert.equal((await call('alice', `/api/v4/resources/${id}`)).status, 200);
+    assert.equal((await call('alice', `/api/v4/resources/${id}/publish`, 'POST', {})).status, 409);
+    const back = await call('alice', `/api/v4/resources/${id}/restore`, 'POST', {});
+    assert.equal((back.body.resource as Body).status, 'published');
+    assert.equal((await call('bob', `/api/v4/resources/${id}`)).status, 200);
+    const { rows } = await pool.query('select action, reason, actor_id from resource_event where resource_id = $1 order by created_at', [id]);
+    assert.deepEqual(rows.map(r => r.action), ['create', 'publish', 'unpublish', 'restore']);
+    assert.equal(rows[2].reason, '内容重复');
+    assert.equal(rows[2].actor_id, ids.admin);
+  });
+
+  test('草稿不能下架，已上架不能再上架', async () => {
+    const id = await create('alice');
+    assert.equal((await call('alice', `/api/v4/resources/${id}/unpublish`, 'POST', {})).status, 409);
+    await publish('alice', id);
+    assert.equal((await call('alice', `/api/v4/resources/${id}/publish`, 'POST', {})).status, 409);
+    assert.equal((await call('alice', `/api/v4/resources/${id}/restore`, 'POST', {})).status, 409);
+  });
+});
+
+describe('版本与编辑', () => {
+  test('新版本编号递增、成为当前版本，旧版本还能查；只有所有者能发新版本和改信息', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    const v2 = await call('alice', `/api/v4/resources/${id}/versions`, 'POST', { content: '第二版正文', exampleOutput: '新的效果', changelog: '补了一个变量' });
+    assert.equal(v2.status, 201);
+    const detail = (await call('bob', `/api/v4/resources/${id}`)).body.resource as Body;
+    assert.equal((detail.version as Body).no, 2);
+    assert.equal((detail.version as Body).content, '第二版正文');
+    assert.deepEqual((detail.versions as Body[]).map(v => v.no), [2, 1]);
+    const old = await call('bob', `/api/v4/resources/${id}/versions/1`);
+    assert.equal((old.body.version as Body).content, prompt().content);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/versions/9`)).status, 404);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/versions`, 'POST', { content: 'x', exampleOutput: 'y' })).status, 403);
+    assert.equal((await call('admin', `/api/v4/resources/${id}/versions`, 'POST', { content: 'x', exampleOutput: 'y' })).status, 403);
+    const edit = await call('alice', `/api/v4/resources/${id}/edit`, 'POST', { title: '改了标题', summary: '新介绍', tags: ['数据处理'], original: false });
+    assert.equal((edit.body.resource as Body).title, '改了标题');
+    assert.equal((await call('bob', `/api/v4/resources/${id}/edit`, 'POST', { title: 'x', summary: 'y', tags: [], original: false })).status, 403);
+  });
+
+  test('同时发两个新版本，编号不撞', async () => {
+    const id = await create('alice');
+    const rs = await Promise.all([1, 2, 3].map(i => call('alice', `/api/v4/resources/${id}/versions`, 'POST', { content: `并发${i}`, exampleOutput: 'o' })));
+    assert.deepEqual(rs.map(r => r.status), [201, 201, 201]);
+    const { rows } = await pool.query('select no from resource_version where resource_id = $1 order by no', [id]);
+    assert.deepEqual(rows.map(r => r.no), [1, 2, 3, 4]);
+  });
+});
+
+describe('取用、收藏、我的常用', () => {
+  test('取用返回当前版本正文并留记录；看不到的不能取用；方法只能是复制或填表', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    const r = await call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.content, prompt().content);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'download' })).status, 400);
+    const draft = await create('alice');
+    assert.equal((await call('bob', `/api/v4/resources/${draft}/use`, 'POST', { method: 'copy' })).status, 404);
+    assert.equal((await call('alice', `/api/v4/resources/${draft}/use`, 'POST', { method: 'copy' })).status, 200);
+    const n = (await pool.query('select count(*)::int as n from resource_use where member_id = $1 and resource_id = $2', [ids.bob, id])).rows[0].n;
+    assert.equal(n, 1);
+  });
+
+  test('收藏：看得到才能收藏，重复收藏不报错，可以取消；详情里标出是否已收藏', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    assert.equal((await call('bob', `/api/v4/favorites/${id}`, 'PUT')).status, 200);
+    assert.equal((await call('bob', `/api/v4/favorites/${id}`, 'PUT')).status, 200);
+    assert.equal(((await call('bob', `/api/v4/resources/${id}`)).body.resource as Body).favorited, true);
+    assert.equal((await call('bob', `/api/v4/favorites/${id}`, 'DELETE')).status, 200);
+    assert.equal(((await call('bob', `/api/v4/resources/${id}`)).body.resource as Body).favorited, false);
+    const draft = await create('alice');
+    assert.equal((await call('bob', `/api/v4/favorites/${draft}`, 'PUT')).status, 404);
+  });
+
+  test('我的常用：收藏的排前（按收藏时间倒序），其余按最近取用倒序，同一资源只出现一次；下架的别人那里不再出现', async () => {
+    await addMember('carol');
+    const [a, b, c, d] = [await create('alice', { title: 'A' }), await create('alice', { title: 'B' }), await create('alice', { title: 'C' }), await create('alice', { title: 'D' })];
+    for (const id of [a, b, c, d]) await publish('alice', id);
+    const use = (id: string) => call('carol', `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' });
+    await use(c);
+    await use(d);
+    await use(c);
+    await use(a);
+    await call('carol', `/api/v4/favorites/${b}`, 'PUT');
+    await call('carol', `/api/v4/favorites/${a}`, 'PUT');
+    const common = (await call('carol', '/api/v4/me/common')).body.resources as { id: string; favorited: boolean }[];
+    assert.deepEqual(common.map(x => x.id), [a, b, c, d]);
+    assert.deepEqual(common.map(x => x.favorited), [true, true, false, false]);
+    await call('admin', `/api/v4/resources/${c}/unpublish`, 'POST', {});
+    assert.deepEqual(((await call('carol', '/api/v4/me/common')).body.resources as { id: string }[]).map(x => x.id), [a, b, d]);
+  });
+});
+
+describe('并发：取用与下架、发新版本互不穿插（审查 TH109-P1-01）', () => {
+  /** 轮询数据库，直到有别的连接正被 holder 挡住（请求确实卡在锁上），最多等 5 秒 */
+  async function waitUntilBlockedBy(holderPid: number) {
+    for (let i = 0; i < 250; i++) {
+      const { rows } = await pool.query('select exists (select 1 from pg_stat_activity where $1 = any (pg_blocking_pids(pid))) as blocked', [holderPid]);
+      if (rows[0].blocked) return;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.fail('请求没有进入锁等待：资源行锁保护可能失效');
+  }
+
+  /** 另开一个连接锁住资源行，确认请求已在等这把锁，再在锁里改状态或换版本；请求必须等它提交后再判断 */
+  async function underLock(id: string, change: (c: pg.PoolClient) => Promise<void>, during: () => Promise<{ status: number; body: Body }>) {
+    const c = await pool.connect();
+    try {
+      await c.query('begin');
+      await c.query('select id from resource where id = $1 for update', [id]);
+      const holderPid = (await c.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0].pid;
+      const pending = during();
+      await waitUntilBlockedBy(holderPid);
+      await change(c);
+      await c.query('commit');
+      return await pending;
+    } catch (e) {
+      await c.query('rollback');
+      throw e;
+    } finally {
+      c.release();
+    }
+  }
+
+  test('取用时资源正好被下架：取用等下架提交后再判断，看不到了就 404，不留取用记录', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    const r = await underLock(
+      id,
+      c => c.query(`update resource set status = 'unpublished', unpublished_at = now() where id = $1`, [id]).then(() => {}),
+      () => call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' }),
+    );
+    assert.equal(r.status, 404);
+    assert.equal((await pool.query('select count(*)::int as n from resource_use where resource_id = $1', [id])).rows[0].n, 0);
+  });
+
+  test('取用时正好发了新版本：返回的正文和取用记录是同一个版本（新版本）', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    let v2 = '';
+    const r = await underLock(
+      id,
+      async c => {
+        const { rows } = await c.query(
+          `insert into resource_version (resource_id, no, content, example_output, created_by) values ($1, 2, '并发的第二版', 'o', $2) returning id`,
+          [id, ids.alice],
+        );
+        v2 = rows[0].id;
+        await c.query('update resource set current_version_id = $2 where id = $1', [id, v2]);
+      },
+      () => call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' }),
+    );
+    assert.equal(r.status, 200);
+    assert.equal(r.body.content, '并发的第二版');
+    assert.equal(r.body.versionNo, 2);
+    const { rows } = await pool.query('select version_id from resource_use where resource_id = $1', [id]);
+    assert.deepEqual(rows.map(x => x.version_id), [v2]);
+  });
+
+  test('收藏时资源正好被下架：等下架提交后判断，看不到了就 404，不留收藏', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    const r = await underLock(
+      id,
+      c => c.query(`update resource set status = 'unpublished', unpublished_at = now() where id = $1`, [id]).then(() => {}),
+      () => call('bob', `/api/v4/favorites/${id}`, 'PUT'),
+    );
+    assert.equal(r.status, 404);
+    assert.equal((await pool.query('select count(*)::int as n from resource_favorite where resource_id = $1', [id])).rows[0].n, 0);
+  });
+});
+
+describe('数据库约束：版本只能属于自己的资源（审查 TH109-P2-01）', () => {
+  test('当前版本指向别的资源的版本、取用记录配错版本，数据库都拒绝', async () => {
+    const a = await create('alice');
+    const b = await create('alice');
+    const vb = (await pool.query('select current_version_id as v from resource where id = $1', [b])).rows[0].v;
+    await assert.rejects(pool.query('update resource set current_version_id = $2 where id = $1', [a, vb]), /foreign key/);
+    await assert.rejects(
+      pool.query(`insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, 'copy')`, [ids.alice, a, vb]),
+      /foreign key/,
+    );
+  });
+});

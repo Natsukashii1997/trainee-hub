@@ -1,0 +1,247 @@
+// v4.0 资源库的数据操作（PRD v4.0 第 3、4.1、4.2、6 节；issue #107）。
+// 可见：已上架全员可见；草稿和已下架只有所有者和管理者可见（看不到的一律当不存在，404）。
+// 权限：上架、发新版本、改信息只有所有者；下架和恢复是所有者或管理者。顺序固定为 看得到 → 有权限 → 状态对。
+import type pg from 'pg';
+import type { Member } from './session.ts';
+
+export const TAGS = ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发', '销售与营销', '办公与自动化', '日常与趣味'] as const;
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export interface ResourceInput {
+  title: string;
+  summary: string;
+  tags: string[];
+  original: boolean;
+}
+export interface VersionInput {
+  content: string;
+  exampleInput: string;
+  exampleOutput: string;
+  changelog: string;
+}
+
+type ResourceRow = {
+  id: string; type: string; title: string; summary: string; tags: string[]; author_name: string; original: boolean;
+  status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean;
+};
+const COLS = 'r.id, r.type, r.title, r.summary, r.tags, r.author_name, r.original, r.status, r.owner_id, r.current_version_id, r.published_at, r.updated_at';
+
+function toSummary(r: ResourceRow, member: Member) {
+  return {
+    id: r.id, type: r.type, title: r.title, summary: r.summary, tags: r.tags, authorName: r.author_name, original: r.original,
+    status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false,
+    isOwner: r.owner_id === member.id, canManage: r.owner_id === member.id || member.isAdmin,
+  };
+}
+
+const canSee = (r: ResourceRow, m: Member) => r.status === 'published' || r.owner_id === m.id || m.isAdmin;
+const NOT_FOUND = () => new ApiError(404, '没有这个资源，或你没有权限查看');
+
+async function tx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    const result = await fn(c);
+    await c.query('commit');
+    return result;
+  } catch (e) {
+    await c.query('rollback').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * 锁住资源行并做可见性检查；看不到的当不存在。
+ * 改状态、发版本、改信息用 update 锁；取用、收藏用 share 锁：彼此可以并行，但都要等改动提交，
+ * 所以权限判断、读当前版本、写记录看到的是同一个状态。
+ */
+async function lockVisible(c: pg.PoolClient, id: string, m: Member, mode: 'update' | 'share' = 'update'): Promise<ResourceRow> {
+  const { rows } = await c.query<ResourceRow>(`select ${COLS} from resource r where r.id = $1 for ${mode === 'share' ? 'share' : 'update'}`, [id]);
+  if (!rows[0] || !canSee(rows[0], m)) throw NOT_FOUND();
+  return rows[0];
+}
+
+const event = (c: pg.PoolClient, resourceId: string, actorId: string, action: string, reason = '') =>
+  c.query('insert into resource_event (resource_id, actor_id, action, reason) values ($1, $2, $3, $4)', [resourceId, actorId, action, reason]);
+
+async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v: VersionInput) {
+  const { rows } = await c.query<{ id: string; no: number }>(
+    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by)
+     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6)
+     returning id, no`,
+    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id],
+  );
+  await c.query('update resource set current_version_id = $2, updated_at = now() where id = $1', [resourceId, rows[0].id]);
+  return rows[0];
+}
+
+export async function createResource(pool: pg.Pool, m: Member, type: 'prompt', info: ResourceInput, v: VersionInput) {
+  const id = await tx(pool, async c => {
+    const { rows } = await c.query<{ id: string }>(
+      `insert into resource (type, title, summary, tags, author_name, owner_id, original) values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+      [type, info.title, info.summary, info.tags, m.name, m.id, info.original],
+    );
+    await insertVersion(c, rows[0].id, m, v);
+    await event(c, rows[0].id, m.id, 'create');
+    return rows[0].id;
+  });
+  return getResource(pool, m, id);
+}
+
+export async function getResource(pool: pg.Pool, m: Member, id: string) {
+  const { rows } = await pool.query<ResourceRow>(
+    `select ${COLS}, exists (select 1 from resource_favorite f where f.member_id = $2 and f.resource_id = r.id) as favorited
+       from resource r where r.id = $1`,
+    [id, m.id],
+  );
+  if (!rows[0] || !canSee(rows[0], m)) throw NOT_FOUND();
+  const versions = await pool.query<{ id: string; no: number; content: string; example_input: string; example_output: string; changelog: string; created_at: Date }>(
+    'select id, no, content, example_input, example_output, changelog, created_at from resource_version where resource_id = $1 order by no desc',
+    [id],
+  );
+  const cur = versions.rows.find(v => v.id === rows[0].current_version_id)!;
+  return {
+    ...toSummary(rows[0], m),
+    version: { no: cur.no, content: cur.content, exampleInput: cur.example_input, exampleOutput: cur.example_output, changelog: cur.changelog, createdAt: cur.created_at },
+    versions: versions.rows.map(v => ({ no: v.no, changelog: v.changelog, createdAt: v.created_at })),
+  };
+}
+
+export async function getVersion(pool: pg.Pool, m: Member, id: string, no: number) {
+  await getResource(pool, m, id);
+  const { rows } = await pool.query(
+    'select no, content, example_input, example_output, changelog, created_at from resource_version where resource_id = $1 and no = $2',
+    [id, no],
+  );
+  if (!rows[0]) throw new ApiError(404, '没有这个版本');
+  const v = rows[0];
+  return { no: v.no, content: v.content, exampleInput: v.example_input, exampleOutput: v.example_output, changelog: v.changelog, createdAt: v.created_at };
+}
+
+export async function addVersion(pool: pg.Pool, m: Member, id: string, v: VersionInput) {
+  const no = await tx(pool, async c => {
+    const r = await lockVisible(c, id, m);
+    if (r.owner_id !== m.id) throw new ApiError(403, '只有所有者能发新版本');
+    const created = await insertVersion(c, id, m, v);
+    await event(c, id, m.id, 'new_version');
+    return created.no;
+  });
+  return { no };
+}
+
+export async function editResource(pool: pg.Pool, m: Member, id: string, info: ResourceInput) {
+  await tx(pool, async c => {
+    const r = await lockVisible(c, id, m);
+    if (r.owner_id !== m.id) throw new ApiError(403, '只有所有者能修改资源信息');
+    await c.query('update resource set title = $2, summary = $3, tags = $4, original = $5, updated_at = now() where id = $1', [id, info.title, info.summary, info.tags, info.original]);
+    await event(c, id, m.id, 'edit');
+  });
+  return getResource(pool, m, id);
+}
+
+const STATUS_TEXT: Record<string, string> = { draft: '草稿', published: '已上架', unpublished: '已下架' };
+
+export async function changeStatus(pool: pg.Pool, m: Member, id: string, action: 'publish' | 'unpublish' | 'restore', reason = '') {
+  await tx(pool, async c => {
+    const r = await lockVisible(c, id, m);
+    const from = { publish: 'draft', unpublish: 'published', restore: 'unpublished' }[action];
+    if (action === 'publish' && r.owner_id !== m.id) throw new ApiError(403, '只有所有者能上架');
+    if (action !== 'publish' && r.owner_id !== m.id && !m.isAdmin) throw new ApiError(403, '只有所有者或管理者能下架、恢复');
+    if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
+    if (action === 'publish') {
+      const { rows } = await c.query<{ example_output: string }>('select example_output from resource_version where id = $1', [r.current_version_id]);
+      if (!rows[0]?.example_output.trim()) throw new ApiError(409, '上架前要填效果样例（输出）');
+      await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
+    } else if (action === 'unpublish') {
+      await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now() where id = $1`, [id]);
+    } else {
+      await c.query(`update resource set status = 'published', unpublished_at = null, updated_at = now() where id = $1`, [id]);
+    }
+    await event(c, id, m.id, action, reason);
+  });
+  return getResource(pool, m, id);
+}
+
+/** 取用：在同一个事务里锁行、判可见、读当前版本、写取用记录，返回的正文和记录的版本一定一致 */
+export async function useResource(pool: pg.Pool, m: Member, id: string, method: 'copy' | 'form') {
+  return tx(pool, async c => {
+    const r = await lockVisible(c, id, m, 'share');
+    if (r.type !== 'prompt') throw new ApiError(409, '这类资源暂不支持取用');
+    const { rows } = await c.query<{ id: string; no: number; content: string }>(
+      'select id, no, content from resource_version where id = $1 and resource_id = $2',
+      [r.current_version_id, id],
+    );
+    await c.query('insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, $4)', [m.id, id, rows[0].id, method]);
+    return { content: rows[0].content, versionNo: rows[0].no };
+  });
+}
+
+export async function setFavorite(pool: pg.Pool, m: Member, id: string, on: boolean) {
+  if (on) {
+    await tx(pool, async c => {
+      await lockVisible(c, id, m, 'share');
+      await c.query('insert into resource_favorite (member_id, resource_id) values ($1, $2) on conflict do nothing', [m.id, id]);
+    });
+  } else {
+    await pool.query('delete from resource_favorite where member_id = $1 and resource_id = $2', [m.id, id]);
+  }
+}
+
+export interface ListFilter {
+  type?: string;
+  tag?: string;
+  q?: string;
+  limit: number;
+}
+
+/** 已上架的列表（浏览、搜索、最近上新），按上架时间倒序 */
+export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
+  const { rows } = await pool.query<ResourceRow>(
+    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited
+       from resource r
+      where r.status = 'published'
+        and ($2::text is null or r.type = $2)
+        and ($3::text is null or $3 = any (r.tags))
+        and ($4::text is null or position(lower($4) in lower(r.title || ' ' || r.summary)) > 0)
+      order by r.published_at desc, r.id
+      limit $5`,
+    [m.id, f.type ?? null, f.tag ?? null, f.q ?? null, f.limit],
+  );
+  return rows.map(r => toSummary(r, m));
+}
+
+export async function listMine(pool: pg.Pool, m: Member) {
+  const { rows } = await pool.query<ResourceRow>(
+    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited
+       from resource r where r.owner_id = $1 order by r.updated_at desc, r.id limit 200`,
+    [m.id],
+  );
+  return rows.map(r => toSummary(r, m));
+}
+
+/** 我的常用（PRD 4.1）：收藏的在前（按收藏时间倒序），其余按最近取用倒序；同一资源只出现一次；看不到的不出现 */
+export async function listCommon(pool: pg.Pool, m: Member) {
+  const { rows } = await pool.query<ResourceRow>(
+    `with fav as (select resource_id, created_at from resource_favorite where member_id = $1),
+          used as (select resource_id, max(created_at) as last_used from resource_use where member_id = $1 group by resource_id)
+     select ${COLS}, (f.resource_id is not null) as favorited
+       from resource r
+       left join fav f on f.resource_id = r.id
+       left join used u on u.resource_id = r.id
+      where (f.resource_id is not null or u.resource_id is not null)
+        and (r.status = 'published' or r.owner_id = $1 or $2)
+      order by (f.resource_id is null), f.created_at desc nulls last, u.last_used desc nulls last, r.id
+      limit 20`,
+    [m.id, m.isAdmin],
+  );
+  return rows.map(r => toSummary(r, m));
+}

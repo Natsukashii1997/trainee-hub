@@ -2,7 +2,7 @@
 
 当前阶段目标：PRD v4.0 阶段 0「地基」：飞书扫码登录、资源库、上传取用收藏、最小管理（[PRD v4.0](docs/PRD-v4.0.md) 第 8 节）。（2026-12-18 常浩回复「确认prd」，#104）
 
-更新：2026-12-18。PRD v4.0 已合并（#105）；阶段 0 后端开工：成员与飞书扫码登录（#106）已做完待合并，下一块是 Prompt 资源库（#107）。真实飞书登录要等常浩建好飞书应用（docs/飞书登录.md）。界面开工前先停下，请常浩确认整体风格基调。
+更新：2026-12-18。PRD v4.0 已合并（#105）；阶段 0 后端：成员与飞书扫码登录已合并（PR #108 → 045b5af，三轮 ChatGPT 审查），Prompt 资源库（#107）待合并。真实飞书登录要等常浩建好飞书应用（docs/飞书登录.md）。界面开工前先停下，请常浩确认整体风格基调。
 
 主线：TraineeOS v4.0 分享平台｜完成 1/7
 
@@ -38,7 +38,21 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
-## v4 阶段 0 · 成员与飞书扫码登录（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已提交，PR 待合并，无需发布）
+## v4 阶段 0 · Prompt 资源库（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已提交，PR 待合并，无需发布）
+
+- 时间：开工 `2026-12-18 18:19`。来由：PRD v4.0 阶段 0「资源和版本、Prompt 粘贴上传、浏览、详情、复制、收藏、最小管理下架」（#107），叠在飞书登录（#106）之上。
+- 改了哪些文件：`server/migrations/0009_v4_resource.sql`（`resource`、`resource_version`、`resource_favorite`、`resource_use`、`resource_event`；用途标签只收 PRD 第 2 节八个、最多三个）；`server/src/v4/resources.ts`（可见性、权限、状态流转、版本、取用、收藏、我的常用）；`server/src/v4/resourceRoutes.ts`（路径与请求体校验）；`server/src/v4/router.ts`（登录后交给资源库）；`server/src/v4/resources.test.ts`（17 条）。
+- 接口：`GET/POST /api/v4/resources`、`GET /api/v4/resources/mine`、`GET /api/v4/home/latest`、`GET /api/v4/me/common`、`GET /api/v4/resources/:id`、`GET /api/v4/resources/:id/versions/:no`、`POST /api/v4/resources/:id/{versions,edit,publish,unpublish,restore,use}`、`PUT/DELETE /api/v4/favorites/:id`。
+- 测试：见 PR 正文（`npm test` 原样结果）。
+- 验证：先写测试跑出 12 条失败，再写实现到 13 条全过。
+- 第 1 轮审查（ChatGPT，返修）：P1 取用没放进事务（刚下架还能取走、版本记录可能错配）→ 取用和收藏改成同一事务里 share 锁资源行、判可见、读版本、写记录；P2-01 当前版本和取用记录改联合外键，版本只能属于自己的资源；P2-02 Skill 上传转 #110。先补 4 条测试跑出红再修，17 条全过。
+- 第 2 轮审查（ChatGPT，通过，受审 `7163650`）：P2-03 并发测试用固定等待可能假通过 → 合并前补改：改为轮询 `pg_blocking_pids` 确认请求已卡在锁上再放行；临时去掉取用、收藏的锁，3 条并发测试失败，已还原（补改未复审，见 PR 正文）。
+- 截图：无界面改动。
+- 发布与回读：无需发布。
+- 与授权不一致之处、遗留问题、范围外发现：Skill 上传明确拒绝，转 #110（PRD 阶段 0 含「Skill 上传先不自动解析」，本单没做，阶段 0 要等 #110 做完才算齐）；「原作者撤下、只有本人能恢复」（PRD 5.6，飞书收录才有原作者）没做，到阶段 4 再加；变量表单（功能 01）、帮到我了（功能 07）属阶段 1。
+- 本轮新坑：无。
+
+## v4 阶段 0 · 成员与飞书扫码登录（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已合并 PR #108 → 045b5af，无需发布）
 
 - 时间：开工 `2026-12-18 18:13`。来由：PRD v4.0 阶段 0「地基」第一块；常浩同意先做不涉及界面的后端（#106）。
 - 改了哪些文件：`server/migrations/0008_v4_member.sql`（新建 `member`、`login_attempt`、`member_session`，v4.0 成员独立于 v3.0 的 `app_user`）；`server/src/v4/feishu.ts`（飞书授权页地址、换令牌、读用户信息，凭据只从环境变量读）；`server/src/v4/session.ts`（一次性 state 与 PKCE、成员建档、会话，库里只存哈希）；`server/src/v4/router.ts`（`/api/v4/auth/feishu/start`、`callback`、`/api/v4/auth/logout`、`/api/v4/me`）；`server/src/http.ts`（回 JSON、读请求体、读 cookie 三个小工具给 v4 用；`app.ts` 里原有的同名函数没挪，推送前检查要求无测试保护的文件只做最小改动）；`server/src/app.ts`（只加 `/api/v4/*` 入口和可注入的飞书客户端，12 行）；`server/src/v4/login.test.ts`（32 条）；`docs/飞书登录.md`；`AGENTS.md` 导航表加一行。
