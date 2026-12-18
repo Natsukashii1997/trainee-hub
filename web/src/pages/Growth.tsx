@@ -535,7 +535,7 @@ function SubmitForm({ d }: { d: Detail }) {
   const resubmit = task.status === 'revise';
   const declare = task.completion === 'declare';
   const lastReview = d.reviews[0];
-  const badUrl = url.trim() !== '' && !api.FEISHU_DOC.test(url.trim());
+  const badUrl = url.trim() !== '' && !api.isResultLink(url.trim());
   const submit = () => {
     try {
       api.submitTask(task.id, { url, note, changeNote: change }, me);
@@ -555,9 +555,9 @@ function SubmitForm({ d }: { d: Detail }) {
         </div>
       )}
       <label className="field">
-        <span>飞书文档链接{declare ? '（选填）' : <em className="req">*</em>}</span>
-        <input className={badUrl ? 'input err' : 'input'} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://xxx.feishu.cn/docx/…" />
-        {badUrl ? <small className="errmsg">请贴飞书文档、表格或知识库链接</small> : <small>工作台只存链接，不存文件；文档权限由飞书控制。不支持草稿，提交即正式提交。</small>}
+        <span>成果链接{declare ? '（选填）' : <em className="req">*</em>}</span>
+        <input className={badUrl ? 'input err' : 'input'} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://" />
+        {badUrl ? <small className="errmsg">请贴飞书或 GitHub 链接</small> : <small>工作台只存链接，不存文件；文档权限由飞书控制。不支持草稿，提交即正式提交。</small>}
       </label>
       <label className="field"><span>给{declare ? '管理员' : '带教'}的话（选填）</span><textarea className="textarea" style={{ minHeight: 64 }} value={note} onChange={e => setNote(e.target.value)} placeholder="比如哪里还拿不准、想重点听哪方面的意见" /></label>
       {msg && <div className="errmsg" role="alert">{msg}</div>}

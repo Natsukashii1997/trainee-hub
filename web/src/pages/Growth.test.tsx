@@ -46,7 +46,7 @@ test('task detail: mentor reviews 需改进, then adjusts due', () => {
 test('task detail: trainee resubmit needs change note; colleague blocked', () => {
   mount('trainee', '/t/t-u-lin-tt-8', <TaskDetail />, '/t/:id');
   expect(screen.getByText('上次评语 · 周颖', { exact: false })).toBeTruthy();
-  fireEvent.change(screen.getByPlaceholderText(/feishu/), { target: { value: 'https://x.feishu.cn/docx/abc123' } });
+  fireEvent.change(screen.getByLabelText(/成果链接/), { target: { value: 'https://x.feishu.cn/docx/abc123' } });
   fireEvent.click(screen.getByText('再次提交'));
   expect(screen.getByRole('alert').textContent).toContain('修改说明');
   fireEvent.change(screen.getByPlaceholderText(/逐条写/), { target: { value: '补了投诉场景' } });

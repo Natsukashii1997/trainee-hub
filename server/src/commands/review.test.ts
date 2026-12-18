@@ -67,6 +67,20 @@ async function pj2Milestone(name: string) {
 }
 
 describe('骨架验收第 2 项：成果复用（走 HTTP 接口；第 1 项全程见 conclusion.test.ts）', () => {
+  test('C06 接受 GitHub 成果链接，并用中文拒绝其他域名', async () => {
+    const accepted = await run<Sub>(lin, 'C06', { taskId: 'k-lin-4', url: 'https://github.com/example/result' });
+    assert.equal(accepted.version, 1);
+    await rejects(() => run(lin, 'C06', { taskId: 'k-lin-5', url: 'https://example.com/result' }), 400, /成果链接只接受飞书文档或 GitHub 链接/);
+  });
+
+  test('C07 接受 GitHub 成果链接，并用中文拒绝其他域名', async () => {
+    const first = await run<Sub>(lin, 'C06', { taskId: 'k-lin-4', url: 'https://feishu.cn/docx/v1' });
+    const review = await run<Rev>(zhou, 'C08', { submissionId: first.submissionId, grade: '需改进', actions: [revise] });
+    await rejects(() => run(lin, 'C07', { prevReviewId: review.reviewId, url: 'https://example.com/result', changeNote: '补了内容' }), 400, /成果链接只接受飞书文档或 GitHub 链接/);
+    const accepted = await run<Sub>(lin, 'C07', { prevReviewId: review.reviewId, url: 'https://github.com/example/result', changeNote: '补了内容' });
+    assert.equal(accepted.version, 2);
+  });
+
   test('提交 V1 → 需改进（含修改再交）→ V2（行动自动完成）→ 通过并逐条认定 → 处理推进行动', async () => {
     // 节点 ms-1-1 关联林夏、许诺各自的任务；再关联一条林夏的任务 k-lin-4，用来验证「没被勾选的任务不变」
     await pool.query("update task_instance set in_project = true, project_id = 'pj-1' where id = 'k-lin-4'");
@@ -201,9 +215,9 @@ describe('骨架验收第 3 项：评审负责人推导与快照', () => {
 
 describe('C06 提交成果：前置条件反例', () => {
   test('只能挂一个对象；项目要推进中；在项目中完成的任务不单独交；已提交的不能再用 C06；不是成员', async () => {
-    await rejects(() => run(lin, 'C06', { url: 'x' }), 400, /只能挂一个/);
-    await rejects(() => run(lin, 'C06', { milestoneId: 'ms-1-1', taskId: 'k-lin-4', url: 'x' }), 400, /只能挂一个/);
-    await rejects(() => run(lin, 'C06', { milestoneId: 'ms-1-1' }), 400, /缺少「飞书链接」/);
+    await rejects(() => run(lin, 'C06', { url: 'https://feishu.cn/docx/placeholder' }), 400, /只能挂一个/);
+    await rejects(() => run(lin, 'C06', { milestoneId: 'ms-1-1', taskId: 'k-lin-4', url: 'https://feishu.cn/docx/placeholder' }), 400, /只能挂一个/);
+    await rejects(() => run(lin, 'C06', { milestoneId: 'ms-1-1' }), 400, /缺少「成果链接」/);
     await rejects(() => submit(xu, { milestoneId: 'ms-2-1' }), 409, /只有推进中的项目/); // pj-2 草拟
     await rejects(() => submit(lin, { taskId: 'k-lin-3' }), 409, /在项目中完成/);
     await rejects(() => submit(lin, { milestoneId: 'ms-2-1' }), 403, /只能操作与自己相关的对象/);
@@ -220,14 +234,14 @@ describe('C07 修改再交：前置条件反例', () => {
   test('对象要是需修改；只能针对最新一版的评审；修改说明必填', async () => {
     const v1 = await submit(lin, { milestoneId: 'ms-1-1' });
     const r1 = await run<Rev>(zhou, 'C08', { submissionId: v1.submissionId, grade: '需改进', actions: [revise] });
-    await rejects(() => run(lin, 'C07', { prevReviewId: r1.reviewId, url: 'x' }), 400, /缺少「修改说明」/);
-    await rejects(() => run(lin, 'C07', { prevReviewId: 'rv-x', url: 'x', changeNote: 'y' }), 404, /没有这条评审/);
-    const v2 = await run<Sub>(lin, 'C07', { prevReviewId: r1.reviewId, url: 'x', changeNote: '一改' });
+    await rejects(() => run(lin, 'C07', { prevReviewId: r1.reviewId, url: 'https://feishu.cn/docx/placeholder' }), 400, /缺少「修改说明」/);
+    await rejects(() => run(lin, 'C07', { prevReviewId: 'rv-x', url: 'https://feishu.cn/docx/placeholder', changeNote: 'y' }), 404, /没有这条评审/);
+    const v2 = await run<Sub>(lin, 'C07', { prevReviewId: r1.reviewId, url: 'https://feishu.cn/docx/v2', changeNote: '一改' });
     // V2 待评审：节点不是需修改
-    await rejects(() => run(lin, 'C07', { prevReviewId: r1.reviewId, url: 'x', changeNote: '再改' }), 409, /只有需修改的对象/);
+    await rejects(() => run(lin, 'C07', { prevReviewId: r1.reviewId, url: 'https://feishu.cn/docx/placeholder', changeNote: '再改' }), 409, /只有需修改的对象/);
     await run(zhou, 'C08', { submissionId: v2.submissionId, grade: '需改进', actions: [revise] });
     // 节点需修改，但 r1 已不是最新一版的评审
-    await rejects(() => run(lin, 'C07', { prevReviewId: r1.reviewId, url: 'x', changeNote: '再改' }), 409, /最新一版的评审/);
+    await rejects(() => run(lin, 'C07', { prevReviewId: r1.reviewId, url: 'https://feishu.cn/docx/placeholder', changeNote: '再改' }), 409, /最新一版的评审/);
   });
 });
 

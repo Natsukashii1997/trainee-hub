@@ -5,7 +5,7 @@ import type pg from 'pg';
 import type { CommandId } from '../authorize.ts';
 import { projectMentor, stationMentor } from '../mentor.ts';
 import { insertFeedback, parseFeedback, parseResult, parseVerifications, prepareVerifications } from './feedback.ts';
-import { CommandError, type Handler, ids, text } from './kit.ts';
+import { CommandError, type Handler, ids, linkError, text } from './kit.ts';
 
 const STATUS_CN: Record<string, string> = {
   draft: '草拟', active: '推进中', ended: '已结束',
@@ -81,7 +81,9 @@ const C06: Handler = async (tx, actor, input) => {
   const milestoneId = text(input, 'milestoneId', '关键节点', false);
   const taskId = text(input, 'taskId', '培养任务', false);
   if (Boolean(milestoneId) === Boolean(taskId)) throw new CommandError(400, '成果只能挂一个关键节点或一个培养任务');
-  const url = text(input, 'url', '飞书链接') as string;
+  const url = text(input, 'url', '成果链接') as string;
+  const urlProblem = linkError(url);
+  if (urlProblem) throw new CommandError(400, urlProblem);
   const note = text(input, 'note', '说明', false);
   const s = await lockSubject(tx, milestoneId ? 'milestone' : 'task', (milestoneId ?? taskId) as string);
   const prev = await latestSubmission(tx, s);
@@ -108,7 +110,9 @@ const C06: Handler = async (tx, actor, input) => {
 
 const C07: Handler = async (tx, actor, input) => {
   const prevReviewId = text(input, 'prevReviewId', '上一版评审') as string;
-  const url = text(input, 'url', '飞书链接') as string;
+  const url = text(input, 'url', '成果链接') as string;
+  const urlProblem = linkError(url);
+  if (urlProblem) throw new CommandError(400, urlProblem);
   const changeNote = text(input, 'changeNote', '修改说明') as string;
   const r = await tx.query<{ submission_id: string; milestone_id: string | null; task_id: string | null }>(
     'select r.submission_id, s.milestone_id, s.task_id from review r join submission s on s.id = r.submission_id where r.id = $1', [prevReviewId]);
