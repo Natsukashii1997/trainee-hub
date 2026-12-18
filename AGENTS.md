@@ -8,7 +8,7 @@
 |---|---|
 | 改需求、加功能 | [docs/PRD-v4.0.md](docs/PRD-v4.0.md)（方向、页面、对象、六个功能、开发顺序；第 10 节是还没定的事）。旧的 [PRD-v3.0-总纲](docs/PRD-v3.0-总纲.md) 和 [PRD.md](docs/PRD.md) 已被取代，只用来理解现有代码 |
 | 配飞书扫码登录、改 v4.0 登录与会话 | [docs/飞书登录.md](docs/飞书登录.md)（要在飞书开放平台做的事、环境变量、失败原因码）；代码在 `server/src/v4/` |
-| 做 v4.0 的界面 | 风格基调：按 base.org 首页 1:1 复刻（常浩 2026-12-18 指定，#112，观感待他验收）；样式和实测数值在 `web/src/v4/v4.css`，点阵画法在 `web/src/v4/pixelSim.ts`，路由 `/v4`，基线截图 `docs/design/v4/`。首页一屏放下、不要原站通告条；背景只要自带的点阵，**不做跟着鼠标的点阵** |
+| 做 v4.0 的界面 | 风格基调：按 base.org 首页 1:1 复刻（常浩 2026-12-18 指定，#112，观感待他验收）；样式和实测数值在 `web/src/v4/v4.css`，点阵画法在 `web/src/v4/pixelSim.ts`，路由 `/v4`，基线截图 `docs/design/v4/`。首页一屏放下、不要原站通告条；中文字体冬青黑体（Hiragino Sans GB）、标题字重 300；鼠标经过只有一层偏淡的像素星尘（`cursorDust.ts`，只监听舞台、减少动态效果时关闭），不做原站那圈跟着鼠标的蓝色点阵（常浩 2026-12-18 定，12-19 认可 Antigravity 打磨版） |
 | 写后端、加命令或查询 | v4.0 的新对象、新接口（资源、版本、收藏、取用记录、知识卡片等）只以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 3–6 节为准，不沿用旧 PRD 的对象、命令和状态。旧 [docs/PRD.md](docs/PRD.md) 第 4、13 节和 [docs/骨架验收.md](docs/骨架验收.md) 只用来看懂、兼容现有代码，不是新需求依据 |
 | 改现有（v3.0）界面 | 第一阶段按页面推进：顺序和每页的流程见 [总纲 12.2](docs/PRD-v3.0-总纲.md) 与 [docs/页面清单.md](docs/页面清单.md) 文首的 8 页；一页做完、常浩确认后再做下一页。[docs/页面清单.md](docs/页面清单.md)（每页级别 A/B/C、对象、命令）；[docs/PRD.md](docs/PRD.md) 附录 A 视觉规范（V3 柔光）；[web/src/components/README.md](web/src/components/README.md) 组件用法与示例页 `/dev/kit`；视觉基准 [v3-home.html](docs/research/2026-11-06-structure/design/v3-home.html) |
 | 改数据、加规则或查询 | [web/src/data/README.md](web/src/data/README.md)（现有代码的全部导出；表里的「PRD」列指旧 PRD，是代码索引，不是 v4.0 的需求依据） |
