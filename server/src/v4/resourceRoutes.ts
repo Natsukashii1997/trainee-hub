@@ -8,6 +8,7 @@ import {
 } from './resources.ts';
 import type { Member } from './session.ts';
 import { downloadHeaders, parsePackage } from './skillPackage.ts';
+import { takeUploadSlot } from './uploadSlots.ts';
 
 type Body = Record<string, unknown>;
 const bad = (message: string) => new ApiError(400, message);
@@ -105,6 +106,13 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
   const allow = (...methods: string[]) => {
     if (!methods.includes(method)) throw new ApiError(405, `只支持 ${methods.join('、')}`);
   };
+  // 带文件包的请求（新建、发版本）先占上传名额，满了回 503
+  const upload = method === 'POST' && (name === 'list' || (name === 'action' && match[2] === 'versions'));
+  const release = upload ? takeUploadSlot() : () => {};
+  if (!release) {
+    send(res, 503, { error: '同时上传的人太多，请稍后再试' });
+    return true;
+  }
   try {
     const id = match[1];
     switch (name) {
@@ -166,6 +174,8 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
   } catch (e) {
     if (e instanceof ApiError) send(res, e.status, { error: e.message });
     else throw e;
+  } finally {
+    release();
   }
   return true;
 }
