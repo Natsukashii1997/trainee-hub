@@ -43,7 +43,7 @@
 - 时间：开工 `2026-12-18 17:55`。来由：常浩 2026-12-18 在 Claude 会话里给出最终产品定位和六个想做的功能，要求先明确骨架和产品 PRD、不进开发和 UI；草案经他回复「确认prd」，同时要求开始做 UI 前先停下问他、由他确认整体风格基调（#104）。
 - 改了哪些文件：`docs/PRD-v4.0.md`（新建：定位、四页结构、核心对象、六个功能定义、登录权限与最小管理、使用口径、六阶段开发顺序、不做什么、待定项、AI 接入表）；`docs/PRD.md`、`docs/PRD-v3.0-总纲.md`（文首加一行：方向已被 v4.0 取代，只说明现有代码）；`AGENTS.md`（入口描述改为 v4.0 定位，「改需求」指向 v4.0，新增「做 v4.0 的界面：先停下问常浩风格基调」一行，原「做界面」改名「改现有（v3.0）界面」）；`CURRENT.md`（阶段目标、更新、v4.0 主线和本节）。
 - 测试：见 PR 正文（`npm test` 原样结果）。
-- 验证：只改文档。PRD v4.0 里引用的外部事实 2026-12-18 读取核对过：Agent Skills 规范必填 `name`、`description`；Open WebUI 的 `{{名称 | textarea}}` 变量写法；aihot.news 的 `/api/v1/agent` 只读接口、组织内部免费使用并保留来源、同一 IP 每小时 150 次的限额。
+- 验证：只改文档。PRD v4.0 里引用的外部事实 2026-12-18 读取核对过：Agent Skills 规范必填 `name`、`description`；Open WebUI 的 `{{名称 | textarea}}` 变量写法；aihot.news 的 JSON 接口（`/api/v1/items`、`/api/v1/dailies/latest`、`/api/v1/hot-topics`，以 `openapi-v1.json` 为准；`/api/v1/agent/*` 返回 Markdown，不用于同步）、组织内部免费使用并保留接口返回的来源信息、每分钟约 60 次限流与每小时 150 次暂停两条限额。第 1 轮 ChatGPT 审查（返修，P1 3、P2 5）已全部按台账处理。
 - 截图：无。
 - 发布与回读：无需发布。
 - 与授权不一致之处、遗留问题、范围外发现：草案里原写「确认后两份旧文档转入 `docs/history/`」，实际没有归档，因为 `web/src/data/aiAccess.test.ts` 按 `docs/PRD.md` 第 14、15 节核对现有代码，现在归档会让测试失效；改为代码按 v4.0 阶段 0 改造时一并归档（代你定，撤回：把两份文件移到 `docs/history/` 并改测试）。本仓库没有 `docs/DECIDED.md`，本次确认只记在 PRD v4.0 文首和本节。v3.0 的页面 issue 没有处置。github-tidings 取消登录是那个仓库的事，没做。
