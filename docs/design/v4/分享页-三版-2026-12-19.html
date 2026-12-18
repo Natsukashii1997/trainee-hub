@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>分享页三版方案</title>
+<meta name="claude:search" content="管培生工作台分享页的三版界面方案，可一键切换对比。三版沿用首页的白底、蓝色强调、细线和彩色像素点阵，分别是按效果挑的卡片货架、左中右三栏的取用台、突出分享者的展台。页面按电脑版 1440 宽绘制并等比缩放。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* ================= 外壳（只管切换和说明，在手机上要能读） ================= */
+:root{
+  --bg:#F4F5F7; --card:#FFFFFF; --soft:#ECEEF1; --line:#DDE1E7;
+  --ink:#1F232B; --mut:#5D6470; --acc:#2F67B8;
+  --sh:0 24px 60px -28px rgba(30,40,60,.28),0 2px 6px rgba(30,40,60,.06);
+  --f:"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --s:1;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#15171B; --card:#1E2127; --soft:#262A31; --line:#343944; --ink:#ECEEF2; --mut:#A3AAB6; --acc:#7FA8E8; color-scheme:dark;
+}}
+:root[data-theme="dark"]{--bg:#15171B; --card:#1E2127; --soft:#262A31; --line:#343944; --ink:#ECEEF2; --mut:#A3AAB6; --acc:#7FA8E8; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f);font-size:16px;line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button{font:inherit;color:inherit}
+.wrap{max-width:1520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.hd{padding-block:40px 0}
+.hd h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.2;font-weight:800;letter-spacing:-.02em}
+.hd p{margin:10px 0 0;max-width:760px;color:var(--mut)}
+.vsw{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+.vsw button{border:0;cursor:pointer;text-align:left;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:12px;padding:8px 16px 9px;min-width:0;max-width:100%}
+.vsw button[aria-selected="true"]{box-shadow:inset 0 0 0 2px var(--ink)}
+.vsw b{display:block;font-size:15px;line-height:1.35}
+.vsw small{display:block;font-size:12px;color:var(--mut);line-height:1.4}
+.stage{margin-top:20px}
+.win{background:var(--card);border-radius:14px;box-shadow:var(--sh);overflow:hidden}
+.win>.bar{display:flex;align-items:center;gap:7px;height:38px;padding:0 12px;border-bottom:1px solid var(--line)}
+.win>.bar i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.win>.bar span{flex:1;min-width:0;margin-left:8px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zoomb{border:0;cursor:pointer;background:var(--soft);border-radius:999px;padding:2px 12px;font-size:12px;font-weight:700;white-space:nowrap}
+.cap{margin-top:10px;font-size:13px;color:var(--mut)}
+.notes{padding-block:40px 64px}
+.notes h2{margin:0;font-size:22px}
+.nt{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.nt article{background:var(--card);border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);padding:16px 18px}
+.nt h3{margin:0;font-size:16px}
+.nt p{margin:6px 0 0;font-size:14px;color:var(--mut)}
+.nt .rec{box-shadow:inset 0 0 0 2px var(--acc)}
+
+/* ================= 画板 ================= */
+.fit{position:relative;overflow:hidden;height:calc(var(--h,900px) * var(--s))}
+.fit.full{overflow-x:auto;height:auto}
+.board{width:1440px;height:var(--h,900px);transform:scale(var(--s));transform-origin:0 0;overflow:hidden;position:relative}
+.fit.full .board{transform:none}
+.board[hidden]{display:none}
+.bare .hd,.bare .notes,.bare .win>.bar,.bare .cap{display:none}
+.bare .wrap{max-width:none;padding-left:0;padding-right:0}
+.bare .stage{margin:0}
+.bare .win{border-radius:0;box-shadow:none;overflow:visible}
+.bare .fit{height:auto;overflow:visible}
+.bare .board{transform:none;width:100%;height:auto;min-height:var(--h,900px)}
+
+/* ================= 三版共用的产品外观：照首页 v4.css 的令牌和组件 ================= */
+#va,#vb,#vc{
+  --blue:#0000ff; --focus:#105eff; --cursor:#0052ff; --fg:#111; --fg2:#3a3a3a; --muted:#6f6f6f; --line2:#efefef; --hover:#f8f8f8;
+  --sans:"Geist","Hiragino Sans GB","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,"PingFang SC",monospace;
+  background:#fff;color:var(--fg);font-family:var(--sans);font-size:16px;line-height:24px}
+#va button,#vb button,#vc button,#va input,#vb input,#vc input{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer}
+:is(#va,#vb,#vc) :is(h1,h2,h3,p,ul,ol){margin:0;padding:0}
+:is(#va,#vb,#vc) ul{list-style:none}
+:is(#va,#vb,#vc) a{color:inherit;text-decoration:none}
+:is(#va,#vb,#vc) :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+:is(#va,#vb,#vc) .num{font-variant-numeric:tabular-nums}
+
+/* 顶栏：和首页同一个组件，当前页「分享」常驻首页悬停时的那块浅灰底 */
+:is(#va,#vb,#vc) .top{position:relative;z-index:2;max-width:1200px;height:64px;margin:0 auto;padding:0 32px;display:flex;align-items:center;justify-content:space-between}
+:is(#va,#vb,#vc) .logo{width:28px;height:28px;border-radius:2px;background:var(--blue)}
+:is(#va,#vb,#vc) .nav{position:absolute;left:50%;top:14.8px;translate:-50% 0;display:flex}
+:is(#va,#vb,#vc) .nav a{height:34.4px;display:flex;align-items:center;gap:4px;padding:6px 12px;font-size:16px;line-height:22.4px;border-radius:8px}
+:is(#va,#vb,#vc) .nav a.cur{background:rgb(0 0 0 / .05)}
+:is(#va,#vb,#vc) .nav svg{opacity:.5}
+:is(#va,#vb,#vc) .cta{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 12px 1px;border-radius:999px;background:var(--blue);color:#fff;font-size:14px;line-height:20px;letter-spacing:-.14px}
+
+/* 搜索框：首页那一框原样 */
+:is(#va,#vb,#vc) .search{height:53.4px;display:flex;align-items:center;padding:0 16px;border-radius:12px;border:1px solid var(--line2);background:#fff}
+:is(#va,#vb,#vc) .search:hover{border-color:var(--muted)}
+:is(#va,#vb,#vc) .search svg{flex:none;width:27.2px;height:27.2px;margin-right:8px;color:var(--fg2)}
+:is(#va,#vb,#vc) .search .car{margin-right:10px;font-family:var(--mono);font-size:17px;line-height:25px;color:var(--cursor)}
+:is(#va,#vb,#vc) .search .ph{font-family:var(--mono);font-size:17px;line-height:25px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#va,#vb,#vc) .search .cur{display:inline-block;width:.55em;height:1.1em;margin-left:.2em;vertical-align:-.18em;background:var(--cursor)}
+
+/* 筛选项：照首页导航项，选中用同一块浅灰底 */
+:is(#va,#vb,#vc) .chip{height:34.4px;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;font-size:16px;line-height:22.4px;color:var(--muted);white-space:nowrap}
+:is(#va,#vb,#vc) .chip:hover{color:var(--fg)}
+:is(#va,#vb,#vc) .chip.on{background:rgb(0 0 0 / .05);color:var(--fg)}
+:is(#va,#vb,#vc) .chip .n{font-family:var(--mono);font-size:14px;color:var(--muted)}
+:is(#va,#vb,#vc) .chip.on .n{color:var(--fg2)}
+
+/* 按钮：首页主、次按钮原样 */
+:is(#va,#vb,#vc) .btn{height:48px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:15px;line-height:21px;white-space:nowrap}
+:is(#va,#vb,#vc) .btn-p{gap:6px;padding:0 20px 0 16px;background:var(--blue);color:#fff}
+:is(#va,#vb,#vc) .btn-p:hover{background:#002982}
+:is(#va,#vb,#vc) .btn-p i{width:24px;display:inline-flex;justify-content:center}
+:is(#va,#vb,#vc) .btn-p i::before{content:"";width:18px;height:18px;border-radius:2px;background:#fff}
+:is(#va,#vb,#vc) .btn-s{gap:6px;padding:0 20px;background:#fff;color:var(--fg2);box-shadow:inset 0 0 0 1px var(--line2)}
+:is(#va,#vb,#vc) .btn-s:hover{background:var(--hover)}
+
+/* 资源图标：照首页下拉面板里的图标格 */
+:is(#va,#vb,#vc) .ico{flex:none;width:46px;height:46px;display:grid;place-items:center;border-radius:6px;border:1px solid rgb(0 0 0 / .1);color:var(--muted)}
+:is(#va,#vb,#vc) .meta{font-size:14px;line-height:20px;color:var(--muted)}
+:is(#va,#vb,#vc) .helped{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font-size:14px;line-height:20px;color:var(--fg2)}
+:is(#va,#vb,#vc) .helped svg{color:var(--blue)}
+:is(#va,#vb,#vc) .sample{font-family:var(--mono);font-size:14px;line-height:22px;color:var(--fg2);white-space:pre-line}
+:is(#va,#vb,#vc) .eff .sample{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+:is(#va,#vb,#vc) .note{font-size:14px;line-height:20px;color:var(--muted)}
+:is(#va,#vb,#vc) .pix{position:absolute;left:0;top:0;width:100%;z-index:0;pointer-events:none;opacity:.54;
+  mask-image:linear-gradient(to bottom,#000 calc(100% - 72px),transparent)}
+:is(#va,#vb,#vc) .pix rect{shape-rendering:crispEdges}
+
+/* ================= 方案 A 效果货架 ================= */
+#va .hero{position:relative;padding:72px 32px 0;display:flex;flex-direction:column;align-items:center;text-align:center}
+#va .band{position:relative;isolation:isolate;padding-bottom:40px}
+#va h1{font-size:48px;line-height:56px;font-weight:300;letter-spacing:-.03em;color:#000}
+#va .sub{margin-top:16px;font-size:20px;line-height:28px;letter-spacing:-.025em;color:var(--muted)}
+#va .search{width:551px;margin-top:40px}
+#va .wrapc{max-width:1200px;margin:0 auto;padding:0 32px}
+#va .bar{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
+#va .bar .tags{display:flex;gap:4px;flex-wrap:wrap}
+#va .bar .sep{width:1px;height:20px;background:var(--line2);margin:0 8px}
+#va .sort{display:inline-flex;align-items:center;gap:4px;font-size:16px;line-height:22.4px;color:var(--fg2);white-space:nowrap}
+#va .sort svg{opacity:.5}
+#va .grid{margin-top:32px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+#va .card{display:flex;flex-direction:column;padding:8px;border-radius:12px;border:1px solid var(--line2);background:#fff;transition:border-color 150ms cubic-bezier(0,0,.2,1)}
+#va .card:hover{border-color:var(--muted)}
+#va .card .eff{height:112px;padding:12px 16px;border-radius:4px;background:var(--hover)}
+#va .card .eff .sample{-webkit-line-clamp:4}
+#va .card .body{padding:16px 8px 8px;display:flex;flex-direction:column;gap:4px}
+#va .card h3{font-size:16px;line-height:24px;font-weight:500;color:#000}
+#va .card .one{font-size:14px;line-height:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#va .card .ft{margin-top:12px;display:flex;align-items:center;justify-content:space-between}
+#va .foot{margin-top:24px;padding-bottom:48px;display:flex;justify-content:space-between;align-items:center}
+
+/* ================= 方案 B 取用台 ================= */
+#vb .page{max-width:1200px;margin:0 auto;padding:16px 32px 0;display:grid;grid-template-columns:176px minmax(0,1fr) minmax(0,420px);gap:0 32px;grid-template-rows:auto 1fr;height:calc(900px - 64px)}
+#vb .head{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;padding-bottom:24px}
+#vb h1{font-size:40px;line-height:48px;font-weight:300;letter-spacing:-.03em;color:#000;display:flex;align-items:baseline;gap:16px}
+#vb h1 small{font-size:14px;line-height:20px;letter-spacing:0;color:var(--muted)}
+#vb .search{width:420px}
+#vb .side{display:flex;flex-direction:column;gap:24px}
+#vb .side h2{font-size:14px;line-height:20px;font-weight:400;color:var(--muted);padding:0 12px 8px}
+#vb .side .chip{width:100%;justify-content:space-between}
+#vb .list{border-top:1px solid var(--line2);overflow:hidden}
+#vb .row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:16px;padding:12px 12px;border-bottom:1px solid var(--line2)}
+#vb .row:hover{background:var(--hover)}
+#vb .row.on{background:var(--hover)}
+#vb .row.on .ico{color:var(--blue);border-color:rgb(0 0 0 / .2);background:#fff}
+#vb .row h3{font-size:16px;line-height:24px;font-weight:500;color:#000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#vb .row .one{font-size:14px;line-height:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#vb .row .r{text-align:right}
+#vb .panel{align-self:start;border:1px solid var(--line2);border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:20px}
+#vb .panel h2{font-size:28px;line-height:36px;font-weight:300;letter-spacing:-.02em;color:#000}
+#vb .panel h3{font-size:14px;line-height:20px;font-weight:400;color:var(--muted);margin-bottom:8px}
+#vb .panel .box{padding:12px 16px;border-radius:8px;background:var(--hover)}
+#vb .panel .v{color:var(--blue)}
+#vb .panel .acts{display:flex;gap:16px}
+#vb .panel .thx{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:16px;border-top:1px solid var(--line2)}
+
+/* ================= 方案 C 展台 ================= */
+#vc .band{position:relative;isolation:isolate;padding:0 0 8px}
+#vc .wrapc{position:relative;max-width:1200px;margin:0 auto;padding:0 32px}
+#vc .intro{display:flex;align-items:flex-end;justify-content:space-between;gap:40px}
+#vc h1{font-size:48px;line-height:56px;font-weight:300;letter-spacing:-.03em;color:#000}
+#vc .sub{margin-top:12px;font-size:20px;line-height:28px;letter-spacing:-.025em;color:var(--muted)}
+#vc .search{width:440px}
+#vc .feat{margin-top:40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:24px}
+#vc .big{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);border:1px solid var(--line2);border-radius:12px;background:#fff;padding:8px}
+#vc .big .eff{padding:20px 24px;border-radius:4px;background:var(--hover)}
+#vc .big .info{padding:24px 24px 16px 32px;display:flex;flex-direction:column;gap:8px}
+#vc .big h2{font-size:28px;line-height:36px;font-weight:300;letter-spacing:-.02em;color:#000}
+#vc .big .one{font-size:16px;line-height:24px;color:var(--fg2)}
+#vc .big .acts{margin-top:auto;display:flex;gap:16px}
+#vc .quote{margin-top:8px;padding-left:12px;border-left:1px solid var(--line2);font-size:14px;line-height:20px;color:var(--fg2)}
+#vc .people{border:1px solid var(--line2);border-radius:12px;padding:20px 20px 12px;background:#fff}
+#vc .people h3,#vc .sec h3{font-size:14px;line-height:20px;font-weight:400;color:var(--muted)}
+#vc .people li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2)}
+#vc .people li:last-child{border-bottom:0}
+#vc .people b{display:block;font-size:16px;line-height:24px;font-weight:500;color:#000}
+#vc .people div span{display:block;font-size:14px;line-height:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#vc .av{width:32px;height:32px;border-radius:6px;border:1px solid rgb(0 0 0 / .1);display:block}
+#vc .sec{margin-top:48px}
+#vc .sec .hdr{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:16px}
+#vc .sec .hdr a{font-size:14px;line-height:20px;color:var(--fg2)}
+#vc .new{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+#vc .mini{display:flex;flex-direction:column;gap:12px;padding:8px;border:1px solid var(--line2);border-radius:12px}
+#vc .mini:hover{border-color:var(--muted)}
+#vc .mini .eff{height:86px;padding:10px 14px;border-radius:4px;background:var(--hover)}
+#vc .mini .eff .sample{-webkit-line-clamp:3}
+#vc .mini .t{padding:0 8px 8px}
+#vc .mini h4{margin:0;font-size:16px;line-height:24px;font-weight:500;color:#000}
+#vc .uses{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line2)}
+#vc .use{padding:20px 16px 20px 0;border-bottom:1px solid var(--line2);display:flex;flex-direction:column;gap:4px}
+#vc .use:hover h4{color:var(--blue)}
+#vc .use h4{margin:0;font-size:16px;line-height:24px;font-weight:500;color:#000;display:flex;justify-content:space-between;gap:8px}
+#vc .use h4 .n{font-family:var(--mono);font-size:14px;font-weight:400;color:var(--muted)}
+#vc .use p{font-size:14px;line-height:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>分享页：三版方案</h1>
+    <p>分享页是团队的 Prompt 和 Skill 货架。三版都沿用首页的令牌和组件：白底、#0000ff 只给能点和选中、细线框、冬青黑体细标题、等宽字体的搜索框、四色竖条像素点阵；差别在先让人看见什么、怎么找、在哪儿取用。</p>
+    <div class="vsw" role="tablist" aria-label="切换方案">
+      <button role="tab" data-v="a" aria-selected="true"><b>A 效果货架</b><small>首页式居中标题和搜索，下面卡片一张张摆效果样例</small></button>
+      <button role="tab" data-v="b" aria-selected="false"><b>B 取用台</b><small>左筛选、中列表、右预览，不离开页面就能复制</small></button>
+      <button role="tab" data-v="c" aria-selected="false"><b>C 展台</b><small>先看本周帮到最多人的分享和分享者，再逛上新和用途</small></button>
+    </div>
+  </header>
+
+  <section class="stage">
+    <div class="win">
+      <div class="bar"><i></i><i></i><i></i><span>TraineeOS 工作台 / v4 / 分享</span><button class="zoomb" id="zoom" type="button">按 100% 查看</button></div>
+      <div class="fit" id="fit">
+
+        <!-- ============ 方案 A ============ -->
+        <div class="board" id="va" data-v="a" data-h="1290">
+          <div class="band">
+            <svg class="pix" data-seed="3" data-h="370" data-x="0.05-0.2,0.8-0.95" data-y="130-320" data-n="4" aria-hidden="true"></svg>
+            <div class="top"><a class="logo" href="#a" aria-label="首页"></a><nav class="nav" aria-label="主导航"></nav><a class="cta" href="#a">上传分享<svg width="12" height="12" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7.5 4L13.5 10L7.5 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>
+            <div class="hero">
+              <h1>分享</h1>
+              <p class="sub">团队里好用的 Prompt 和 Skill，先看效果，再拿走用。</p>
+              <div class="search" role="search"></div>
+            </div>
+          </div>
+          <div class="wrapc">
+            <div class="bar">
+              <div class="tags" data-filters="a"></div>
+              <button class="sort" type="button">最多人用<svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 4.5L6 8.5L10 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
+            <div class="grid" data-grid="a"></div>
+            <div class="foot"><p class="note">示例数据：资源、人名和数字都是为预览编的。</p><button class="btn btn-s" type="button">再看 12 个</button></div>
+          </div>
+        </div>
+
+        <!-- ============ 方案 B ============ -->
+        <div class="board" id="vb" data-v="b" hidden>
+          <div class="top"><a class="logo" href="#b" aria-label="首页"></a><nav class="nav" aria-label="主导航"></nav><a class="cta" href="#b">上传分享<svg width="12" height="12" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7.5 4L13.5 10L7.5 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>
+          <div class="page">
+            <div class="head">
+              <h1>分享<small class="num">48 个资源 · 示例数据</small></h1>
+              <div class="search" role="search"></div>
+            </div>
+            <aside class="side" data-side="b"></aside>
+            <div class="list" data-list="b"></div>
+            <section class="panel" aria-label="预览">
+              <div>
+                <p class="meta">Prompt · 写作与表达</p>
+                <h2>周报三段式</h2>
+                <p class="meta">林晓 · 第 3 版 · 12 月 16 日更新</p>
+              </div>
+              <div>
+                <h3>效果样例</h3>
+                <div class="box sample">本周完成：华东区 3 家门店月度经营复盘，徐汇店坪效环比 +6.2%。
+下周计划：补齐苏州两家店的客流数据。
+需要支持：请区域经理确认新品陈列方案。</div>
+              </div>
+              <div>
+                <h3>Prompt 正文</h3>
+                <div class="box sample">你是我的周报助手。把下面的工作记录整理成「本周完成 / 下周计划 / 需要支持」三段，每段不超过三条。
+岗位：<span class="v">&#123;&#123;岗位&#125;&#125;</span>
+工作记录：<span class="v">&#123;&#123;本周记录 | textarea&#125;&#125;</span></div>
+              </div>
+              <div class="acts"><button class="btn btn-p" type="button"><i></i>复制 Prompt</button><button class="btn btn-s" type="button">填表生成</button></div>
+              <div class="thx"><span class="helped"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5L8.5 14.5L15.5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="num">帮到 23 位同事，9 位留了心得</span></span><button class="btn btn-s" type="button">帮到我了</button></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- ============ 方案 C ============ -->
+        <div class="board" id="vc" data-v="c" data-h="1210" hidden>
+          <div class="band">
+            <svg class="pix" data-seed="11" data-h="300" data-x="0.41-0.55" data-y="120-250" data-n="2" aria-hidden="true"></svg>
+            <div class="top"><a class="logo" href="#c" aria-label="首页"></a><nav class="nav" aria-label="主导航"></nav><a class="cta" href="#c">上传分享<svg width="12" height="12" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7.5 4L13.5 10L7.5 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>
+            <div class="wrapc" style="margin-top:56px">
+              <div class="intro">
+                <div><h1>分享</h1><p class="sub">这周有 31 位同事被帮到，谢谢这些分享的人。</p></div>
+                <div class="search" role="search"></div>
+              </div>
+              <div class="feat">
+                <article class="big">
+                  <div class="eff"><p class="meta" style="margin-bottom:12px">效果样例</p><p class="sample">本周完成：华东区 3 家门店月度经营复盘，徐汇店坪效环比 +6.2%。
+下周计划：补齐苏州两家店的客流数据。
+需要支持：请区域经理确认新品陈列方案。</p><p class="meta" style="margin:24px 0 12px">Prompt 正文</p><p class="sample">你是我的周报助手。把下面的工作记录整理成「本周完成 / 下周计划 / 需要支持」三段，每段不超过三条。
+岗位：<span style="color:var(--blue)">&#123;&#123;岗位&#125;&#125;</span>
+工作记录：<span style="color:var(--blue)">&#123;&#123;本周记录 | textarea&#125;&#125;</span></p></div>
+                  <div class="info">
+                    <p class="meta">本周帮到最多人 · Prompt · 写作与表达</p>
+                    <h2>周报三段式</h2>
+                    <p class="one">把一周的零散记录整理成三段，五分钟交差。</p>
+                    <span class="helped"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5L8.5 14.5L15.5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="num">林晓分享 · 帮到 23 位同事</span></span>
+                    <p class="quote">「以前周报写半小时，现在贴进去改两句就行。」—— 周子航</p>
+                    <div class="acts"><button class="btn btn-p" type="button"><i></i>复制 Prompt</button><button class="btn btn-s" type="button">看详情</button></div>
+                  </div>
+                </article>
+                <aside class="people">
+                  <h3>这周的分享者</h3>
+                  <ul data-people="c"></ul>
+                </aside>
+              </div>
+            </div>
+          </div>
+          <div class="wrapc">
+            <section class="sec">
+              <div class="hdr"><h3>最近上新</h3><a href="#c">全部 48 个</a></div>
+              <div class="new" data-new="c"></div>
+            </section>
+            <section class="sec">
+              <div class="hdr"><h3>按用途逛</h3><span class="note">示例数据：资源、人名和数字都是为预览编的。</span></div>
+              <div class="uses" data-uses="c"></div>
+            </section>
+          </div>
+        </div>
+
+      </div>
+    </div>
+    <p class="cap">按 1440 × 900 设计的电脑版界面，窗口窄时整体等比缩小；点「按 100% 查看」看原尺寸。键盘 1 / 2 / 3 切换方案。</p>
+  </section>
+
+  <section class="notes">
+    <h2>三版各自的取舍</h2>
+    <div class="nt">
+      <article class="rec"><h3>A 效果货架（推荐）</h3><p>得到：和首页同一个开场（居中细标题、同一个搜索框、点阵），卡片头部直接摆效果样例，正合 PRD 4.2「卡片以效果样例为主」；内容多少都撑得住。放弃：取用要点进详情，一屏只看到 6 张卡。推荐理由：首页的调性原样延续到第二页，信息结构就是 PRD 写的那套，分享者名字和「帮到 N 位」在每张卡上都看得见。</p></article>
+      <article><h3>B 取用台</h3><p>得到：一屏看完筛选、列表、预览，点一行就在右边复制，老用户取用最快。放弃：首页的大留白和点阵，看着更像工具不像展台；效果样例只在选中那一条上看到。这一处放在哪：取用按钮从详情页挪到了列表右侧的预览栏。</p></article>
+      <article><h3>C 展台</h3><p>得到：最贴「分享、被看见」——第一眼是本周帮到最多人的那条和分享者名单，心得引语也露出来。放弃：找东西要往下走一步，筛选只剩「按用途逛」；早期内容少时精选和名单撑不满。这一处放在哪：分享者从卡片角落挪成了首屏右栏。</p></article>
+    </div>
+  </section>
+</div>
+<script>
+{
+  const R = [
+    {t:'周报三段式', type:'Prompt', tag:'写作与表达', by:'林晓', h:23, one:'把一周的零散记录整理成三段，五分钟交差。', eff:'本周完成：华东区 3 家门店月度经营复盘，徐汇店坪效环比 +6.2%。\n下周计划：补齐苏州两家店的客流数据。\n需要支持：请区域经理确认新品陈列方案。'},
+    {t:'门店经营数据透视', type:'Skill', tag:'数据处理', by:'周子航', h:18, one:'丢进门店月报表格，自动出坪效、客单和环比。', eff:'门店　　坪效　　客单　　环比\n徐汇店　4,820　 86.4　 +6.2%\n静安店　4,310　 92.1　 −1.8%\n苏州店　3,955　 71.0　 +3.4%'},
+    {t:'PRD 起草助手', type:'Prompt', tag:'产品与设计', by:'陈一鸣', h:15, one:'一句需求扩成带目标、范围和验收标准的 PRD 初稿。', eff:'目标：会员下单后 30 秒内收到积分到账提醒。\n范围：小程序、门店收银两个入口。\n验收：积分到账提醒送达率 ≥ 98%。'},
+    {t:'英文邮件润色', type:'Prompt', tag:'写作与表达', by:'王思琪', h:12, one:'中文要点进去，出来一封语气得体的英文邮件。', eff:'Hi Daniel,\nThanks for the quick turnaround on the Q4 forecast. Could we align on the store list by Friday?\nBest, Siqi'},
+    {t:'用户访谈提纲', type:'Prompt', tag:'调研与分析', by:'赵可', h:11, one:'按访谈目的生成开场、追问和收尾问题。', eff:'开场：最近一次在门店买咖啡是什么时候？\n追问：当时为什么没用小程序下单？\n收尾：如果可以改一件事，你会改什么？'},
+    {t:'SQL 生成器', type:'Skill', tag:'编程与开发', by:'刘洋', h:9, one:'用中文描述要查什么，按我们的表结构写出 SQL。', eff:'select store_name, sum(amount) as gmv\nfrom orders\nwhere order_date >= date \'2026-12-01\'\ngroup by store_name order by gmv desc;'},
+    {t:'面试题库生成', type:'Prompt', tag:'办公与自动化', by:'孙悦', h:8, one:'贴岗位描述，出三轮面试题和评分要点。', eff:'一面：讲一次你推动跨部门协作的经历。\n评分要点：目标是否清楚、冲突怎么处理。'},
+    {t:'会议纪要整理', type:'Skill', tag:'办公与自动化', by:'何俊', h:7, one:'飞书妙记文字稿进去，出结论、待办和负责人。', eff:'结论：新品陈列方案下周三前定稿。\n待办：苏州店补客流数据 —— 刘洋，12 月 23 日。'},
+    {t:'竞品拆解框架', type:'Prompt', tag:'调研与分析', by:'许诺', h:6, one:'从定位、价格、渠道、体验四面拆一个竞品。', eff:'定位：主打写字楼早餐场景。\n价格：主力杯型 18–22 元，比我们低 3 元。\n渠道：外卖占比约六成。'}
+  ];
+  const TAGS = ['写作与表达','调研与分析','数据处理','产品与设计','编程与开发','销售与营销','办公与自动化','日常与趣味'];
+  const COUNT = [9,7,6,5,6,3,8,4];
+  const P_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  const S_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8l8-4 8 4-8 4-8-4zM4 8v8l8 4 8-4V8" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  const CHECK = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5L8.5 14.5L15.5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CHEV = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 4.5L6 8.5L10 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const SEARCH = '<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="18" cy="18" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M23.5 23.5L30 30" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const helped = r => `<span class="helped">${CHECK}<span class="num">帮到 ${r.h} 位</span></span>`;
+
+  document.querySelectorAll('.nav').forEach(n => n.innerHTML =
+    '<a href="#">首页</a>' + ['分享','知识','发现'].map(l => `<a href="#"${l==='分享'?' class="cur" aria-current="page"':''}>${l}${CHEV}</a>`).join(''));
+  document.querySelectorAll('.search').forEach(s => s.innerHTML =
+    `${SEARCH}<span class="car">›</span><span class="ph">搜索 Prompt 或 Skill，试试「周报」<span class="cur"></span></span>`);
+
+  // A
+  document.querySelector('[data-filters="a"]').innerHTML =
+    '<button class="chip on" type="button">全部 <span class="n">48</span></button><button class="chip" type="button">Prompt <span class="n">31</span></button><button class="chip" type="button">Skill <span class="n">17</span></button><span class="sep" aria-hidden="true"></span>' +
+    ['写作与表达','调研与分析','数据处理','产品与设计','办公与自动化'].map(t => `<button class="chip" type="button">${t}</button>`).join('') +
+    `<button class="chip" type="button">更多用途${CHEV}</button>`;
+  document.querySelector('[data-grid="a"]').innerHTML = R.map(r => `
+    <a class="card" href="#a">
+      <div class="eff"><p class="sample">${r.eff}</p></div>
+      <div class="body">
+        <h3>${r.t}</h3><p class="one">${r.one}</p>
+        <div class="ft"><span class="meta">${r.type} · ${r.tag} · ${r.by}</span>${helped(r)}</div>
+      </div>
+    </a>`).join('');
+
+  // B
+  document.querySelector('[data-side="b"]').innerHTML =
+    '<div><h2>类型</h2>' + [['全部',48],['Prompt',31],['Skill',17]].map(([l,n],i) => `<button class="chip${i===0?' on':''}" type="button">${l}<span class="n">${n}</span></button>`).join('') + '</div>' +
+    '<div><h2>用途</h2>' + TAGS.map((t,i) => `<button class="chip" type="button">${t}<span class="n">${COUNT[i]}</span></button>`).join('') + '</div>';
+  document.querySelector('[data-list="b"]').innerHTML = R.map((r,i) => `
+    <a class="row${i===0?' on':''}" href="#b">
+      <span class="ico">${r.type==='Skill'?S_ICON:P_ICON}</span>
+      <span><h3>${r.t}</h3><p class="one">${r.type} · ${r.tag} · ${r.by}</p></span>
+      <span class="r">${helped(r)}</span>
+    </a>`).join('');
+
+  // C
+  const avatar = (seed) => {
+    const cols = ['#ebba00','#a7e66b','#cd99fd','#0000ff'];
+    let s = seed * 9301 + 49297, out = '';
+    for (let i = 0; i < 9; i++) { s = (s * 9301 + 49297) % 233280; if (s / 233280 > 0.45) out += `<rect x="${4 + (i%3)*8}" y="${4 + Math.floor(i/3)*8}" width="6" height="6" rx="1" fill="${cols[(seed+i)%4]}"/>`; }
+    return `<svg class="av" viewBox="0 0 32 32" aria-hidden="true">${out}</svg>`;
+  };
+  document.querySelector('[data-people="c"]').innerHTML = [
+    ['林晓','周报三段式 等 3 个',31],['周子航','门店经营数据透视',18],['陈一鸣','PRD 起草助手 等 2 个',17],['王思琪','英文邮件润色',12],['赵可','用户访谈提纲',11]
+  ].map(([n,w,h],i) => `<li>${avatar(i+2)}<div><b>${n}</b><span>${w}</span></div>${helped({h})}</li>`).join('');
+  document.querySelector('[data-new="c"]').innerHTML = R.slice(5,9).map(r => `
+    <a class="mini" href="#c"><div class="eff"><p class="sample">${r.eff}</p></div><div class="t"><h4>${r.t}</h4><p class="meta">${r.type} · ${r.by}</p></div></a>`).join('');
+  const top = {};
+  R.forEach(r => (top[r.tag] = top[r.tag] || []).push(r.t));
+  document.querySelector('[data-uses="c"]').innerHTML = TAGS.map((t,i) => `
+    <a class="use" href="#c"><h4>${t}<span class="n">${COUNT[i]}</span></h4><p>${(top[t]||({'销售与营销':['门店促销文案','社群拉新话术'],'日常与趣味':['周会开场白','节日祝福文案']})[t]).slice(0,2).join('、')}</p></a>`).join('');
+
+  // 点阵：照首页的四色竖条，只铺在两侧、中间留空
+  const TIERS = [['#ebba00',.0825],['#a7e66b',.33],['#cd99fd',.495],['#0000ff',.66]];
+  document.querySelectorAll('svg.pix').forEach(svg => {
+    const W = 1440, H = +svg.dataset.h, C = 1/0.14;
+    const XS = svg.dataset.x.split(',').map(r => r.split('-').map(Number));
+    const [y0, y1] = svg.dataset.y.split('-').map(Number);
+    svg.style.height = H + 'px';
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
+    let s = +svg.dataset.seed;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    let out = '';
+    const blobs = [];
+    for (let b = 0; b < +svg.dataset.n; b++) {
+      const [a, z] = XS[b % XS.length];
+      blobs.push({x: W*(a + rnd()*(z-a)), y: y0 + rnd()*(y1-y0), rx: 52 + rnd()*36, ry: 20 + rnd()*18});
+    }
+    for (let cx = 0; cx < W/C; cx++) for (let cy = 0; cy < H/C; cy++) {
+      const px = cx*C, py = cy*C;
+      let v = 0;
+      blobs.forEach(o => { const d = ((px-o.x)/o.rx)**2 + ((py-o.y)/o.ry)**2; v = Math.max(v, Math.exp(-d)); });
+      if (v < .2 || !XS.some(([a,z]) => px >= W*a - 20 && px <= W*z + 20) || py < y0 - 40 || py > y1 + 30) continue;
+      const tier = v < .4 ? 0 : v < .6 ? 1 : v < .8 ? 2 : 3;
+      const [col, ht] = TIERS[tier];
+      const w = Math.max(.7, ht*2*C*.5);
+      out += `<rect x="${(px + C/2 - w/2).toFixed(1)}" y="${(py + C*.045).toFixed(1)}" width="${w.toFixed(1)}" height="${(C*.91).toFixed(1)}" rx="${tier ? (w*.44).toFixed(1) : 0}" fill="${col}"/>`;
+    }
+    svg.innerHTML = out;
+  });
+}
+(function(){
+  var root=document.documentElement, fit=document.getElementById("fit"), zoom=document.getElementById("zoom");
+  var tabs=[].slice.call(document.querySelectorAll(".vsw [data-v]")), boards=[].slice.call(document.querySelectorAll(".board"));
+  var full=false, cur="a";
+  function boardH(b){ return parseInt(b.getAttribute("data-h")||"900",10); }
+  function scale(){
+    var b=document.getElementById("v"+cur);
+    fit.style.setProperty("--h",boardH(b)+"px");
+    var s=(full||root.classList.contains("bare"))?1:Math.min(1,fit.clientWidth/1440);
+    root.style.setProperty("--s",s.toFixed(4));
+  }
+  function show(v){
+    if(!document.getElementById("v"+v)) return;
+    cur=v;
+    tabs.forEach(function(t){t.setAttribute("aria-selected",String(t.dataset.v===v));});
+    boards.forEach(function(b){b.hidden=b.dataset.v!==v;});
+    scale();
+  }
+  function fromHash(){
+    var h=location.hash.replace("#","");
+    var m=/^bare-([abc])$/.exec(h);
+    root.classList.toggle("bare",!!m);
+    show(m?m[1]:(/^[abc]$/.test(h)?h:cur));
+  }
+  tabs.forEach(function(t){t.addEventListener("click",function(){ show(t.dataset.v); try{history.replaceState(null,"","#"+t.dataset.v);}catch(e){} });});
+  zoom.addEventListener("click",function(){ full=!full; fit.classList.toggle("full",full); zoom.textContent=full?"适应窗口":"按 100% 查看"; scale(); });
+  document.addEventListener("keydown",function(e){ var k={"1":"a","2":"b","3":"c"}[e.key]; if(k&&!e.metaKey&&!e.ctrlKey&&!/input|textarea/i.test(e.target.tagName)) show(k); });
+  window.addEventListener("resize",scale);
+  window.addEventListener("hashchange",fromHash);
+  fromHash();
+})();
+</script>
+</body>
+</html>
