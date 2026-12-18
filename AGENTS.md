@@ -1,14 +1,15 @@
 # 管培生工作台（trainee-hub） 协作约定（Codex / Claude 必读）
 
-管培生团队的工作台：把培养路径、飞书资料、AI 资产与贡献聚合在一处，给管培生、带教人和管理员日常使用，以后可扩展到全公司。进入顺序：本文件 → [CURRENT.md](CURRENT.md)（当前状态与唯一下一步）。需求以 [docs/PRD.md](docs/PRD.md) 为准。所有面向用户的文字用简体中文。本文件只放怎么开始和做什么事之前读哪份；操作细节在 [docs/OPERATIONS.md](docs/OPERATIONS.md)，按需读对应一节。
+团队的 AI 资源分享平台（2026-12-18 起，PRD v4.0）：分享 Prompt 和 Skill、获取企业知识和问答记录、发现 AI 资讯和开源项目；管培生在飞书里向 Agent 提问，在网站上搜索、取用、上传。进入顺序：本文件 → [CURRENT.md](CURRENT.md)（当前状态与唯一下一步）。需求以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 为准；现有代码还是按 v3.0 写的，代码按 v4.0 阶段 0 改造前，下表里指向 PRD.md、总纲、页面清单的几行只用来理解现有代码。所有面向用户的文字用简体中文。本文件只放怎么开始和做什么事之前读哪份；操作细节在 [docs/OPERATIONS.md](docs/OPERATIONS.md)，按需读对应一节。
 
 ## 做什么事之前读哪份
 
 | 要做的事 | 先读 |
 |---|---|
-| 改需求、加功能 | 先读 [docs/PRD-v3.0-总纲.md](docs/PRD-v3.0-总纲.md)（v3.0 的方向、范围、阶段，冲突时以它为准）；再读 [docs/PRD.md](docs/PRD.md)（文首对照表写明各节在 v3.0 下有效、推后还是冻结；上篇是对象、命令、状态边界的依据，下篇「精细规则池」是草案，不实现） |
+| 改需求、加功能 | [docs/PRD-v4.0.md](docs/PRD-v4.0.md)（方向、页面、对象、六个功能、开发顺序；第 10 节是还没定的事）。旧的 [PRD-v3.0-总纲](docs/PRD-v3.0-总纲.md) 和 [PRD.md](docs/PRD.md) 已被取代，只用来理解现有代码 |
+| 做 v4.0 的界面 | **先停下问常浩，由他确认整体风格基调后再动手**（常浩 2026-12-18 要求，#104）；换掉 V3 柔光属于换整体风格，按全局规则出三版预览 |
 | 写后端、加命令或查询 | [docs/PRD.md](docs/PRD.md) 第 4 节业务命令与状态边界、第 13 节数据模型；[docs/骨架验收.md](docs/骨架验收.md) |
-| 做界面、新页面 | 第一阶段按页面推进：顺序和每页的流程见 [总纲 12.2](docs/PRD-v3.0-总纲.md) 与 [docs/页面清单.md](docs/页面清单.md) 文首的 8 页；一页做完、常浩确认后再做下一页。[docs/页面清单.md](docs/页面清单.md)（每页级别 A/B/C、对象、命令）；[docs/PRD.md](docs/PRD.md) 附录 A 视觉规范（V3 柔光）；[web/src/components/README.md](web/src/components/README.md) 组件用法与示例页 `/dev/kit`；视觉基准 [v3-home.html](docs/research/2026-11-06-structure/design/v3-home.html) |
+| 改现有（v3.0）界面 | 第一阶段按页面推进：顺序和每页的流程见 [总纲 12.2](docs/PRD-v3.0-总纲.md) 与 [docs/页面清单.md](docs/页面清单.md) 文首的 8 页；一页做完、常浩确认后再做下一页。[docs/页面清单.md](docs/页面清单.md)（每页级别 A/B/C、对象、命令）；[docs/PRD.md](docs/PRD.md) 附录 A 视觉规范（V3 柔光）；[web/src/components/README.md](web/src/components/README.md) 组件用法与示例页 `/dev/kit`；视觉基准 [v3-home.html](docs/research/2026-11-06-structure/design/v3-home.html) |
 | 改数据、加规则或查询 | [web/src/data/README.md](web/src/data/README.md)（全部导出与对应 PRD 小节） |
 | 排障、改脚本、装 launchd 或定时任务 | 先 `grep -n 关键词 docs/LESSONS.md`，再搜全局坑 `/Users/nat/Documents/ChatGPT/个人/work/agent-kit/LESSONS.md` |
 | 加或改用到 AI 的功能、改机器人接口 | 下面「AI 接入」一节；[docs/PRD.md](docs/PRD.md) 第 14、15 节；[docs/机器人接口.md](docs/机器人接口.md) |
