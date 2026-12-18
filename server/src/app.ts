@@ -7,6 +7,8 @@ import { CommandError, isCommandId, runCommand } from './commands/index.ts';
 import { DEMO_COOKIE } from './demo.ts';
 import { currentMigration } from './migrate.ts';
 import { runView } from './views/index.ts';
+import { type FeishuClient, type FeishuConfig, httpFeishuClient, readFeishuConfig } from './v4/feishu.ts';
+import { handleV4 } from './v4/router.ts';
 import { calculateWorkday, createWorkdayCalendarEntry, deleteWorkdayCalendarEntry, listWorkdayCalendar, updateWorkdayCalendarEntry } from './workdayCalendar.ts';
 
 export interface Health {
@@ -101,10 +103,16 @@ const demoCookie = (value: string, maxAge?: number) =>
 export interface AppOptions {
   /** 演示模式（demo.ts 的 resolveDemo 决定）；默认关 */
   demo?: boolean;
+  /** v4.0 飞书登录：默认读环境变量、用真实飞书接口；测试里换替身 */
+  feishu?: { client?: FeishuClient; config?: FeishuConfig | null };
 }
 
 export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server {
   const demo = options.demo === true;
+  const v4 = {
+    feishu: options.feishu?.client ?? httpFeishuClient,
+    config: options.feishu && 'config' in options.feishu ? options.feishu.config ?? null : readFeishuConfig(process.env),
+  };
   return http.createServer(async (req, res) => {
     try {
       const refused = checkSource(req);
@@ -116,6 +124,9 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
         const health = await readHealth(pool);
         return send(res, health.db === 'up' ? 200 : 503, health);
       }
+
+      // v4.0 接口（团队 AI 资源分享平台）：飞书会话只在这一组里认，见 v4/router.ts
+      if (pathname.startsWith('/api/v4/')) return await handleV4(pool, req, res, url, v4);
 
       // 带教机器人接口最小版（PRD 第 2.2、14、15.5 节；issue #17）：非演示模式在飞书登录与对象级权限做好之前一律拒绝；
       // 演示模式下凭 Bearer 密钥鉴权，走统一授权入口与业务命令，越权记事件日志
