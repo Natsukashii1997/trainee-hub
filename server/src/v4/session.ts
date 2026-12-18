@@ -1,10 +1,14 @@
 // v4.0 成员、登录中间态与会话（PRD v4.0 第 6 节；issue #106）。
-// 库里只存 SHA-256 哈希；明文 state 只在跳转参数里出现一次，明文会话令牌只在 cookie 里。
+// 会话令牌、state、浏览器绑定值库里只存 SHA-256；PKCE 校验串要原文换令牌，明文存最多 10 分钟、用过即删。
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import type { FeishuUser } from './feishu.ts';
 
 export const SESSION_COOKIE = 'th_session';
+/** 登录浏览器绑定：发起登录时发给浏览器，回调时必须带回来，且和那一笔登录对上 */
+export const LOGIN_COOKIE = 'th_login';
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const CLEANUP_BATCH = 100;
 export const SESSION_DAYS = 30;
 export const LOGIN_MINUTES = 10;
 
@@ -18,25 +22,51 @@ export interface Member {
 export const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 const newToken = () => randomBytes(32).toString('base64url');
 
-/** 开始一次登录：存一次性 state（哈希）和 PKCE 校验串，返回明文 state */
-export async function startLogin(pool: pg.Pool, codeVerifier: string): Promise<string> {
-  const state = newToken();
-  await pool.query(
-    `insert into login_attempt (state_hash, code_verifier, expires_at) values ($1, $2, now() + make_interval(mins => $3))`,
-    [sha256hex(state), codeVerifier, LOGIN_MINUTES],
+/** 这个浏览器绑定值还有没用完、没过期的登录 */
+export async function browserHasPendingLogin(pool: pg.Pool, browser: string | undefined): Promise<boolean> {
+  if (!browser || !TOKEN_RE.test(browser)) return false;
+  const { rows } = await pool.query<{ ok: boolean }>(
+    'select exists (select 1 from login_attempt where browser_hash = $1 and expires_at > now()) as ok',
+    [sha256hex(browser)],
   );
-  return state;
+  return rows[0].ok;
 }
 
-/** 用掉 state：没用过、没过期才返回校验串，并在同一条语句里标记已用（同一 state 并发回调只有一个能成功） */
-export async function consumeLogin(pool: pg.Pool, state: string): Promise<string | null> {
-  const { rows } = await pool.query<{ code_verifier: string }>(
-    `update login_attempt set used_at = now()
-      where state_hash = $1 and used_at is null and expires_at > now()
-      returning code_verifier`,
-    [sha256hex(state)],
+/**
+ * 开始一次登录：存一次性 state、浏览器绑定（都只存哈希）和 PKCE 校验串，返回明文 state 和绑定值。
+ * 同一浏览器开多个标签页登录时沿用已有绑定值，避免后发起的覆盖前一个的 cookie；
+ * 只沿用服务端发过、还有没用完登录的值，浏览器自带的陌生值一律换新。
+ */
+export async function startLogin(pool: pg.Pool, codeVerifier: string, browserCookie: string | undefined): Promise<{ state: string; browser: string }> {
+  await pool.query(
+    'delete from login_attempt where state_hash in (select state_hash from login_attempt where expires_at <= now() limit $1)',
+    [CLEANUP_BATCH],
   );
-  return rows[0]?.code_verifier ?? null;
+  const browser = browserCookie && (await browserHasPendingLogin(pool, browserCookie)) ? browserCookie : newToken();
+  const state = newToken();
+  await pool.query(
+    `insert into login_attempt (state_hash, browser_hash, code_verifier, expires_at) values ($1, $2, $3, now() + make_interval(mins => $4))`,
+    [sha256hex(state), sha256hex(browser), codeVerifier, LOGIN_MINUTES],
+  );
+  return { state, browser };
+}
+
+/**
+ * 用掉一笔登录：state 和浏览器绑定都对上才删掉这一行并返回校验串，过期的也删但不返回。
+ * 删除是一条语句，同一 state 并发回调只有一个能拿到；对不上的不删，不影响真正发起的那个浏览器。
+ */
+export async function consumeLogin(pool: pg.Pool, state: string, browser: string | undefined): Promise<string | null> {
+  if (!browser || !TOKEN_RE.test(browser)) return null;
+  const { rows } = await pool.query<{ code_verifier: string; fresh: boolean }>(
+    'delete from login_attempt where state_hash = $1 and browser_hash = $2 returning code_verifier, expires_at > now() as fresh',
+    [sha256hex(state), sha256hex(browser)],
+  );
+  return rows[0]?.fresh ? rows[0].code_verifier : null;
+}
+
+/** 浏览器绑定 cookie：只发给登录接口这一段路径；SameSite=Lax 让飞书跳回来的那一下能带上 */
+export function loginCookie(browser: string, secure: boolean, maxAgeSeconds = LOGIN_MINUTES * 60): string {
+  return `${LOGIN_COOKIE}=${browser}; Path=/api/v4/auth/feishu; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
 }
 
 type MemberRow = { id: string; name: string; avatar_url: string | null; is_admin: boolean; disabled_at: Date | null };

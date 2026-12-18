@@ -5,7 +5,10 @@ import type http from 'node:http';
 import type pg from 'pg';
 import { cookieOf, send } from '../http.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
-import { consumeLogin, createSession, memberOfSession, revokeSession, SESSION_COOKIE, sessionCookie, startLogin, upsertMember } from './session.ts';
+import {
+  browserHasPendingLogin, consumeLogin, createSession, LOGIN_COOKIE, loginCookie, memberOfSession, revokeSession, SESSION_COOKIE, sessionCookie,
+  startLogin, upsertMember,
+} from './session.ts';
 
 export interface V4Deps {
   feishu: FeishuClient;
@@ -13,45 +16,51 @@ export interface V4Deps {
   config: FeishuConfig | null;
 }
 
-/** 登录失败跳回首页时带的原因码（前端按码显示中文） */
+/** 登录失败跳回首页时带的原因码（前端按码显示中文）；bad_state 含「回调不是回到发起登录的浏览器」 */
 export type LoginError = 'not_configured' | 'denied' | 'bad_state' | 'feishu_failed' | 'wrong_tenant' | 'disabled';
 
-function redirect(res: http.ServerResponse, location: string, cookie?: string) {
-  res.writeHead(302, { location, 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) });
+function redirect(res: http.ServerResponse, location: string, cookies: string[] = []) {
+  res.writeHead(302, { location, 'cache-control': 'no-store', ...(cookies.length ? { 'set-cookie': cookies } : {}) });
   res.end();
 }
-const fail = (res: http.ServerResponse, reason: LoginError) => redirect(res, `/?login_error=${reason}`);
 const isSecure = (config: FeishuConfig | null) => config?.redirectUri.startsWith('https://') ?? false;
 
-async function callback(pool: pg.Pool, res: http.ServerResponse, url: URL, deps: V4Deps) {
+async function callback(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, deps: V4Deps) {
   const { config, feishu } = deps;
-  if (!config) return fail(res, 'not_configured');
+  if (!config) return redirect(res, '/?login_error=not_configured');
+  const browser = cookieOf(req, LOGIN_COOKIE);
+  // 每个出口都检查：这个浏览器没有别的登录在等了，就清掉绑定 cookie
+  const finish = async (location: string, extra: string[] = []) => {
+    const done = browser !== undefined && !(await browserHasPendingLogin(pool, browser));
+    redirect(res, location, done ? [...extra, loginCookie('', isSecure(config), 0)] : extra);
+  };
+  const fail = (reason: LoginError) => finish(`/?login_error=${reason}`);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
-  if (!state) return fail(res, 'bad_state');
-  // 先作废 state：即使用户拒绝授权，这个 state 也不能再用
-  const verifier = await consumeLogin(pool, state);
-  if (!verifier) return fail(res, 'bad_state');
-  if (!code) return fail(res, 'denied');
+  if (!state) return fail('bad_state');
+  // state 和浏览器绑定都对上才用掉这一笔；用掉后即使用户拒绝授权、换令牌失败，这个 state 也不能再用
+  const verifier = await consumeLogin(pool, state, browser);
+  if (!verifier) return fail('bad_state');
+  if (!code) return fail('denied');
   let user;
   try {
     user = await feishu.userInfo(await feishu.exchangeCode(config, code, verifier));
   } catch (e) {
     if (e instanceof FeishuError) {
       console.error(`飞书登录失败：${e.message}`);
-      return fail(res, 'feishu_failed');
+      return fail('feishu_failed');
     }
     throw e;
   }
   if (user.tenantKey !== config.tenantKey) {
     // 企业标识不是机密；打出来方便第一次配置时照抄进 FEISHU_TENANT_KEY（docs/飞书登录.md）
     console.error(`飞书登录被拒：企业不符，收到的 tenant_key 是 ${user.tenantKey}`);
-    return fail(res, 'wrong_tenant');
+    return fail('wrong_tenant');
   }
   const member = await upsertMember(pool, user, config.adminOpenIds.has(user.openId));
-  if (!member) return fail(res, 'disabled');
+  if (!member) return fail('disabled');
   const token = await createSession(pool, member.id);
-  return redirect(res, '/', sessionCookie(token, isSecure(config)));
+  return finish('/', [sessionCookie(token, isSecure(config))]);
 }
 
 export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, deps: V4Deps): Promise<void> {
@@ -62,12 +71,12 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     if (!deps.config) return send(res, 503, { error: '飞书登录未配置：需要在服务端设置 FEISHU_APP_ID、FEISHU_APP_SECRET、FEISHU_REDIRECT_URI、FEISHU_TENANT_KEY' });
     const { verifier, challenge } = newPkce();
-    const state = await startLogin(pool, verifier);
-    return redirect(res, authorizeUrl(deps.config, state, challenge));
+    const { state, browser } = await startLogin(pool, verifier, cookieOf(req, LOGIN_COOKIE));
+    return redirect(res, authorizeUrl(deps.config, state, challenge), [loginCookie(browser, isSecure(deps.config))]);
   }
   if (pathname === '/api/v4/auth/feishu/callback') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
-    return callback(pool, res, url, deps);
+    return callback(pool, req, res, url, deps);
   }
   if (pathname === '/api/v4/auth/logout') {
     if (method !== 'POST') return send(res, 405, { error: '只支持 POST' });

@@ -79,6 +79,9 @@ async function readBody(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
+/** 飞书的业务错误码（数字才写进错误信息；不带响应原文，免得带出令牌） */
+const codeOf = (body: Record<string, unknown>) => (typeof body.code === 'number' ? `（${body.code}）` : '');
+
 export const httpFeishuClient: FeishuClient = {
   async exchangeCode(config, code, codeVerifier) {
     let res: Response;
@@ -100,6 +103,7 @@ export const httpFeishuClient: FeishuClient = {
       throw new FeishuError('连不上飞书，换取登录凭证失败');
     }
     const body = await readBody(res);
+    if (!res.ok) throw new FeishuError(`飞书换令牌接口返回 HTTP ${res.status}${codeOf(body)}`);
     if (body.code !== 0 || typeof body.access_token !== 'string' || !body.access_token) {
       throw new FeishuError(`飞书没有给出登录凭证（${typeof body.code === 'number' ? body.code : res.status}）`);
     }
@@ -114,6 +118,7 @@ export const httpFeishuClient: FeishuClient = {
       throw new FeishuError('连不上飞书，读取用户信息失败');
     }
     const body = await readBody(res);
+    if (!res.ok) throw new FeishuError(`飞书用户信息接口返回 HTTP ${res.status}${codeOf(body)}`);
     const data = body.data as Record<string, unknown> | undefined;
     const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
     const openId = str(data?.open_id);

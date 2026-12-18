@@ -75,26 +75,31 @@ async function call(path: string, opts: { method?: string; cookie?: string; clie
     if (method === 'POST') headers['content-type'] = 'application/json';
     const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, redirect: 'manual', body: method === 'POST' ? '{}' : undefined });
     const text = await res.text();
-    return { status: res.status, location: res.headers.get('location'), setCookie: res.headers.get('set-cookie'), body: text ? (JSON.parse(text) as Record<string, unknown>) : {} };
+    const cookies = res.headers.getSetCookie();
+    const named = (name: string) => cookies.find(c => c.startsWith(`${name}=`)) ?? null;
+    return { status: res.status, location: res.headers.get('location'), setCookie: named('th_session'), loginCookie: named('th_login'), body: text ? (JSON.parse(text) as Record<string, unknown>) : {} };
   } finally {
     server.close();
   }
 }
 
-/** 走一遍 start，拿到明文 state 和挑战值 */
-async function start(config: FeishuConfig = CONFIG) {
-  const r = await call('/api/v4/auth/feishu/start', { config });
+/** 走一遍 start，拿到明文 state、挑战值和这个浏览器的登录绑定 cookie（browser 传入已有的绑定 cookie 模拟同一浏览器） */
+async function start(config: FeishuConfig = CONFIG, browser?: string) {
+  const r = await call('/api/v4/auth/feishu/start', { config, cookie: browser });
   assert.equal(r.status, 302);
+  assert.match(r.loginCookie!, /^th_login=[A-Za-z0-9_-]{43}; Path=\/api\/v4\/auth\/feishu; HttpOnly; SameSite=Lax; Max-Age=600(; Secure)?$/);
   const loc = new URL(r.location!);
-  return { state: loc.searchParams.get('state')!, challenge: loc.searchParams.get('code_challenge')!, loc };
+  return { state: loc.searchParams.get('state')!, challenge: loc.searchParams.get('code_challenge')!, loc, browser: r.loginCookie!.split(';')[0] };
 }
 
+const cb = (code: string | null, state: string) => `/api/v4/auth/feishu/callback?${code ? `code=${code}&` : ''}state=${encodeURIComponent(state)}`;
+
 async function login(code: string, users: Record<string, FeishuUser | 'fail'>, config: FeishuConfig = CONFIG) {
-  const { state } = await start(config);
+  const { state, browser } = await start(config);
   const fake = fakeFeishu(users);
-  const r = await call(`/api/v4/auth/feishu/callback?code=${code}&state=${encodeURIComponent(state)}`, { client: fake.client, config });
+  const r = await call(cb(code, state), { client: fake.client, config, cookie: browser });
   const cookie = r.setCookie?.split(';')[0];
-  return { ...r, cookie, state, seen: fake.seen };
+  return { ...r, cookie, state, browser, seen: fake.seen };
 }
 
 const countMembers = async () => (await pool.query('select count(*)::int as n from member')).rows[0].n as number;
@@ -132,9 +137,9 @@ describe('飞书登录：流程', () => {
   });
 
   test('回调成功：换令牌时带上配对的校验串，建成员，发 HttpOnly、SameSite=Lax 的会话 cookie，跳回首页', async () => {
-    const { state, challenge } = await start();
+    const { state, challenge, browser } = await start();
     const fake = fakeFeishu({ c1: user('ou_a') });
-    const r = await call(`/api/v4/auth/feishu/callback?code=c1&state=${encodeURIComponent(state)}`, { client: fake.client });
+    const r = await call(cb('c1', state), { client: fake.client, cookie: browser });
     assert.equal(r.status, 302);
     assert.equal(r.location, '/');
     assert.equal(createHash('sha256').update(fake.seen[0].verifier).digest('base64url'), challenge);
@@ -151,21 +156,26 @@ describe('飞书登录：流程', () => {
   test('state 只能用一次；不认识的、过期的都拒绝', async () => {
     const first = await login('c2', { c2: user('ou_b') });
     assert.equal(first.location, '/');
-    const again = await call(`/api/v4/auth/feishu/callback?code=c2&state=${encodeURIComponent(first.state)}`, { client: fakeFeishu({ c2: user('ou_b') }).client });
+    const again = await call(cb('c2', first.state), { client: fakeFeishu({ c2: user('ou_b') }).client, cookie: first.browser });
     assert.equal(again.location, '/?login_error=bad_state');
-    assert.equal((await call('/api/v4/auth/feishu/callback?code=c2&state=nope')).location, '/?login_error=bad_state');
-    assert.equal((await call('/api/v4/auth/feishu/callback?code=c2')).location, '/?login_error=bad_state');
-    const { state } = await start();
+    assert.equal((await call(cb('c2', 'nope'), { cookie: first.browser })).location, '/?login_error=bad_state');
+    assert.equal((await call('/api/v4/auth/feishu/callback?code=c2', { cookie: first.browser })).location, '/?login_error=bad_state');
+    const { state, browser } = await start();
     await pool.query(`update login_attempt set expires_at = now() - interval '1 second' where state_hash = $1`, [sha256hex(state)]);
-    const expired = await call(`/api/v4/auth/feishu/callback?code=c2&state=${encodeURIComponent(state)}`, { client: fakeFeishu({ c2: user('ou_b') }).client });
+    const expired = await call(cb('c2', state), { client: fakeFeishu({ c2: user('ou_b') }).client, cookie: browser });
     assert.equal(expired.location, '/?login_error=bad_state');
   });
 
-  test('用户拒绝授权（没有 code）：报 denied，state 也作废', async () => {
-    const { state } = await start();
-    assert.equal((await call(`/api/v4/auth/feishu/callback?state=${encodeURIComponent(state)}`)).location, '/?login_error=denied');
-    const used = await pool.query('select used_at from login_attempt where state_hash = $1', [sha256hex(state)]);
-    assert.ok(used.rows[0].used_at);
+  test('用户拒绝授权（没有 code）：报 denied，state 作废（这一行连同校验串一起删掉）', async () => {
+    const { state, browser } = await start();
+    assert.equal((await call(cb(null, state), { cookie: browser })).location, '/?login_error=denied');
+    assert.equal((await pool.query('select count(*)::int as n from login_attempt where state_hash = $1', [sha256hex(state)])).rows[0].n, 0);
+  });
+
+  test('登录成功后这一笔中间态（含 PKCE 校验串）不留在库里', async () => {
+    const r = await login('c13', { c13: user('ou_gone') });
+    assert.equal(r.location, '/');
+    assert.equal((await pool.query('select count(*)::int as n from login_attempt where state_hash = $1', [sha256hex(r.state)])).rows[0].n, 0);
   });
 
   test('飞书换令牌或读用户失败、企业不符：不建成员、不发会话', async () => {
@@ -205,6 +215,95 @@ describe('飞书登录：流程', () => {
     const https = { ...CONFIG, redirectUri: 'https://hub.example.com/api/v4/auth/feishu/callback' };
     const r = await login('c8', { c8: user('ou_s') }, https);
     assert.match(r.setCookie!, /; Secure$/);
+  });
+});
+
+describe('飞书登录：回调必须回到发起登录的浏览器（登录 CSRF）', () => {
+  test('A：浏览器 A 发起，浏览器 B 拿 A 的完整回调地址，拒绝且不发会话、不建成员；B：A 自己再用仍能成功', async () => {
+    const a = await start();
+    const b = await start();
+    const before = await countMembers();
+    const fake = fakeFeishu({ ca: user('ou_attacker') });
+    const stolen = await call(cb('ca', a.state), { client: fake.client, cookie: b.browser });
+    assert.equal(stolen.location, '/?login_error=bad_state');
+    assert.equal(stolen.setCookie, null);
+    assert.equal(fake.seen.length, 0, '绑定不符时不该去飞书换令牌');
+    const noCookie = await call(cb('ca', a.state), { client: fake.client });
+    assert.equal(noCookie.location, '/?login_error=bad_state');
+    assert.equal(noCookie.setCookie, null);
+    assert.equal(await countMembers(), before);
+    const own = await call(cb('ca', a.state), { client: fake.client, cookie: a.browser });
+    assert.equal(own.location, '/');
+    assert.ok(own.setCookie);
+  });
+
+  test('C：A、B 各自发起，交叉使用回调都拒绝，各用各的都成功', async () => {
+    const a = await start();
+    const b = await start();
+    const fake = fakeFeishu({ cx: user('ou_cross') });
+    assert.equal((await call(cb('cx', b.state), { client: fake.client, cookie: a.browser })).location, '/?login_error=bad_state');
+    assert.equal((await call(cb('cx', a.state), { client: fake.client, cookie: b.browser })).location, '/?login_error=bad_state');
+    assert.equal((await call(cb('cx', a.state), { client: fake.client, cookie: a.browser })).location, '/');
+    assert.equal((await call(cb('cx', b.state), { client: fake.client, cookie: b.browser })).location, '/');
+  });
+
+  test('D：同一回调连同正确的绑定再提交一次，仍拒绝', async () => {
+    const r = await login('cd', { cd: user('ou_replay') });
+    const again = await call(cb('cd', r.state), { client: fakeFeishu({ cd: user('ou_replay') }).client, cookie: r.browser });
+    assert.equal(again.location, '/?login_error=bad_state');
+    assert.equal(again.setCookie, null);
+  });
+
+  test('E：绑定 cookie 缺失、篡改、格式不对、对应的登录已过期，都拒绝', async () => {
+    const fake = fakeFeishu({ ce: user('ou_e') });
+    const a = await start();
+    const tampered = `th_login=${a.browser.slice('th_login='.length, -1)}${a.browser.endsWith('A') ? 'B' : 'A'}`;
+    for (const cookie of [undefined, tampered, 'th_login=short', 'th_login=']) {
+      assert.equal((await call(cb('ce', a.state), { client: fake.client, cookie })).location, '/?login_error=bad_state', String(cookie));
+    }
+    await pool.query(`update login_attempt set expires_at = now() - interval '1 second' where state_hash = $1`, [sha256hex(a.state)]);
+    assert.equal((await call(cb('ce', a.state), { client: fake.client, cookie: a.browser })).location, '/?login_error=bad_state');
+    assert.equal(fake.seen.length, 0);
+  });
+
+  test('同一浏览器开两个标签页登录：共用一个绑定，两个回调都能成功；最后一笔用完才清掉绑定 cookie', async () => {
+    const t1 = await start();
+    const t2 = await start(CONFIG, t1.browser);
+    assert.equal(t2.browser, t1.browser);
+    const fake = fakeFeishu({ ct: user('ou_tabs') });
+    const r1 = await call(cb('ct', t1.state), { client: fake.client, cookie: t1.browser });
+    assert.equal(r1.location, '/');
+    assert.equal(r1.loginCookie, null, '还有一笔没用完，不清绑定');
+    const r2 = await call(cb('ct', t2.state), { client: fake.client, cookie: t1.browser });
+    assert.equal(r2.location, '/');
+    assert.match(r2.loginCookie!, /^th_login=; .*Max-Age=0/);
+  });
+
+  test('失败、拒绝授权时也清掉已经没有用处的绑定 cookie', async () => {
+    const d = await start();
+    assert.match((await call(cb(null, d.state), { cookie: d.browser })).loginCookie!, /Max-Age=0/);
+    const f = await start();
+    assert.match((await call(cb('bad', f.state), { client: fakeFeishu({ bad: 'fail' }).client, cookie: f.browser })).loginCookie!, /Max-Age=0/);
+  });
+
+  test('绑定值只认服务端发过的：浏览器自带一个没发过的值，start 换一个新的', async () => {
+    const forged = `th_login=${'A'.repeat(43)}`;
+    const s = await start(CONFIG, forged);
+    assert.notEqual(s.browser, forged);
+  });
+
+  test('start 时顺手清掉已过期的登录中间态（每次最多 100 行）', async () => {
+    await pool.query(
+      `insert into login_attempt (state_hash, browser_hash, code_verifier, expires_at)
+       select encode(sha256(('old' || g)::bytea), 'hex'), repeat('0', 64), repeat('v', 43), now() - interval '1 minute' from generate_series(1, 150) g`,
+    );
+    const expired = async () => (await pool.query('select count(*)::int as n from login_attempt where expires_at <= now()')).rows[0].n as number;
+    assert.ok((await expired()) >= 150);
+    const n = await expired();
+    await start();
+    assert.equal(await expired(), n - 100);
+    await start();
+    assert.equal(await expired(), Math.max(0, n - 200));
   });
 });
 
@@ -256,6 +355,18 @@ describe('真实飞书客户端：出错都变成 FeishuError，不泄露令牌'
     await assert.rejects(httpFeishuClient.exchangeCode(CONFIG, 'c', 'v'.repeat(43)), FeishuError);
     globalThis.fetch = (async () => { throw new TypeError('network'); }) as typeof fetch;
     await assert.rejects(httpFeishuClient.exchangeCode(CONFIG, 'c', 'v'.repeat(43)), FeishuError);
+  });
+
+  test('HTTP 非 2xx 一律失败，哪怕响应体看着像成功；非 JSON 也失败', async () => {
+    for (const status of [500, 429, 401]) {
+      reply({ code: 0, access_token: 'u-token' }, status);
+      await assert.rejects(httpFeishuClient.exchangeCode(CONFIG, 'c', 'v'.repeat(43)), (e: Error) => e instanceof FeishuError && e.message.includes(String(status)) && !e.message.includes('u-token'));
+      reply({ code: 0, data: { open_id: 'ou_1', tenant_key: 't', name: '张三' } }, status);
+      await assert.rejects(httpFeishuClient.userInfo('u-token'), FeishuError);
+    }
+    globalThis.fetch = (async () => new Response('<html>bad gateway</html>', { status: 200 })) as typeof fetch;
+    await assert.rejects(httpFeishuClient.exchangeCode(CONFIG, 'c', 'v'.repeat(43)), FeishuError);
+    await assert.rejects(httpFeishuClient.userInfo('u-token'), FeishuError);
   });
 
   test('读用户：字段从 data 里取；缺 open_id、tenant_key 或姓名都报错', async () => {
