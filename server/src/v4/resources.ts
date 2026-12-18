@@ -3,6 +3,7 @@
 // 权限：上架、发新版本、改信息只有所有者；下架和恢复是所有者或管理者。顺序固定为 看得到 → 有权限 → 状态对。
 import type pg from 'pg';
 import type { Member } from './session.ts';
+import type { SkillPackage } from './skillPackage.ts';
 
 export const TAGS = ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发', '销售与营销', '办公与自动化', '日常与趣味'] as const;
 
@@ -25,6 +26,8 @@ export interface VersionInput {
   exampleInput: string;
   exampleOutput: string;
   changelog: string;
+  /** Skill 的文件包；Prompt 没有 */
+  package: SkillPackage | null;
 }
 
 type ResourceRow = {
@@ -73,18 +76,27 @@ async function lockVisible(c: pg.PoolClient, id: string, m: Member, mode: 'updat
 const event = (c: pg.PoolClient, resourceId: string, actorId: string, action: string, reason = '') =>
   c.query('insert into resource_event (resource_id, actor_id, action, reason) values ($1, $2, $3, $4)', [resourceId, actorId, action, reason]);
 
+/** 版本内容和资源类型要对得上：Prompt 要正文、不带文件包；Skill 要文件包，正文（使用说明）可空 */
+function checkVersionFits(type: string, v: VersionInput) {
+  if (type === 'prompt' && v.package) throw new ApiError(400, 'Prompt 不能附文件包');
+  if (type === 'prompt' && !v.content.trim()) throw new ApiError(400, '正文不能为空');
+  if (type === 'skill' && !v.package) throw new ApiError(400, 'Skill 每个版本都要附文件包（ZIP）');
+}
+
 async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v: VersionInput) {
+  const p = v.package;
   const { rows } = await c.query<{ id: string; no: number }>(
-    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by)
-     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6)
+    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256)
+     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10)
      returning id, no`,
-    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id],
+    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null],
   );
   await c.query('update resource set current_version_id = $2, updated_at = now() where id = $1', [resourceId, rows[0].id]);
   return rows[0];
 }
 
-export async function createResource(pool: pg.Pool, m: Member, type: 'prompt', info: ResourceInput, v: VersionInput) {
+export async function createResource(pool: pg.Pool, m: Member, type: 'prompt' | 'skill', info: ResourceInput, v: VersionInput) {
+  checkVersionFits(type, v);
   const id = await tx(pool, async c => {
     const { rows } = await c.query<{ id: string }>(
       `insert into resource (type, title, summary, tags, author_name, owner_id, original) values ($1, $2, $3, $4, $5, $6, $7) returning id`,
@@ -97,6 +109,17 @@ export async function createResource(pool: pg.Pool, m: Member, type: 'prompt', i
   return getResource(pool, m, id);
 }
 
+// 版本详情不带文件本身，只带包名、大小、指纹
+const VERSION_COLS = 'no, content, example_input, example_output, changelog, created_at, package_name, package_size, package_sha256';
+type VersionRow = {
+  no: number; content: string; example_input: string; example_output: string; changelog: string; created_at: Date;
+  package_name: string | null; package_size: number | null; package_sha256: string | null;
+};
+const toVersion = (v: VersionRow) => ({
+  no: v.no, content: v.content, exampleInput: v.example_input, exampleOutput: v.example_output, changelog: v.changelog, createdAt: v.created_at,
+  package: v.package_name ? { name: v.package_name, size: v.package_size, sha256: v.package_sha256 } : null,
+});
+
 export async function getResource(pool: pg.Pool, m: Member, id: string) {
   const { rows } = await pool.query<ResourceRow>(
     `select ${COLS}, exists (select 1 from resource_favorite f where f.member_id = $2 and f.resource_id = r.id) as favorited
@@ -104,33 +127,27 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
     [id, m.id],
   );
   if (!rows[0] || !canSee(rows[0], m)) throw NOT_FOUND();
-  const versions = await pool.query<{ id: string; no: number; content: string; example_input: string; example_output: string; changelog: string; created_at: Date }>(
-    'select id, no, content, example_input, example_output, changelog, created_at from resource_version where resource_id = $1 order by no desc',
-    [id],
-  );
+  const versions = await pool.query<VersionRow & { id: string }>(`select id, ${VERSION_COLS} from resource_version where resource_id = $1 order by no desc`, [id]);
   const cur = versions.rows.find(v => v.id === rows[0].current_version_id)!;
   return {
     ...toSummary(rows[0], m),
-    version: { no: cur.no, content: cur.content, exampleInput: cur.example_input, exampleOutput: cur.example_output, changelog: cur.changelog, createdAt: cur.created_at },
+    version: toVersion(cur),
     versions: versions.rows.map(v => ({ no: v.no, changelog: v.changelog, createdAt: v.created_at })),
   };
 }
 
 export async function getVersion(pool: pg.Pool, m: Member, id: string, no: number) {
   await getResource(pool, m, id);
-  const { rows } = await pool.query(
-    'select no, content, example_input, example_output, changelog, created_at from resource_version where resource_id = $1 and no = $2',
-    [id, no],
-  );
+  const { rows } = await pool.query<VersionRow>(`select ${VERSION_COLS} from resource_version where resource_id = $1 and no = $2`, [id, no]);
   if (!rows[0]) throw new ApiError(404, '没有这个版本');
-  const v = rows[0];
-  return { no: v.no, content: v.content, exampleInput: v.example_input, exampleOutput: v.example_output, changelog: v.changelog, createdAt: v.created_at };
+  return toVersion(rows[0]);
 }
 
 export async function addVersion(pool: pg.Pool, m: Member, id: string, v: VersionInput) {
   const no = await tx(pool, async c => {
     const r = await lockVisible(c, id, m);
     if (r.owner_id !== m.id) throw new ApiError(403, '只有所有者能发新版本');
+    checkVersionFits(r.type, v);
     const created = await insertVersion(c, id, m, v);
     await event(c, id, m.id, 'new_version');
     return created.no;
@@ -158,8 +175,9 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
     if (action !== 'publish' && r.owner_id !== m.id && !m.isAdmin) throw new ApiError(403, '只有所有者或管理者能下架、恢复');
     if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
     if (action === 'publish') {
+      // Prompt 上架要有效果样例；Skill 上传即用，不要求（PRD v4.0 2026-12-18 修订）
       const { rows } = await c.query<{ example_output: string }>('select example_output from resource_version where id = $1', [r.current_version_id]);
-      if (!rows[0]?.example_output.trim()) throw new ApiError(409, '上架前要填效果样例（输出）');
+      if (r.type === 'prompt' && !rows[0]?.example_output.trim()) throw new ApiError(409, '上架前要填效果样例（输出）');
       await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
     } else if (action === 'unpublish') {
       await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now() where id = $1`, [id]);
@@ -175,13 +193,27 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
 export async function useResource(pool: pg.Pool, m: Member, id: string, method: 'copy' | 'form') {
   return tx(pool, async c => {
     const r = await lockVisible(c, id, m, 'share');
-    if (r.type !== 'prompt') throw new ApiError(409, '这类资源暂不支持取用');
+    if (r.type !== 'prompt') throw new ApiError(409, 'Skill 请用下载');
     const { rows } = await c.query<{ id: string; no: number; content: string }>(
       'select id, no, content from resource_version where id = $1 and resource_id = $2',
       [r.current_version_id, id],
     );
     await c.query('insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, $4)', [m.id, id, rows[0].id, method]);
     return { content: rows[0].content, versionNo: rows[0].no };
+  });
+}
+
+/** 下载 Skill 当前版本的文件包：同一事务里锁行、判可见、读包、记一条下载，拿到的和记的是同一个版本 */
+export async function downloadPackage(pool: pg.Pool, m: Member, id: string) {
+  return tx(pool, async c => {
+    const r = await lockVisible(c, id, m, 'share');
+    if (r.type !== 'skill') throw new ApiError(409, 'Prompt 请用复制取用');
+    const { rows } = await c.query<{ id: string; package: Buffer; package_name: string }>(
+      'select id, package, package_name from resource_version where id = $1 and resource_id = $2',
+      [r.current_version_id, id],
+    );
+    await c.query(`insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, 'download')`, [m.id, id, rows[0].id]);
+    return { name: rows[0].package_name, data: rows[0].package };
   });
 }
 

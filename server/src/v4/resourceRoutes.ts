@@ -3,10 +3,11 @@ import type http from 'node:http';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
 import {
-  addVersion, ApiError, changeStatus, createResource, editResource, getResource, getVersion, listCommon, listMine, listPublished,
+  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getResource, getVersion, listCommon, listMine, listPublished,
   type ResourceInput, setFavorite, TAGS, useResource, type VersionInput,
 } from './resources.ts';
 import type { Member } from './session.ts';
+import { downloadHeaders, parsePackage } from './skillPackage.ts';
 
 type Body = Record<string, unknown>;
 const bad = (message: string) => new ApiError(400, message);
@@ -32,21 +33,30 @@ function resourceInput(body: Body): ResourceInput {
   return { title: text(body, 'title', '标题', 100, true), summary: text(body, 'summary', '一句话介绍', 300, true), tags: unique, original };
 }
 
+/** 版本内容：正文是否必填、要不要文件包按资源类型在 resources.ts 里查；这里只查格式 */
 function versionInput(body: Body): VersionInput {
-  const content = body.content;
-  if (typeof content !== 'string' || !content.trim()) throw bad('正文不能为空');
+  const content = body.content ?? '';
+  if (typeof content !== 'string') throw bad('正文要是文字');
   if (content.length > 50000) throw bad('正文最多 50000 个字');
+  let pkg = null;
+  if (body.package !== undefined) {
+    const parsed = parsePackage(body.package);
+    if (typeof parsed === 'string') throw bad(parsed);
+    pkg = parsed;
+  }
   return {
     content,
+    package: pkg,
     exampleInput: text(body, 'exampleInput', '效果样例的输入', 5000, false),
     exampleOutput: text(body, 'exampleOutput', '效果样例的输出', 20000, false),
     changelog: text(body, 'changelog', '更新说明', 500, false),
   };
 }
 
-async function bodyOf(req: http.IncomingMessage): Promise<Body> {
-  const body = await readJson(req, 256 * 1024);
-  if (!body) throw bad('请求体要是 JSON 对象，最大 256 KB');
+/** 带文件包的请求（新建、发版本）最大 15 MB（10 MB 的 ZIP 转 base64 约 13.4 MB），其余 256 KB */
+async function bodyOf(req: http.IncomingMessage, big = false): Promise<Body> {
+  const body = await readJson(req, big ? 15 * 1024 * 1024 : 256 * 1024);
+  if (!body) throw bad(`请求体要是 JSON 对象，最大 ${big ? '15 MB' : '256 KB'}`);
   return body;
 }
 
@@ -67,7 +77,7 @@ const ROUTES: [string, RegExp][] = [
   ['latest', /^\/api\/v4\/home\/latest$/],
   ['common', /^\/api\/v4\/me\/common$/],
   ['one', new RegExp(`^/api/v4/resources/${ID}$`)],
-  ['action', new RegExp(`^/api/v4/resources/${ID}/(publish|unpublish|restore|edit|versions|use)$`)],
+  ['action', new RegExp(`^/api/v4/resources/${ID}/(publish|unpublish|restore|edit|versions|use|download)$`)],
   ['version', new RegExp(`^/api/v4/resources/${ID}/versions/(\\d{1,6})$`)],
   ['favorite', new RegExp(`^/api/v4/favorites/${ID}$`)],
 ];
@@ -100,10 +110,9 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
     switch (name) {
       case 'list':
         if (method === 'POST') {
-          const body = await bodyOf(req);
-          if (body.type === 'skill') throw bad('Skill 上传还没开放：这一版只收 Prompt，Skill 要等安全扫描上线（PRD 第 5.1 节）');
-          if (body.type !== 'prompt') throw bad('类型只能是 prompt');
-          send(res, 201, { resource: await createResource(pool, member, 'prompt', resourceInput(body), versionInput(body)) });
+          const body = await bodyOf(req, true);
+          if (body.type !== 'prompt' && body.type !== 'skill') throw bad('类型只能是 prompt 或 skill');
+          send(res, 201, { resource: await createResource(pool, member, body.type, resourceInput(body), versionInput(body)) });
           break;
         }
         allow('GET');
@@ -137,8 +146,12 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
       case 'action': {
         allow('POST');
         const action = match[2];
-        const body = await bodyOf(req);
-        if (action === 'versions') send(res, 201, { version: await addVersion(pool, member, id, versionInput(body)) });
+        const body = await bodyOf(req, action === 'versions');
+        if (action === 'download') {
+          const file = await downloadPackage(pool, member, id);
+          res.writeHead(200, downloadHeaders(file.name, file.data.length));
+          res.end(file.data);
+        } else if (action === 'versions') send(res, 201, { version: await addVersion(pool, member, id, versionInput(body)) });
         else if (action === 'edit') send(res, 200, { resource: await editResource(pool, member, id, resourceInput(body)) });
         else if (action === 'use') {
           if (body.method !== 'copy' && body.method !== 'form') throw bad('取用方式只能是 copy 或 form');

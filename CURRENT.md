@@ -2,7 +2,7 @@
 
 当前阶段目标：PRD v4.0 阶段 0「地基」：飞书扫码登录、资源库、上传取用收藏、最小管理（[PRD v4.0](docs/PRD-v4.0.md) 第 8 节）。（2026-12-18 常浩回复「确认prd」，#104）
 
-更新：2026-12-18。PRD v4.0 已合并（#105）；阶段 0 后端：成员与飞书扫码登录已合并（PR #108 → 045b5af，三轮 ChatGPT 审查），Prompt 资源库（#107）待合并。真实飞书登录要等常浩建好飞书应用（docs/飞书登录.md）。界面开工前先停下，请常浩确认整体风格基调。
+更新：2026-12-18。PRD v4.0 已合并（#105），同日按常浩「skill不用这么复杂，就是上传就能用就行，不用审」修订：Skill 上传即用、不扫描。阶段 0 后端：飞书扫码登录（#108 → 045b5af）、Prompt 资源库（#109 → 34bd9f9）已合并，Skill 上传下载（#110）待合并。真实飞书登录要等常浩建好飞书应用（docs/飞书登录.md）。界面开工前先停下，请常浩确认整体风格基调。
 
 主线：TraineeOS v4.0 分享平台｜完成 1/7
 
@@ -38,7 +38,19 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
-## v4 阶段 0 · Prompt 资源库（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已提交，PR 待合并，无需发布）
+## v4 阶段 0 · Skill 上传即用（后端）（2026-12-18，Claude，常浩回复「skill不用这么复杂，就是上传就能用就行，不用审」；已提交，PR 待合并，无需发布）
+
+- 时间：开工 `2026-12-18 21:22`。来由：#109 审查指出 PRD 阶段 0 含 Skill 上传（转 #110）；PRD 原规定 Skill 要扫描才能上架和下载，而规则清单定在阶段 1，阶段 0 的 Skill 只能停在草稿。问常浩后，常浩定：Skill 上传就能用、不用审。
+- 改了哪些文件：`docs/PRD-v4.0.md`（开头加修订记录；第 3、4、5.1、5.6、6、8、10、11 节删掉 Skill 扫描、三档、管理者放行，Skill 效果样例改选填）；`AGENTS.md`（v4 AI 功能清单删掉「Skill 扫描里的语义判断」）；`server/migrations/0010_v4_skill_package.sql`（版本加 `package` 等四列，正文非空改由应用层按类型检查）；`server/src/v4/skillPackage.ts`（文件包校验、下载响应头）；`server/src/v4/resources.ts`（版本内容和类型对得上、Skill 上架不要效果样例、`downloadPackage`）；`server/src/v4/resourceRoutes.ts`（收 skill、`POST /api/v4/resources/:id/download`、带包请求 15 MB 上限）；`server/src/v4/skills.test.ts`（9 条）；`server/src/v4/resources.test.ts`（一条旧断言改名）。
+- 代你定：Skill 上传只收 ZIP、最大 10 MB；服务端只看开头的 ZIP 标记，不解压；下载用 POST（GET 会被别的网站一个链接触发、凭空多记下载）；包名只留文件名；上传后仍是草稿，所有者点发布（前端可做成「上传并发布」一步）｜因为：你说「上传就能用」，这几条只管存取安全，不加审核｜撤回：说一声改｜证据：skills.test.ts。
+- 测试：见 PR 正文（`npm test` 原样结果）。
+- 验证：先写测试，9 条里 6 条失败，再实现到全过。
+- 截图：无界面改动。
+- 发布与回读：无需发布。
+- 与授权不一致之处、遗留问题、范围外发现：PRD 第 5.1 节功能 04（拖进去自动读 `SKILL.md` 生成上架信息）仍在阶段 1。
+- 本轮新坑：无。
+
+## v4 阶段 0 · Prompt 资源库（后端）（2026-12-18，Claude，常浩回复「开始」开阶段 0 后端；已合并 PR #109 → 34bd9f9，无需发布）
 
 - 时间：开工 `2026-12-18 18:19`。来由：PRD v4.0 阶段 0「资源和版本、Prompt 粘贴上传、浏览、详情、复制、收藏、最小管理下架」（#107），叠在飞书登录（#106）之上。
 - 改了哪些文件：`server/migrations/0009_v4_resource.sql`（`resource`、`resource_version`、`resource_favorite`、`resource_use`、`resource_event`；用途标签只收 PRD 第 2 节八个、最多三个）；`server/src/v4/resources.ts`（可见性、权限、状态流转、版本、取用、收藏、我的常用）；`server/src/v4/resourceRoutes.ts`（路径与请求体校验）；`server/src/v4/router.ts`（登录后交给资源库）；`server/src/v4/resources.test.ts`（17 条）。
