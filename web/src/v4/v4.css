@@ -2,14 +2,14 @@
    原站专有字体 baseSans 不能用，西文换仓库已有的 Geist，中文回落苹方。只做电脑版，不加窄屏断点。
    全部样式挂在 .v4-root 下，不影响 v3 页面。 */
 .v4-root {
-  /* 配色「晴空蓝」（常浩 2026-12-19 定）：白底、蓝 #0070e0，悬停和选中用 #0099ff，红只给搜索框光标 */
+  /* 配色「晴空蓝」（常浩 2026-12-19 定）：白底、蓝 #0070e0，悬停和选中用 #0099ff */
   --v4-blue: #0070e0;
   --v4-blue-hover: #005fc2;
   --v4-blue-press: #004a99;
   --v4-sky: #0099ff;
   --v4-on-blue: #fff;
   --v4-focus: #0099ff;
-  --v4-cursor: #f6020a;
+  --v4-cursor: #0070e0;
   --v4-glow: rgb(0 153 255 / 0.35);
   --v4-bg: #fdfdfe;
   --v4-surface: #fdfdfe;
@@ -141,9 +141,9 @@
 .v4-search-hint { position: absolute; inset: 0; display: flex; align-items: center; pointer-events: none; white-space: nowrap;
   font-family: var(--v4-mono); font-size: 17px; line-height: 25px; color: var(--v4-fg-2); }
 .v4-char { position: relative; animation: v4-char-in 1ms step-end backwards; }
-.v4-char::before { content: ""; position: absolute; left: 0; top: 50%; translate: 0 -50%; width: 0.55em; height: 1.1em; background: var(--v4-cursor);
+.v4-char::before { content: ""; position: absolute; left: 0; top: 50%; translate: 0 -50%; width: 3px; height: 1.1em; background: var(--v4-cursor);
   opacity: 0; animation: v4-cursor-on 42ms step-end var(--at, 0ms); }
-.v4-cursor { display: inline-block; width: 0.55em; height: 1.1em; margin-left: 0.2em; transform: translateY(-0.04em); background: var(--v4-cursor);
+.v4-cursor { display: inline-block; width: 3px; height: 1.1em; margin-left: 0.2em; transform: translateY(-0.04em); background: var(--v4-cursor);
   animation: v4-cursor-in 1ms step-end backwards, v4-cursor-blink 1.06s steps(2, jump-none) 8; animation-delay: inherit; }
 .v4-search-glow { animation: v4-glow 1.4s ease-in-out both; }
 @keyframes v4-char-in { 0% { color: transparent; } }
@@ -163,11 +163,8 @@
   letter-spacing: -0.02em; color: var(--v4-strip); outline: none; transition: color 150ms ease; }
 .v4-marquee-item:hover { color: var(--v4-blue); }
 .v4-marquee-item:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; border-radius: 6px; }
-/* 小像素块轮流用点阵的四个颜色，和背景呼应 */
-.v4-marquee-glyph { fill: var(--v4-tier-0); opacity: 0.85; }
-.v4-marquee-item:nth-child(4n + 1) .v4-marquee-glyph { fill: var(--v4-tier-3); }
-.v4-marquee-item:nth-child(4n + 2) .v4-marquee-glyph { fill: var(--v4-tier-2); }
-.v4-marquee-item:nth-child(4n + 3) .v4-marquee-glyph { fill: var(--v4-tier-1); }
+/* 图标一律灰色，悬停时跟着文字变蓝 */
+.v4-marquee-icon { flex: none; opacity: 0.8; }
 @keyframes v4-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
 .v4-root ::selection { background: rgb(0 153 255 / 0.22); }

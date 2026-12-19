@@ -80,6 +80,14 @@ describe('v4 首页', () => {
     }
   });
 
+  test('滚动带每个名字前面都有自己的图标，不重复', () => {
+    const { container } = renderHome();
+    const group = container.querySelector('.v4-marquee-group')!;
+    const icons = [...group.querySelectorAll('.v4-marquee-icon path')].map(p => p.getAttribute('d'));
+    expect(icons).toHaveLength(group.querySelectorAll('.v4-marquee-item').length);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
   test('没有原站顶上的通告条，整页是一屏的布局（常浩 2026-12-18）', () => {
     const { container } = renderHome();
     expect(screen.queryByRole('button', { name: '关闭通告' })).toBeNull();

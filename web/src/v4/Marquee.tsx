@@ -2,34 +2,28 @@
 // 现在放占位的名字；以后换成 Prompt 卡片，点了进对应页面（常浩 2026-12-18）。
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ResourceIcon, type ResourceIconName } from './resourceIcons';
 
 /** 滚动速度照原站：一组 3938px 走 55 秒，约 71.6px/秒；内容长短变了速度不变 */
 export const PX_PER_SECOND = 71.6;
 
-export interface MarqueeItem { label: string; to: string }
+export interface MarqueeItem { label: string; to: string; icon: ResourceIconName }
 
 /** 占位内容：等最近上新接上真数据后替换 */
-export const PLACEHOLDER_ITEMS: MarqueeItem[] = [
-  '周报助手', '会议纪要', '竞品速览', '日报润色', '数据透视', 'PRD 起草',
-  '面试题库', '英文邮件', '需求拆解', '用户访谈', 'SQL 生成', '汇报提纲',
-].map(label => ({ label, to: '/v4/share' }));
-
-function Glyph() {
-  // 3×3 的小像素块，呼应背景点阵
-  const on = [0, 2, 4, 6, 8];
-  return (
-    <svg className="v4-marquee-glyph" viewBox="0 0 15 15" width="16" height="16" aria-hidden="true">
-      {on.map(i => <rect key={i} x={(i % 3) * 5} y={Math.floor(i / 3) * 5} width="4" height="4" rx="0.5" />)}
-    </svg>
-  );
-}
+export const PLACEHOLDER_ITEMS: MarqueeItem[] = (
+  [
+    ['周报助手', 'calendar'], ['会议纪要', 'notebook'], ['竞品速览', 'binoculars'], ['日报润色', 'pen'],
+    ['数据透视', 'chart'], ['PRD 起草', 'file'], ['面试题库', 'messages'], ['英文邮件', 'mail'],
+    ['需求拆解', 'tree'], ['用户访谈', 'mic'], ['SQL 生成', 'database'], ['汇报提纲', 'presentation'],
+  ] as const
+).map(([label, icon]) => ({ label, icon, to: '/v4/share' }));
 
 function Group({ items, hidden }: { items: MarqueeItem[]; hidden?: boolean }) {
   return (
     <div className="v4-marquee-group" aria-hidden={hidden || undefined}>
       {items.map(item => (
         <Link key={item.label} to={item.to} className="v4-marquee-item" tabIndex={hidden ? -1 : undefined}>
-          <Glyph />
+          <ResourceIcon name={item.icon} />
           {item.label}
         </Link>
       ))}

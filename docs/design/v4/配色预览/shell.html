@@ -32,7 +32,7 @@ iframe{display:block;width:1440px;height:900px;border:0;transform-origin:0 0}
 </main>
 <script>
 {
-  const SW = [['点阵芯、logo、主按钮','#0070E0'],['点阵第三档','#CD99FD'],['点阵第二档','#A7E66B'],['点阵细线','#EBBA00'],['底色','#FDFDFE'],['悬停、选中','#0099FF'],['光标','#F6020A'],['标题','#0B1B2B']];
+  const SW = [['点阵芯、logo、主按钮、光标','#0070E0'],['点阵第三档','#CD99FD'],['点阵第二档','#A7E66B'],['点阵细线','#EBBA00'],['底色','#FDFDFE'],['悬停、选中','#0099FF'],['标题','#0B1B2B']];
   const $ = s => document.querySelector(s), frame = $('iframe'), fit = $('.fit');
   $('#sw').innerHTML = SW.map(([n,c]) => `<li><i style="background:${c}"></i>${n}<code>${c}</code></li>`).join('');
   const size = () => { const s = Math.min(1, fit.clientWidth / 1440); frame.style.transform = `scale(${s})`; frame.style.width = Math.max(1440, fit.clientWidth) + 'px'; fit.style.height = 900 * s + 'px'; };
