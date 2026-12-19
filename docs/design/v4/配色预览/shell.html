@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>首页配色方案</title>
+<meta name="claude:search" content="管培生工作台首页的三套配色对比，可一键切换：深海蓝、晴空蓝、午夜黑，另附现在的配色作对照。画面是能操作的首页，背景点阵和鼠标效果都跟着配色变，下方列出每套的色值和取舍。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eceef0,#15171a);--card:light-dark(#fff,#1f2226);--line:light-dark(#d5d9de,#383d44);--ink:light-dark(#1c2127,#eceef1);--mut:light-dark(#59616b,#a5adb7)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1520px;margin:0 auto;padding:24px 16px 56px}
+h1{margin:0;font-size:26px;line-height:1.3;font-weight:600}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.tabs button{font:inherit;color:inherit;text-align:left;cursor:pointer;background:var(--card);border:0;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1px var(--line)}
+.tabs button[aria-selected=true]{box-shadow:inset 0 0 0 2px var(--ink)}
+.tabs button:focus-visible{outline:2px solid #3b89ca;outline-offset:2px}
+.tabs b{display:block;font-size:15px;font-weight:600}
+.bar{display:flex;height:14px;margin-top:8px;border-radius:4px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.fit{position:relative;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+iframe{display:block;width:1440px;height:900px;border:0;transform-origin:0 0}
+.info{margin-top:24px;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px 40px}
+.info h2{margin:0 0 8px;font-size:18px;line-height:1.4;font-weight:600}
+.info p{margin:0 0 8px;max-width:42em}
+.sw{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.sw li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:center;font-size:14px}
+.sw i{width:32px;height:32px;border-radius:6px;box-shadow:inset 0 0 0 1px rgb(128 128 128/.35)}
+.sw code{font:13px ui-monospace,Menlo,monospace;color:var(--mut)}
+@media(max-width:760px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.info{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+  <h1>首页配色方案</h1>
+  <div class="tabs" role="tablist" aria-label="切换配色"></div>
+  <div class="fit"><iframe title="首页实景" src="home.html#a"></iframe></div>
+  <section class="info"><div id="text"></div><ul class="sw" id="sw"></ul></section>
+</main>
+<script>
+{
+  const P = {
+    a: {name:'A 深海蓝', bar:[['#FFFFFE',60],['#003791',30],['#9AA0A6',10]],
+      text:['标题、logo 和主按钮都用深蓝，蓝的分量靠近色卡的 30%；灰只出现在线条和点阵的细线。','得到：最沉稳，白底上不刺眼。放弃：活泼劲儿，整页只有冷色。'],
+      sw:[['底色','#FFFFFE'],['标题、logo、主按钮','#003791'],['悬停、光标','#0F5AAD'],['点阵中间档','#3B89CA'],['点阵细线','#9AA0A6'],['说明文字','#616261']]},
+    b: {name:'B 晴空蓝', bar:[['#FDFDFE',60],['#0099FF',32],['#F6020A',8]],
+      text:['天蓝给 logo 和点阵，红只点在光标、提示符和点阵的细线上。白字压在天蓝上看不清，所以按钮加深了一档。','得到：最轻快，红色让画面有记忆点。放弃：稳重感，红色也容易被看成报错。'],
+      sw:[['底色','#FDFDFE'],['logo、点阵','#0099FF'],['主按钮','#0070E0'],['光标、点阵细线','#F6020A'],['点阵浅档','#A8DBFF'],['标题','#0B1B2B']]},
+    c: {name:'C 午夜黑', bar:[['#02070A',60],['#0297DE',30],['#FC734D',10]],
+      text:['近黑底，电光蓝给按钮和点阵，蜜瓜橙只给光标、提示符和点阵最亮的芯。蓝按钮上用深色字。','得到：点阵像在发光，质感最强。放弃：内页长文和表格放在黑底上更费眼，每个页面都要单独调。'],
+      sw:[['底色','#02070A'],['主按钮、点阵','#0297DE'],['光标、点阵亮芯','#FC734D'],['搜索框、菜单底','#0A1116'],['说明文字','#8B9AA5'],['标题','#F4F8FA']]},
+    now: {name:'现在', bar:[['#FFFFFF',60],['#0000FF',30],['#CD99FD',10]],
+      text:['现在的配色，放在这里对照。'],
+      sw:[['底色','#FFFFFF'],['logo、主按钮','#0000FF'],['点阵','#CD99FD'],['点阵','#A7E66B'],['点阵','#EBBA00']]}
+  };
+  const $ = s => document.querySelector(s), frame = $('iframe'), fit = $('.fit'), tabs = $('.tabs');
+  tabs.innerHTML = Object.entries(P).map(([k,p]) => `<button type="button" role="tab" data-k="${k}"><b>${p.name}</b><span class="bar">${p.bar.map(([c,w]) => `<span style="width:${w}%;background:${c}"></span>`).join('')}</span></button>`).join('');
+  const show = k => {
+    const p = P[k];
+    tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === k));
+    if (!frame.src.endsWith('#' + k)) frame.src = 'home.html#' + k;
+    $('#text').innerHTML = `<h2>${p.name}</h2>` + p.text.map(t => `<p>${t}</p>`).join('');
+    $('#sw').innerHTML = p.sw.map(([n,c]) => `<li><i style="background:${c}"></i>${n}<code>${c}</code></li>`).join('');
+  };
+  const size = () => { const s = Math.min(1, fit.clientWidth / 1440); frame.style.transform = `scale(${s})`; frame.style.width = Math.max(1440, fit.clientWidth) + 'px'; fit.style.height = 900 * s + 'px'; };
+  tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { show(b.dataset.k); try { history.replaceState(null, '', '#' + b.dataset.k); } catch {} } });
+  const fromHash = () => show(P[location.hash.slice(1)] ? location.hash.slice(1) : 'a');
+  addEventListener('hashchange', fromHash); addEventListener('resize', size);
+  size(); fromHash();
+}
+</script>
+</body>
+</html>

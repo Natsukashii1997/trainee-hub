@@ -4,7 +4,13 @@ import { useEffect, useRef } from 'react';
 import { createDustField, type DustDrawItem, pushDustPointer, resetDustPointer, stepDust } from './cursorDust';
 import { barsOf, createField, type Field, seeded, step, TIERS } from './pixelSim';
 
-function drawGrid(ctx: CanvasRenderingContext2D, field: Field, width: number, height: number) {
+/** 四档颜色跟着当前配色走（v4.css 的 --v4-tier-0..3）；读不到时用 pixelSim 的默认值 */
+function tierColors(el: Element): string[] {
+  const style = getComputedStyle(el);
+  return TIERS.map((t, i) => style.getPropertyValue(`--v4-tier-${i}`).trim() || t.color);
+}
+
+function drawGrid(ctx: CanvasRenderingContext2D, field: Field, colors: string[], width: number, height: number) {
   ctx.clearRect(0, 0, width, height);
   const cx = width * 0.5;
   for (const b of barsOf(field)) {
@@ -12,7 +18,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, field: Field, width: number, he
     const dist = Math.abs(b.x + b.w * 0.5 - cx) / cx;
     const edgeSoft = Math.min(1, Math.max(0.45, (dist - 0.36) / 0.42));
     ctx.globalAlpha = edgeSoft;
-    ctx.fillStyle = TIERS[b.tier].color;
+    ctx.fillStyle = colors[b.tier];
     if (b.r < 0.3) {
       ctx.fillRect(b.x, b.y, b.w, b.h);
     } else {
@@ -24,11 +30,11 @@ function drawGrid(ctx: CanvasRenderingContext2D, field: Field, width: number, he
   ctx.globalAlpha = 1;
 }
 
-function drawDust(ctx: CanvasRenderingContext2D, items: DustDrawItem[], width: number, height: number) {
+function drawDust(ctx: CanvasRenderingContext2D, items: DustDrawItem[], colors: string[], width: number, height: number) {
   ctx.clearRect(0, 0, width, height);
   for (const p of items) {
     ctx.globalAlpha = p.alpha;
-    ctx.fillStyle = p.color;
+    ctx.fillStyle = colors[p.tier];
     if (p.r < 0.3) {
       ctx.fillRect(p.x, p.y, p.w, p.h);
     } else {
@@ -75,6 +81,7 @@ export function PixelField() {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     let field = createField(bgCanvas.clientWidth, bgCanvas.clientHeight, reduce ? seeded(7) : Math.random);
     const dust = createDustField(Math.random);
+    const colors = tierColors(bgCanvas);
     let raf = 0;
     let lastGrid = 0;
     let lastDust = 0;
@@ -109,13 +116,13 @@ export function PixelField() {
       // 背景点阵约 30 帧：格子本身平滑演化，不必占用 60 帧
       if (t - lastGrid >= 33) {
         step(field, Math.min(100, lastGrid ? t - lastGrid : 33));
-        drawGrid(bgCtx, field, bgCanvas.clientWidth, bgCanvas.clientHeight);
+        drawGrid(bgCtx, field, colors, bgCanvas.clientWidth, bgCanvas.clientHeight);
         lastGrid = t;
       }
       // 鼠标像素星尘逐帧平滑漂移；无粒子时跳过重绘
       if (dustCanvas && dustCtx && (dust.particles.length > 0 || dustDirty)) {
         const items = stepDust(dust, performance.now(), lastDust ? t - lastDust : 16.67);
-        drawDust(dustCtx, items, dustCanvas.clientWidth, dustCanvas.clientHeight);
+        drawDust(dustCtx, items, colors, dustCanvas.clientWidth, dustCanvas.clientHeight);
         dustDirty = items.length > 0;
       }
       lastDust = t;
@@ -127,7 +134,7 @@ export function PixelField() {
     if (reduce) {
       // 减少动态效果：模拟一段时间后画一帧静止背景，不挂鼠标粒子监听
       for (let i = 0; i < 90; i++) step(field, 33);
-      drawGrid(bgCtx, field, bgCanvas.clientWidth, bgCanvas.clientHeight);
+      drawGrid(bgCtx, field, colors, bgCanvas.clientWidth, bgCanvas.clientHeight);
     } else {
       if (stage && dustCtx) {
         stage.addEventListener('pointermove', onMove);

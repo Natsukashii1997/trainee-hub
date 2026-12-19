@@ -37,6 +37,8 @@ export interface DustDrawItem {
   w: number;
   h: number;
   r: number;
+  /** 第几档颜色；实际色值由 PixelField 按当前配色取 */
+  tier: number;
   color: string;
   alpha: number;
 }
@@ -118,6 +120,7 @@ export function stepDust(field: DustField, now: number, dtMs: number): DustDrawI
       w,
       h,
       r: w * CAP_ROUNDNESS,
+      tier: p.tier,
       color: TIERS[p.tier].color,
       alpha,
     });
