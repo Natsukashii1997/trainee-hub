@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>首页配色方案</title>
-<meta name="claude:search" content="管培生工作台首页的三套配色对比，可一键切换：深海蓝、晴空蓝、午夜黑，另附现在的配色作对照。画面是能操作的首页，背景点阵和鼠标效果都跟着配色变，下方列出每套的色值和取舍。">
+<meta name="claude:search" content="管培生工作台首页的晴空蓝配色，背景点阵有三种颜色可一键切换：蒸汽波、像素街机、原版四色，另附上一版作对照。画面是能操作的首页，下方列出每种的色值和取舍。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eceef0,#15171a);--card:light-dark(#fff,#1f2226);--line:light-dark(#d5d9de,#383d44);--ink:light-dark(#1c2127,#eceef1);--mut:light-dark(#59616b,#a5adb7)}
@@ -32,29 +32,31 @@ iframe{display:block;width:1440px;height:900px;border:0;transform-origin:0 0}
 </head>
 <body>
 <main>
-  <h1>首页配色方案</h1>
-  <div class="tabs" role="tablist" aria-label="切换配色"></div>
-  <div class="fit"><iframe title="首页实景" src="home.html#a"></iframe></div>
+  <h1>首页配色方案：B 的点阵</h1>
+  <div class="tabs" role="tablist" aria-label="切换点阵颜色"></div>
+  <div class="fit"><iframe title="首页实景" src="home.html#b-wave"></iframe></div>
   <section class="info"><div id="text"></div><ul class="sw" id="sw"></ul></section>
 </main>
 <script>
 {
+  const base = [['底色','#FDFDFE'],['logo、主按钮','#0070E0'],['悬停、选中','#0099FF'],['光标','#F6020A']];
+  const tiers = (a,b,c,d) => [['点阵芯',d],['点阵第三档',c],['点阵第二档',b],['点阵细线',a]];
   const P = {
-    a: {name:'A 深海蓝', bar:[['#FFFFFE',60],['#003791',30],['#9AA0A6',10]],
-      text:['标题、logo 和主按钮都用深蓝，蓝的分量靠近色卡的 30%；灰只出现在线条和点阵的细线。','得到：最沉稳，白底上不刺眼。放弃：活泼劲儿，整页只有冷色。'],
-      sw:[['底色','#FFFFFE'],['标题、logo、主按钮','#003791'],['悬停、光标','#0F5AAD'],['点阵中间档','#3B89CA'],['点阵细线','#9AA0A6'],['说明文字','#616261']]},
-    b: {name:'B 晴空蓝', bar:[['#FDFDFE',60],['#0099FF',32],['#F6020A',8]],
-      text:['天蓝给 logo 和点阵，红只点在光标、提示符和点阵的细线上。白字压在天蓝上看不清，所以按钮加深了一档。','得到：最轻快，红色让画面有记忆点。放弃：稳重感，红色也容易被看成报错。'],
-      sw:[['底色','#FDFDFE'],['logo、点阵','#0099FF'],['主按钮','#0070E0'],['光标、点阵细线','#F6020A'],['点阵浅档','#A8DBFF'],['标题','#0B1B2B']]},
-    c: {name:'C 午夜黑', bar:[['#02070A',60],['#0297DE',30],['#FC734D',10]],
-      text:['近黑底，电光蓝给按钮和点阵，蜜瓜橙只给光标、提示符和点阵最亮的芯。蓝按钮上用深色字。','得到：点阵像在发光，质感最强。放弃：内页长文和表格放在黑底上更费眼，每个页面都要单独调。'],
-      sw:[['底色','#02070A'],['主按钮、点阵','#0297DE'],['光标、点阵亮芯','#FC734D'],['搜索框、菜单底','#0A1116'],['说明文字','#8B9AA5'],['标题','#F4F8FA']]},
-    now: {name:'现在', bar:[['#FFFFFF',60],['#0000FF',30],['#CD99FD',10]],
-      text:['现在的配色，放在这里对照。'],
-      sw:[['底色','#FFFFFF'],['logo、主按钮','#0000FF'],['点阵','#CD99FD'],['点阵','#A7E66B'],['点阵','#EBBA00']]}
+    'b-wave': {name:'蒸汽波', bar:['#7B3DFF','#FF86DC','#35DCCB','#FF9A1F'],
+      text:['点阵：紫芯，外面一圈粉，再一圈青，最边上是橙色细线。','得到：四层分得最开，和蓝色主色拉开距离，有蒸汽波的味道。放弃：粉紫偏年轻，比原版更花哨。'],
+      sw:[...tiers('#FF9A1F','#35DCCB','#FF86DC','#7B3DFF'),...base]},
+    'b-arcade': {name:'像素街机', bar:['#FF4B8B','#22CFA0','#FFC928','#7B3DFF'],
+      text:['点阵：玫红芯，外面一圈薄荷绿，再一圈黄，最边上是紫色细线。','得到：最跳、最像老游戏机的像素块。放弃：暖色抢眼，会分走标题和按钮的注意力。'],
+      sw:[...tiers('#7B3DFF','#FFC928','#22CFA0','#FF4B8B'),...base]},
+    'b-origin': {name:'原版四色', bar:['#0000FF','#CD99FD','#A7E66B','#EBBA00'],
+      text:['点阵颜色和现在的正式首页完全一样，只把页面换成 B。','得到：你已经认可的层次，一点没变。放弃：芯还是克莱因蓝，和 B 的蓝放在一起是两种蓝。'],
+      sw:[...tiers('#EBBA00','#A7E66B','#CD99FD','#0000FF'),...base]},
+    b: {name:'上一版 B', bar:['#0099FF','#4DB8FF','#A8DBFF','#F6020A'],
+      text:['上一轮的 B，留着对照：点阵三档都是同一种蓝，所以没有层次。'],
+      sw:[...tiers('#F6020A','#A8DBFF','#4DB8FF','#0099FF'),['底色','#FDFDFE'],['logo','#0099FF'],['主按钮','#0070E0']]}
   };
   const $ = s => document.querySelector(s), frame = $('iframe'), fit = $('.fit'), tabs = $('.tabs');
-  tabs.innerHTML = Object.entries(P).map(([k,p]) => `<button type="button" role="tab" data-k="${k}"><b>${p.name}</b><span class="bar">${p.bar.map(([c,w]) => `<span style="width:${w}%;background:${c}"></span>`).join('')}</span></button>`).join('');
+  tabs.innerHTML = Object.entries(P).map(([k,p]) => `<button type="button" role="tab" data-k="${k}"><b>${p.name}</b><span class="bar">${p.bar.map(c => `<span style="flex:1;background:${c}"></span>`).join('')}</span></button>`).join('');
   const show = k => {
     const p = P[k];
     tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === k));
@@ -64,7 +66,7 @@ iframe{display:block;width:1440px;height:900px;border:0;transform-origin:0 0}
   };
   const size = () => { const s = Math.min(1, fit.clientWidth / 1440); frame.style.transform = `scale(${s})`; frame.style.width = Math.max(1440, fit.clientWidth) + 'px'; fit.style.height = 900 * s + 'px'; };
   tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { show(b.dataset.k); try { history.replaceState(null, '', '#' + b.dataset.k); } catch {} } });
-  const fromHash = () => show(P[location.hash.slice(1)] ? location.hash.slice(1) : 'a');
+  const fromHash = () => show(P[location.hash.slice(1)] ? location.hash.slice(1) : 'b-wave');
   addEventListener('hashchange', fromHash); addEventListener('resize', size);
   size(); fromHash();
 }

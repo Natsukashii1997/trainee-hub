@@ -13,7 +13,7 @@
 
 /* B 晴空蓝：天蓝 #0099FF、云白 #FDFDFE、红 #F6020A（色卡标的 #E0F354 是黄绿，和色块不符，按色块取）。
    白字压 #0099FF 看不清，按钮用加深一档的 #0070E0 */
-[data-palette='b'] .v4-root {
+[data-palette^='b'] .v4-root {
   --v4-bg: #fdfdfe; --v4-surface: #fdfdfe; --v4-hover: #eef7ff; --v4-line: #e0eaf3;
   --v4-title: #0b1b2b; --v4-black: #0b1b2b; --v4-fg: #0b1b2b; --v4-fg-2: #33475a; --v4-muted: #5d6f80;
   --v4-blue: #0070e0; --v4-blue-hover: #005fc2; --v4-blue-press: #004a99; --v4-logo: #0099ff;
@@ -33,4 +33,33 @@
   --v4-pill-bg: rgb(255 255 255 / 0.09); --v4-edge: rgb(255 255 255 / 0.14); --v4-edge-strong: rgb(255 255 255 / 0.28);
   --v4-menu-shadow: 0 12px 40px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.1);
   --v4-tier-0: #2c7ea8; --v4-tier-1: #0a6796; --v4-tier-2: #0297de; --v4-tier-3: #fc734d; --v4-pixel-opacity: 0.9;
+}
+
+/* ---------- B 第二轮（常浩 2026-12-19 倾向 B：点阵要像原版那样四色分明、跳出页面主色，再磨细节） ----------
+   点阵自带一组颜色，不跟主色绑；四档仍是由暗到亮、由细到粗。b 是上一版，留作对照。 */
+:is([data-palette='b-wave'], [data-palette='b-arcade'], [data-palette='b-origin']) .v4-root {
+  --v4-logo: #0070e0; --v4-line: #d9e5ef; --v4-fg-2: #2c4053; --v4-muted: #566879; --v4-pixel-opacity: 0.88;
+}
+[data-palette='b-wave'] .v4-root { --v4-tier-0: #ff9a1f; --v4-tier-1: #35dccb; --v4-tier-2: #ff86dc; --v4-tier-3: #7b3dff; }
+[data-palette='b-arcade'] .v4-root { --v4-tier-0: #7b3dff; --v4-tier-1: #ffc928; --v4-tier-2: #22cfa0; --v4-tier-3: #ff4b8b; }
+[data-palette='b-origin'] .v4-root { --v4-tier-0: #ebba00; --v4-tier-1: #a7e66b; --v4-tier-2: #cd99fd; --v4-tier-3: #0000ff; --v4-pixel-opacity: 0.54; }
+
+[data-palette^='b-'] {
+  & ::selection { background: rgb(0 153 255 / 0.22); }
+  /* 点阵到顶栏处淡出，不再压在 logo 和「上传分享」后面 */
+  & .v4-pixels { mask-image: linear-gradient(to bottom, transparent 52px, #000 100px, #000 calc(100% - 72px), transparent); }
+  & .v4-btn-primary { box-shadow: 0 8px 20px -10px rgb(0 112 224 / 0.4); }
+  & .v4-btn-secondary:hover { box-shadow: inset 0 0 0 1px #0099ff; color: #005fc2; }
+  & .v4-search { box-shadow: 0 8px 28px -14px rgb(0 80 150 / 0.22); transition: border-color 150ms ease, box-shadow 150ms ease; }
+  & .v4-search:is(:hover, :focus-within) { border-color: #0099ff; box-shadow: 0 0 0 4px rgb(0 153 255 / 0.12), 0 8px 28px -14px rgb(0 80 150 / 0.22); }
+  & .v4-search:has(:focus-visible) { outline: none; }
+  & .v4-marquee { opacity: 1; }
+  & .v4-marquee-item { color: #52667a; }
+  & .v4-marquee-item:hover { color: var(--v4-blue); }
+  /* 滚动带的小像素块轮流用点阵的四个颜色，上下呼应 */
+  & .v4-marquee-glyph { opacity: 0.85; }
+  & .v4-marquee-item:nth-child(4n + 1) .v4-marquee-glyph { fill: var(--v4-tier-3); }
+  & .v4-marquee-item:nth-child(4n + 2) .v4-marquee-glyph { fill: var(--v4-tier-2); }
+  & .v4-marquee-item:nth-child(4n + 3) .v4-marquee-glyph { fill: var(--v4-tier-1); }
+  & .v4-marquee-item:nth-child(4n + 4) .v4-marquee-glyph { fill: var(--v4-tier-0); }
 }
