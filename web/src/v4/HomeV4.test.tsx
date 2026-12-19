@@ -159,9 +159,10 @@ describe('点阵模拟', () => {
     expect(groups.size).toBeGreaterThanOrEqual(GROUPS);
   });
 
-  test('亮度分四档，照原站：越亮越粗，黄 → 绿 → 紫 → 蓝，太暗不画', () => {
+  test('亮度分四档：越亮越粗，黄 → 绿 → 紫 → 页面蓝，太暗不画；前三档浓淡照原站', () => {
     expect([0.1, 0.3, 0.5, 0.7, 0.9].map(tierFor)).toEqual([-1, 0, 1, 2, 3]);
-    expect(TIERS.map(x => x.color)).toEqual(['#ebba00', '#a7e66b', '#cd99fd', '#0000ff']);
+    expect(TIERS.map(x => x.color)).toEqual(['#ebba00', '#a7e66b', '#cd99fd', '#0070e0']);
+    expect(TIERS.map(x => x.alpha)).toEqual([0.6, 0.6, 0.6, 1]);
     const widths = TIERS.map(x => x.width);
     expect([...widths].sort((p, q) => p - q)).toEqual(widths);
   });

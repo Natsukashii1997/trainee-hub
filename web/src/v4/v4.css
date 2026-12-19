@@ -1,34 +1,37 @@
-/* v4.0 视觉（#112）：按 base.org 首页 1:1 复刻，数值取自 2026-12-18 在 1440×900 下实测的计算样式和着色器参数。
+/* v4.0 视觉（#112）：按 base.org 首页 1:1 复刻，数值取自 2026-12-18 在 1440×900 下实测的计算样式和着色器参数；颜色 2026-12-19 起换成下面的「晴空蓝」。
    原站专有字体 baseSans 不能用，西文换仓库已有的 Geist，中文回落苹方。只做电脑版，不加窄屏断点。
    全部样式挂在 .v4-root 下，不影响 v3 页面。 */
 .v4-root {
-  --v4-blue: #0000ff;
-  --v4-focus: #105eff;
-  --v4-cursor: #0052ff;
-  --v4-black: #000;
-  --v4-fg: #111;
-  --v4-fg-2: #3a3a3a;
-  --v4-muted: #6f6f6f;
-  --v4-line: #efefef;
-  --v4-bg: #fff;
-  --v4-surface: #fff;
-  --v4-hover: #f8f8f8;
-  --v4-blue-hover: #0000cc;
-  --v4-blue-press: #002982;
-  --v4-logo: var(--v4-blue);
+  /* 配色「晴空蓝」（常浩 2026-12-19 定）：白底、蓝 #0070e0，悬停和选中用 #0099ff，红只给搜索框光标 */
+  --v4-blue: #0070e0;
+  --v4-blue-hover: #005fc2;
+  --v4-blue-press: #004a99;
+  --v4-sky: #0099ff;
   --v4-on-blue: #fff;
-  --v4-title: #000;
-  --v4-pill-bg: rgb(0 0 0 / 0.05);
-  --v4-edge: rgb(0 0 0 / 0.1);
-  --v4-edge-strong: rgb(0 0 0 / 0.2);
-  --v4-menu-shadow: 0 4px 24px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.08);
-  --v4-glow: rgb(0 82 255 / 0.35);
-  /* 点阵与星尘的四档颜色，由暗到亮；PixelField 画之前从这里读，默认和 pixelSim 的 TIERS 一致 */
+  --v4-focus: #0099ff;
+  --v4-cursor: #f6020a;
+  --v4-glow: rgb(0 153 255 / 0.35);
+  --v4-bg: #fdfdfe;
+  --v4-surface: #fdfdfe;
+  --v4-hover: #eef7ff;
+  --v4-title: #0b1b2b;
+  --v4-black: #0b1b2b;
+  --v4-fg: #0b1b2b;
+  --v4-fg-2: #2c4053;
+  --v4-muted: #566879;
+  --v4-strip: #52667a;
+  --v4-line: #d9e5ef;
+  --v4-pill-bg: rgb(0 153 255 / 0.1);
+  --v4-edge: rgb(0 90 160 / 0.14);
+  --v4-edge-strong: rgb(0 90 160 / 0.28);
+  --v4-menu-shadow: 0 4px 24px rgb(0 80 150 / 0.1), 0 0 0 1px rgb(0 80 150 / 0.08);
+  --v4-search-shadow: 0 8px 28px -14px rgb(0 80 150 / 0.22);
+  /* 点阵与星尘的四档颜色，由暗到亮；PixelField 画之前从这里读，和 pixelSim 的 TIERS 一致 */
   --v4-tier-0: #ebba00;
   --v4-tier-1: #a7e66b;
   --v4-tier-2: #cd99fd;
-  --v4-tier-3: #0000ff;
-  --v4-pixel-opacity: 0.54;
+  --v4-tier-3: #0070e0;
+  --v4-pixel-opacity: 0.9;
   --v4-sans: "Geist Sans", "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", sans-serif;
   --v4-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
   --v4-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -52,14 +55,16 @@
 .v4-space-mid { flex-grow: 86; max-height: 86px; }
 .v4-space-bottom { flex-grow: 84; }
 
-/* 点阵与鼠标像素星尘铺满顶栏到搜索框这一段；点阵按原站实渲色值做 0.54 通透混白，底边 72px 渐隐 */
+/* 点阵与鼠标像素星尘铺满顶栏到搜索框这一段；点阵浓淡见 pixelSim 的 TIERS，底边 72px 渐隐，
+   到顶栏处淡出，不压在 logo 和主按钮后面 */
 .v4-pixels, .v4-dust { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; display: block;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent); }
-.v4-pixels { opacity: var(--v4-pixel-opacity); }
+.v4-pixels { opacity: var(--v4-pixel-opacity);
+  mask-image: linear-gradient(to bottom, transparent 52px, #000 100px, #000 calc(100% - 72px), transparent); }
 
 /* 顶栏 */
 .v4-header { position: relative; flex: none; width: 100%; max-width: 1200px; height: 64px; margin: 0 auto; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; }
-.v4-logo { width: 28px; height: 28px; border-radius: 2px; background: var(--v4-logo); outline: none; transition: opacity 150ms ease; }
+.v4-logo { width: 28px; height: 28px; border-radius: 2px; background: var(--v4-blue); outline: none; transition: opacity 150ms ease; }
 .v4-logo:hover { opacity: 0.85; }
 .v4-logo:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; }
 .v4-nav { position: absolute; left: 50%; top: 14.8px; translate: -50% 0; display: flex; z-index: 10; }
@@ -111,20 +116,22 @@
 .v4-btn { height: 48px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 15px; line-height: 21px; outline: none;
   user-select: none; transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, padding 150ms ease, opacity 150ms ease, scale 150ms ease; }
 .v4-btn:active { scale: 0.97; transition-duration: 200ms; transition-timing-function: cubic-bezier(0, 0, 0.2, 1); }
-.v4-btn-primary { gap: 6px; padding: 0 20px 0 16px; background: var(--v4-blue); color: var(--v4-on-blue); }
+.v4-btn-primary { gap: 6px; padding: 0 20px 0 16px; background: var(--v4-blue); color: var(--v4-on-blue);
+  box-shadow: 0 8px 20px -10px rgb(0 112 224 / 0.4); }
 .v4-btn-primary:hover, .v4-btn-primary:active { background: var(--v4-blue-press); }
 .v4-btn-primary:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; }
 .v4-btn-icon { flex: none; width: 24px; height: 0; display: inline-flex; align-items: center; justify-content: center; overflow: visible; }
 .v4-btn-square { flex: none; display: block; width: 18px; height: 18px; border-radius: 2px; background: var(--v4-on-blue); }
 .v4-btn-secondary { gap: 4px; padding: 0 20px; background: var(--v4-surface); color: var(--v4-fg-2); box-shadow: inset 0 0 0 1px var(--v4-line); }
-.v4-btn-secondary:hover, .v4-btn-secondary:active { background: var(--v4-hover); }
+.v4-btn-secondary:hover, .v4-btn-secondary:active { background: var(--v4-hover); color: var(--v4-blue-hover); box-shadow: inset 0 0 0 1px var(--v4-sky); }
 .v4-btn-secondary:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 0; }
 
 /* 搜索框：照原站「复制指令」框 */
 .v4-search-row { flex: none; display: flex; justify-content: center; }
 .v4-search { width: 551px; height: 53.4px; display: flex; align-items: center; padding: 0 16px; border-radius: 12px;
-  border: 1px solid var(--v4-line); background: var(--v4-surface); transition: border-color 150ms cubic-bezier(0, 0, 0.2, 1); cursor: text; }
-.v4-search:hover, .v4-search:focus-within { border-color: var(--v4-muted); }
+  border: 1px solid var(--v4-line); background: var(--v4-surface); box-shadow: var(--v4-search-shadow);
+  transition: border-color 150ms cubic-bezier(0, 0, 0.2, 1), box-shadow 150ms cubic-bezier(0, 0, 0.2, 1); cursor: text; }
+.v4-search:hover, .v4-search:focus-within { border-color: var(--v4-sky); box-shadow: 0 0 0 4px rgb(0 153 255 / 0.12), var(--v4-search-shadow); }
 .v4-search:has(:focus-visible) { outline: 2px solid var(--v4-focus); outline-offset: 2px; }
 .v4-search-icon { flex: none; width: 27.2px; height: 27.2px; margin-right: 8px; color: var(--v4-fg-2); }
 .v4-search-caret { flex: none; margin-right: 10px; font-family: var(--v4-mono); font-size: 17px; line-height: 25px; color: var(--v4-cursor); }
@@ -148,16 +155,22 @@
 /* ---------- 滚动带 ---------- */
 .v4-strip { flex: none; width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 32px; display: flex; flex-direction: column; align-items: center; }
 .v4-strip-label { font-size: 14px; line-height: 20px; letter-spacing: -0.14px; color: var(--v4-muted); }
-.v4-marquee { position: relative; width: 100%; margin-top: 16px; overflow: hidden; opacity: 0.7;
+.v4-marquee { position: relative; width: 100%; margin-top: 16px; overflow: hidden;
   mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent); }
 .v4-marquee-track { display: flex; width: max-content; animation: v4-marquee var(--v4-marquee-dur, 30s) linear infinite; }
 .v4-marquee-group { display: flex; flex: none; align-items: center; gap: 40px; padding-right: 40px; height: 56px; }
 .v4-marquee-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 20px; line-height: 28px; font-weight: 500;
-  letter-spacing: -0.02em; color: var(--v4-fg-2); outline: none; transition: color 150ms ease; }
+  letter-spacing: -0.02em; color: var(--v4-strip); outline: none; transition: color 150ms ease; }
 .v4-marquee-item:hover { color: var(--v4-blue); }
 .v4-marquee-item:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; border-radius: 6px; }
-.v4-marquee-glyph { fill: currentColor; opacity: 0.8; }
+/* 小像素块轮流用点阵的四个颜色，和背景呼应 */
+.v4-marquee-glyph { fill: var(--v4-tier-0); opacity: 0.85; }
+.v4-marquee-item:nth-child(4n + 1) .v4-marquee-glyph { fill: var(--v4-tier-3); }
+.v4-marquee-item:nth-child(4n + 2) .v4-marquee-glyph { fill: var(--v4-tier-2); }
+.v4-marquee-item:nth-child(4n + 3) .v4-marquee-glyph { fill: var(--v4-tier-1); }
 @keyframes v4-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+.v4-root ::selection { background: rgb(0 153 255 / 0.22); }
 
 @media (prefers-reduced-motion: reduce) {
   .v4-marquee-track, .v4-char, .v4-char::before, .v4-cursor, .v4-search-glow { animation: none; }

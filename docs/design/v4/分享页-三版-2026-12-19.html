@@ -63,12 +63,12 @@ button{font:inherit;color:inherit}
 
 /* ================= 产品界面：照首页 v4.css 的令牌和组件 ================= */
 #va{
-  --blue:#0000ff; --blue-d:#002982; --focus:#105eff; --cursor:#0052ff; --fg:#111; --fg2:#3a3a3a; --muted:#6f6f6f;
-  --line2:#efefef; --hover:#f8f8f8; --track:#f4f4f5; --tint-p:#f3f4ff; --tint-s:#f8f3ff; --on-blue:#ccccff;
+  --blue:#0070e0; --blue-d:#004a99; --focus:#0099ff; --cursor:#f6020a; --fg:#0b1b2b; --fg2:#2c4053; --muted:#566879;
+  --line2:#d9e5ef; --hover:#eef7ff; --track:#eef3f8; --tint-p:#eef7ff; --tint-s:#f8f3ff; --on-blue:#f5faff;
   --sans:"Geist","Hiragino Sans GB","PingFang SC","Microsoft YaHei",sans-serif;
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,"PingFang SC",monospace;
   --ease:cubic-bezier(.22,1,.36,1);
-  background:#fff;color:var(--fg);font-family:var(--sans);font-size:16px;line-height:24px}
+  background:#fdfdfe;color:var(--fg);font-family:var(--sans);font-size:16px;line-height:24px}
 #va button,#va input{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer}
 #va :is(h1,h2,h3,h4,p,ul,ol){margin:0;padding:0}
 #va ul{list-style:none}
@@ -82,10 +82,10 @@ button{font:inherit;color:inherit}
 #va .logo{width:28px;height:28px;border-radius:2px;background:var(--blue)}
 #va .nav{position:absolute;left:50%;top:14.8px;translate:-50% 0;display:flex}
 #va .nav a{height:34.4px;display:flex;align-items:center;gap:4px;padding:6px 12px;font-size:16px;line-height:22.4px;border-radius:8px}
-#va .nav a.cur{background:rgb(0 0 0 / .05)}
+#va .nav a.cur{background:rgb(0 153 255 / .1)}
 #va .nav svg{opacity:.5}
 #va .cta{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 12px 1px;border-radius:999px;background:var(--blue);color:#fff;font-size:14px;line-height:20px;letter-spacing:-.14px;transition:background-color 150ms}
-#va .cta:hover{background:#0000cc}
+#va .cta:hover{background:#005fc2}
 
 /* 按钮（首页同款，另加蓝底上用的反白一档） */
 #va .btn{height:48px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:15px;line-height:21px;white-space:nowrap;transition:background-color 150ms,scale 150ms,box-shadow 150ms}
@@ -95,12 +95,13 @@ button{font:inherit;color:inherit}
 #va .btn-w{gap:6px;padding:0 20px 0 16px;background:#fff;color:var(--blue)}
 #va .btn-w i{width:24px;display:inline-flex;justify-content:center}
 #va .btn-w i::before{content:"";width:18px;height:18px;border-radius:2px;background:var(--blue)}
-#va .btn-w:hover{background:#eef}
+#va .btn-w:hover{background:#eef7ff}
 #va .btn-o{padding:0 20px;color:#fff;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .45)}
 #va .btn-o:hover{background:rgb(255 255 255 / .1)}
 
 /* 搜索框（首页同款） */
-#va .search{width:551px;height:53.4px;display:flex;align-items:center;padding:0 16px;border-radius:12px;border:1px solid var(--line2);background:#fff;transition:border-color 150ms}
+#va .search{width:551px;height:53.4px;display:flex;align-items:center;padding:0 16px;border-radius:12px;border:1px solid var(--line2);background:#fdfdfe;box-shadow:0 8px 28px -14px rgb(0 80 150 / .22);transition:border-color 150ms,box-shadow 150ms}
+#va .search:is(:hover,:focus-within){border-color:#0099ff;box-shadow:0 0 0 4px rgb(0 153 255 / .12),0 8px 28px -14px rgb(0 80 150 / .22)}
 #va .search:hover{border-color:var(--muted)}
 #va .search svg{flex:none;width:27.2px;height:27.2px;margin-right:8px;color:var(--fg2)}
 #va .search .car{margin-right:10px;font-family:var(--mono);font-size:17px;line-height:25px;color:var(--cursor)}
@@ -113,21 +114,21 @@ button{font:inherit;color:inherit}
 /* ---------- 1 主视觉：左文案，右「正在被用」的产品画面 ---------- */
 #va .hero{position:relative;padding:56px 0 72px}
 #va .hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:48px;align-items:center}
-#va .hero h1{font-size:56px;line-height:64px;font-weight:300;letter-spacing:-.03em;color:#000}
+#va .hero h1{font-size:56px;line-height:64px;font-weight:300;letter-spacing:-.03em;color:#0b1b2b}
 #va .hero .sub{margin-top:20px;max-width:30em;font-size:20px;line-height:28px;letter-spacing:-.025em;color:var(--muted)}
 #va .hero .search{margin-top:40px}
 #va .stats{margin-top:48px;display:flex;gap:48px}
-#va .stats b{display:block;font-size:32px;line-height:40px;font-weight:300;letter-spacing:-.02em;color:#000}
+#va .stats b{display:block;font-size:32px;line-height:40px;font-weight:300;letter-spacing:-.02em;color:#0b1b2b}
 #va .stats span{display:block;margin-top:4px;font-size:14px;line-height:20px;color:var(--muted)}
 #va .scene{position:relative;height:528px}
-#va .scene canvas.px{inset:0;width:100%;height:100%;opacity:.7;mask-image:radial-gradient(closest-side,#000 55%,transparent)}
-#va .sheet{position:absolute;background:#fff;border:1px solid var(--line2);border-radius:16px;box-shadow:0 30px 60px -30px rgb(0 0 60 / .28),0 2px 6px rgb(0 0 0 / .04)}
+#va .scene canvas.px{inset:0;width:100%;height:100%;opacity:.9;mask-image:radial-gradient(closest-side,#000 55%,transparent)}
+#va .sheet{position:absolute;background:#fff;border:1px solid var(--line2);border-radius:16px;box-shadow:0 30px 60px -30px rgb(0 60 120 / .28),0 2px 6px rgb(0 0 0 / .04)}
 #va .sheet.back{right:0;top:8px;width:268px;padding:20px}
 #va .sheet.front{left:0;top:196px;width:392px;padding:20px 20px 16px}
 #va .sheet .hdr{display:flex;align-items:center;gap:12px}
-#va .sheet .hdr b{display:block;font-size:16px;line-height:24px;font-weight:500;color:#000}
+#va .sheet .hdr b{display:block;font-size:16px;line-height:24px;font-weight:500;color:#0b1b2b}
 #va .sheet .hdr span{display:block;font-size:14px;line-height:20px;color:var(--muted)}
-#va .ico{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:6px;border:1px solid rgb(0 0 0 / .1);color:var(--blue);background:#fff}
+#va .ico{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:6px;border:1px solid rgb(0 90 160 / .14);color:var(--blue);background:#fff}
 #va .out{margin-top:16px;padding:14px 16px;min-height:118px;border-radius:8px;background:var(--hover);font-family:var(--mono);font-size:14px;line-height:22px;color:var(--fg2);white-space:pre-line}
 #va .sheet .foot{margin-top:14px;display:flex;align-items:center;justify-content:space-between}
 #va .mini-btn{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 14px 0 10px;border-radius:999px;background:var(--blue);color:#fff;font-size:14px;line-height:20px}
@@ -135,17 +136,17 @@ button{font:inherit;color:inherit}
 #va .tree{margin-top:14px;font-family:var(--mono);font-size:14px;line-height:22px;color:var(--fg2)}
 #va .tree em{font-style:normal;color:var(--muted)}
 #va .toast{position:absolute;right:24px;top:472px;display:flex;align-items:center;gap:10px;padding:10px 16px 10px 10px;border-radius:999px;background:#fff;border:1px solid var(--line2);
-  box-shadow:0 16px 32px -16px rgb(0 0 60 / .3);font-size:14px;line-height:20px;color:var(--fg2);white-space:nowrap;animation:pop 6s var(--ease) infinite}
-#va .toast b{font-weight:500;color:#000}
+  box-shadow:0 16px 32px -16px rgb(0 60 120 / .3);font-size:14px;line-height:20px;color:var(--fg2);white-space:nowrap;animation:pop 6s var(--ease) infinite}
+#va .toast b{font-weight:500;color:#0b1b2b}
 @keyframes pop{0%,8%{opacity:0;translate:0 8px}14%,70%{opacity:1;translate:0 0}78%,100%{opacity:0;translate:0 -4px}}
-#va .av{flex:none;width:28px;height:28px;border-radius:6px;border:1px solid rgb(0 0 0 / .1);background:#fff;display:block}
+#va .av{flex:none;width:28px;height:28px;border-radius:6px;border:1px solid rgb(0 90 160 / .14);background:#fff;display:block}
 #va .helped{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;line-height:20px;color:var(--fg2)}
 #va .helped svg{color:var(--blue)}
 
 /* ---------- 2 本周最受欢迎：整块蓝 + 分享者榜 ---------- */
 #va .sec{padding-top:24px}
 #va .sec-h{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:24px}
-#va .sec-h h2{font-size:32px;line-height:40px;font-weight:300;letter-spacing:-.02em;color:#000}
+#va .sec-h h2{font-size:32px;line-height:40px;font-weight:300;letter-spacing:-.02em;color:#0b1b2b}
 #va .sec-h p{font-size:14px;line-height:20px;color:var(--muted)}
 #va .feat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px}
 #va .blue{position:relative;overflow:hidden;isolation:isolate;border-radius:20px;background:var(--blue);color:#fff;padding:40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,330px);gap:40px;min-height:400px}
@@ -159,16 +160,16 @@ button{font:inherit;color:inherit}
 #va .blue .acts{margin-top:32px;display:flex;gap:16px}
 #va .blue .quote{margin-top:28px;padding-left:16px;border-left:2px solid rgb(255 255 255 / .35);font-size:16px;line-height:24px;color:#fff}
 #va .blue .quote small{display:block;margin-top:4px;font-size:14px;line-height:20px;color:var(--on-blue)}
-#va .blue .paper{align-self:center;background:#fff;color:var(--fg2);border-radius:12px;padding:20px;box-shadow:0 30px 60px -20px rgb(0 0 40 / .45)}
+#va .blue .paper{align-self:center;background:#fff;color:var(--fg2);border-radius:12px;padding:20px;box-shadow:0 30px 60px -20px rgb(0 30 70 / .45)}
 #va .blue .paper h4{margin:0 0 10px;font-size:14px;line-height:20px;font-weight:400;color:var(--muted)}
 #va .blue .paper .out{margin-top:0;min-height:0}
-#va .blue .paper .var{color:var(--blue)}
+#va .blue .paper .var{color:#005fc2}
 #va .board-c{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:20px;padding:28px 28px 24px}
-#va .board-c h3{font-size:16px;line-height:24px;font-weight:500;color:#000}
+#va .board-c h3{font-size:16px;line-height:24px;font-weight:500;color:#0b1b2b}
 #va .board-c p.d{margin-top:4px;font-size:14px;line-height:20px;color:var(--muted)}
 #va .rank{flex:1;margin-top:20px;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
 #va .rank li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center}
-#va .rank .nm{display:flex;justify-content:space-between;font-size:14px;line-height:20px;color:#000}
+#va .rank .nm{display:flex;justify-content:space-between;font-size:14px;line-height:20px;color:#0b1b2b}
 #va .rank .nm em{font-style:normal;color:var(--muted)}
 #va .rank .tr{margin-top:6px;height:6px;border-radius:3px;background:var(--track);overflow:hidden}
 #va .rank .tr i{display:block;height:100%;border-radius:3px;background:var(--blue);transform-origin:left;animation:grow 1.2s var(--ease) both}
@@ -179,28 +180,28 @@ button{font:inherit;color:inherit}
 #va .tools{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:28px}
 #va .seg{position:relative;flex:none;display:inline-flex;padding:4px;border-radius:12px;background:var(--track)}
 #va .seg button{position:relative;z-index:1;height:36px;padding:0 16px;border-radius:8px;font-size:15px;line-height:21px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
-#va .seg button.on{color:#000;background:#fff;box-shadow:0 1px 2px rgb(0 0 0 / .08),0 0 0 1px rgb(0 0 0 / .04)}
+#va .seg button.on{color:#0b1b2b;background:#fff;box-shadow:0 1px 2px rgb(0 0 0 / .08),0 0 0 1px rgb(0 0 0 / .04)}
 #va .seg .n{font-family:var(--mono);font-size:14px;color:inherit}
 #va .uses{display:flex;flex-wrap:wrap;gap:4px}
 #va .chip{height:34.4px;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:8px;font-size:15px;line-height:22px;color:var(--fg2);white-space:nowrap;transition:background-color 150ms}
-#va .chip:hover{background:rgb(0 0 0 / .05)}
+#va .chip:hover{background:rgb(0 153 255 / .1)}
 #va .chip svg{flex:none}
 #va .sort{display:inline-flex;align-items:center;gap:4px;font-size:15px;line-height:22px;color:var(--fg2);white-space:nowrap}
 #va .sort svg{opacity:.5}
 #va .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
 #va .card{display:flex;flex-direction:column;padding:6px;border-radius:16px;border:1px solid var(--line2);background:#fff;transition:border-color 200ms,box-shadow 300ms var(--ease),translate 300ms var(--ease)}
-#va .card:hover{border-color:#dcdcdc;translate:0 -4px;box-shadow:0 24px 48px -24px rgb(0 0 60 / .22)}
+#va .card:hover{border-color:#a9d6fb;translate:0 -4px;box-shadow:0 24px 48px -24px rgb(0 60 120 / .22)}
 #va .cover{position:relative;height:184px;border-radius:10px;overflow:hidden;isolation:isolate}
 #va .cover.p{background:var(--tint-p)}
 #va .cover.s{background:var(--tint-s)}
 #va .cover svg.pc{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
-#va .cover .doc{position:absolute;left:20px;right:44px;top:22px;padding:12px 14px;border-radius:8px;background:#fff;box-shadow:0 12px 24px -14px rgb(0 0 60 / .3);
+#va .cover .doc{position:absolute;left:20px;right:44px;top:22px;padding:12px 14px;border-radius:8px;background:#fff;box-shadow:0 12px 24px -14px rgb(0 60 120 / .3);
   font-family:var(--mono);font-size:13px;line-height:20px;color:var(--fg2);white-space:pre-line;height:136px;overflow:hidden;transition:translate 300ms var(--ease)}
 #va .cover .doc::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;background:linear-gradient(rgb(255 255 255 / 0),#fff)}
 #va .card:hover .doc{translate:0 -6px}
 #va .cover .kind{position:absolute;right:12px;top:12px;width:24px;height:24px;display:grid;place-items:center;border-radius:6px;background:#fff;color:var(--blue);box-shadow:0 1px 2px rgb(0 0 0 / .08)}
 #va .card .body{padding:18px 14px 12px;display:flex;flex-direction:column;gap:6px}
-#va .card h3{font-size:18px;line-height:26px;font-weight:500;letter-spacing:-.01em;color:#000}
+#va .card h3{font-size:18px;line-height:26px;font-weight:500;letter-spacing:-.01em;color:#0b1b2b}
 #va .card .one{font-size:14px;line-height:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #va .card .ft{margin-top:14px;padding-top:12px;border-top:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;gap:12px}
 #va .card .who{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;line-height:20px;color:var(--fg2);white-space:nowrap;overflow:hidden}
@@ -240,7 +241,7 @@ button{font:inherit;color:inherit}
 <div class="wrap">
   <header class="hd">
     <h1>分享页：重做版</h1>
-    <p>三版都不合格，按「多一些形式、质感和品质」重做一版。沿用首页的令牌和组件，把首页值钱的三样搬进内页：会动的四色竖条点阵当主视觉、大块 #0000ff 色块、像真产品一样的局部（打字光标、方块图标、滚动带）。</p>
+    <p>三版都不合格，按「多一些形式、质感和品质」重做一版。沿用首页的令牌和组件，把首页值钱的三样搬进内页：会动的四色竖条点阵当主视觉、大块蓝色（2026-12-19 起随首页换成 #0070e0）、像真产品一样的局部（打字光标、方块图标、滚动带）。</p>
     <div class="vsw" role="tablist" aria-label="切换方案">
       <button role="tab" data-v="a" aria-selected="true"><b>重做版</b><small>改了什么：主视觉换成正在打字的 Prompt 卡片和动态点阵；加本周最受欢迎蓝色大板、分享者榜、卡片封面、被帮到滚动带、蓝色上传号召</small></button>
     </div>
@@ -364,7 +365,7 @@ button{font:inherit;color:inherit}
     {t:'会议纪要整理', type:'s', tag:'办公与自动化', by:'何俊', h:7, one:'飞书妙记文字稿进去，出结论、待办和负责人。', eff:'结论：新品陈列方案下周三前定稿。\n待办：苏州店补客流数据\n—— 刘洋，12 月 23 日'}
   ];
   const TAGS = ['写作与表达','调研与分析','数据处理','产品与设计','编程与开发','办公与自动化'];
-  const COLS = ['#ebba00','#a7e66b','#cd99fd','#0000ff'];
+  const COLS = ['#ebba00','#a7e66b','#cd99fd','#0070e0'];
   const ICON = {
     p:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
     s:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8l8-4 8 4-8 4-8-4zM4 8v8l8 4 8-4V8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>'
@@ -395,7 +396,7 @@ button{font:inherit;color:inherit}
       const v = Math.sin(x * .21 + i) * Math.cos(y * .29 - i) + (g() - .5) * .9 + (x / 52) * .9 - .45;
       if (v < .55) continue;
       const t = v < .8 ? 0 : v < 1.05 ? 1 : v < 1.3 ? 2 : 3, w = [.6,2.4,3.5,4.7][t];
-      o += `<rect x="${(x*7.14 + 3.57 - w/2).toFixed(1)}" y="${(y*7.14 + .3).toFixed(1)}" width="${w}" height="6.5" rx="${t ? (w*.44).toFixed(1) : 0}" fill="${COLS[t]}" opacity=".55"/>`;
+      o += `<rect x="${(x*7.14 + 3.57 - w/2).toFixed(1)}" y="${(y*7.14 + .3).toFixed(1)}" width="${w}" height="6.5" rx="${t ? (w*.44).toFixed(1) : 0}" fill="${COLS[t]}" opacity="${t === 3 ? .9 : .55}"/>`;
     }
     return `<svg class="pc" viewBox="0 0 372 186" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${o}</svg>`;
   };
@@ -427,7 +428,7 @@ button{font:inherit;color:inherit}
   }
 
   // 点阵：照首页的四档竖条，几团光斑缓慢漂移
-  const PAL = { white: ['#ebba00','#a7e66b','#cd99fd','#0000ff'], onblue: ['#6b6bff','#a7e66b','#cd99fd','#ffffff'] };
+  const PAL = { white: ['#ebba00','#a7e66b','#cd99fd','#0070e0'], onblue: ['#6cbcff','#a7e66b','#cd99fd','#ffffff'] };
   const WID = [.0825,.33,.495,.66], C = 1 / .14;
   va.querySelectorAll('canvas.px').forEach(cv => {
     const ctx = cv.getContext('2d'); if (!ctx) return;
@@ -449,6 +450,7 @@ button{font:inherit;color:inherit}
         }
         if (v < .2) continue;
         const ti = v < .4 ? 0 : v < .6 ? 1 : v < .8 ? 2 : 3, w = Math.max(.7, WID[ti]*C);
+        ctx.globalAlpha = cv.dataset.pal === 'white' && ti < 3 ? .7 : 1;
         ctx.fillStyle = pal[ti];
         ctx.beginPath(); ctx.roundRect(px - w/2, cy*C + C*.045, w, C*.91, ti ? w*.44 : 0); ctx.fill();
       }

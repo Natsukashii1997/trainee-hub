@@ -17,7 +17,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, field: Field, colors: string[],
     // 越靠近主视觉中心越柔淡，靠两侧边缘达到原站实测通透度（约 0.52 在白底混色，由画布 opacity 叠加）
     const dist = Math.abs(b.x + b.w * 0.5 - cx) / cx;
     const edgeSoft = Math.min(1, Math.max(0.45, (dist - 0.36) / 0.42));
-    ctx.globalAlpha = edgeSoft;
+    ctx.globalAlpha = edgeSoft * TIERS[b.tier].alpha;
     ctx.fillStyle = colors[b.tier];
     if (b.r < 0.3) {
       ctx.fillRect(b.x, b.y, b.w, b.h);

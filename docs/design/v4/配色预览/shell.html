@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>首页配色方案</title>
-<meta name="claude:search" content="管培生工作台首页的晴空蓝配色，背景点阵有三种颜色可一键切换：蒸汽波、像素街机、原版四色，另附上一版作对照。画面是能操作的首页，下方列出每种的色值和取舍。">
+<meta name="claude:search" content="管培生工作台首页的选定配色「晴空蓝」：白底、蓝色主色，背景是黄、绿、紫、蓝四色像素点阵。画面是能操作的首页，下方列出每个颜色的色值。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eceef0,#15171a);--card:light-dark(#fff,#1f2226);--line:light-dark(#d5d9de,#383d44);--ink:light-dark(#1c2127,#eceef1);--mut:light-dark(#59616b,#a5adb7)}
@@ -11,13 +11,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
 main{max-width:1520px;margin:0 auto;padding:24px 16px 56px}
-h1{margin:0;font-size:26px;line-height:1.3;font-weight:600}
-.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
-.tabs button{font:inherit;color:inherit;text-align:left;cursor:pointer;background:var(--card);border:0;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1px var(--line)}
-.tabs button[aria-selected=true]{box-shadow:inset 0 0 0 2px var(--ink)}
-.tabs button:focus-visible{outline:2px solid #3b89ca;outline-offset:2px}
-.tabs b{display:block;font-size:15px;font-weight:600}
-.bar{display:flex;height:14px;margin-top:8px;border-radius:4px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+h1{margin:0 0 16px;font-size:26px;line-height:1.3;font-weight:600}
 .fit{position:relative;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
 iframe{display:block;width:1440px;height:900px;border:0;transform-origin:0 0}
 .info{margin-top:24px;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px 40px}
@@ -27,48 +21,22 @@ iframe{display:block;width:1440px;height:900px;border:0;transform-origin:0 0}
 .sw li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:center;font-size:14px}
 .sw i{width:32px;height:32px;border-radius:6px;box-shadow:inset 0 0 0 1px rgb(128 128 128/.35)}
 .sw code{font:13px ui-monospace,Menlo,monospace;color:var(--mut)}
-@media(max-width:760px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.info{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.info{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
 <main>
-  <h1>首页配色方案：B 的点阵</h1>
-  <div class="tabs" role="tablist" aria-label="切换点阵颜色"></div>
-  <div class="fit"><iframe title="首页实景" src="home.html#b-wave"></iframe></div>
-  <section class="info"><div id="text"></div><ul class="sw" id="sw"></ul></section>
+  <h1>首页配色：晴空蓝</h1>
+  <div class="fit"><iframe title="首页实景" src="home.html"></iframe></div>
+  <section class="info"><div><h2>选定的配色</h2><p>点阵用原版四色，只把芯从克莱因蓝换成页面的蓝，黄、绿、紫不变。</p><p>芯单独调浓了一些，不然这个蓝压淡后看不清。</p></div><ul class="sw" id="sw"></ul></section>
 </main>
 <script>
 {
-  const base = [['底色','#FDFDFE'],['logo、主按钮','#0070E0'],['悬停、选中','#0099FF'],['光标','#F6020A']];
-  const tiers = (a,b,c,d) => [['点阵芯',d],['点阵第三档',c],['点阵第二档',b],['点阵细线',a]];
-  const P = {
-    'b-wave': {name:'蒸汽波', bar:['#7B3DFF','#FF86DC','#35DCCB','#FF9A1F'],
-      text:['点阵：紫芯，外面一圈粉，再一圈青，最边上是橙色细线。','得到：四层分得最开，和蓝色主色拉开距离，有蒸汽波的味道。放弃：粉紫偏年轻，比原版更花哨。'],
-      sw:[...tiers('#FF9A1F','#35DCCB','#FF86DC','#7B3DFF'),...base]},
-    'b-arcade': {name:'像素街机', bar:['#FF4B8B','#22CFA0','#FFC928','#7B3DFF'],
-      text:['点阵：玫红芯，外面一圈薄荷绿，再一圈黄，最边上是紫色细线。','得到：最跳、最像老游戏机的像素块。放弃：暖色抢眼，会分走标题和按钮的注意力。'],
-      sw:[...tiers('#7B3DFF','#FFC928','#22CFA0','#FF4B8B'),...base]},
-    'b-origin': {name:'原版四色', bar:['#0000FF','#CD99FD','#A7E66B','#EBBA00'],
-      text:['点阵颜色和现在的正式首页完全一样，只把页面换成 B。','得到：你已经认可的层次，一点没变。放弃：芯还是克莱因蓝，和 B 的蓝放在一起是两种蓝。'],
-      sw:[...tiers('#EBBA00','#A7E66B','#CD99FD','#0000FF'),...base]},
-    b: {name:'上一版 B', bar:['#0099FF','#4DB8FF','#A8DBFF','#F6020A'],
-      text:['上一轮的 B，留着对照：点阵三档都是同一种蓝，所以没有层次。'],
-      sw:[...tiers('#F6020A','#A8DBFF','#4DB8FF','#0099FF'),['底色','#FDFDFE'],['logo','#0099FF'],['主按钮','#0070E0']]}
-  };
-  const $ = s => document.querySelector(s), frame = $('iframe'), fit = $('.fit'), tabs = $('.tabs');
-  tabs.innerHTML = Object.entries(P).map(([k,p]) => `<button type="button" role="tab" data-k="${k}"><b>${p.name}</b><span class="bar">${p.bar.map(c => `<span style="flex:1;background:${c}"></span>`).join('')}</span></button>`).join('');
-  const show = k => {
-    const p = P[k];
-    tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === k));
-    if (!frame.src.endsWith('#' + k)) frame.src = 'home.html#' + k;
-    $('#text').innerHTML = `<h2>${p.name}</h2>` + p.text.map(t => `<p>${t}</p>`).join('');
-    $('#sw').innerHTML = p.sw.map(([n,c]) => `<li><i style="background:${c}"></i>${n}<code>${c}</code></li>`).join('');
-  };
+  const SW = [['点阵芯、logo、主按钮','#0070E0'],['点阵第三档','#CD99FD'],['点阵第二档','#A7E66B'],['点阵细线','#EBBA00'],['底色','#FDFDFE'],['悬停、选中','#0099FF'],['光标','#F6020A'],['标题','#0B1B2B']];
+  const $ = s => document.querySelector(s), frame = $('iframe'), fit = $('.fit');
+  $('#sw').innerHTML = SW.map(([n,c]) => `<li><i style="background:${c}"></i>${n}<code>${c}</code></li>`).join('');
   const size = () => { const s = Math.min(1, fit.clientWidth / 1440); frame.style.transform = `scale(${s})`; frame.style.width = Math.max(1440, fit.clientWidth) + 'px'; fit.style.height = 900 * s + 'px'; };
-  tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { show(b.dataset.k); try { history.replaceState(null, '', '#' + b.dataset.k); } catch {} } });
-  const fromHash = () => show(P[location.hash.slice(1)] ? location.hash.slice(1) : 'b-wave');
-  addEventListener('hashchange', fromHash); addEventListener('resize', size);
-  size(); fromHash();
+  addEventListener('resize', size); size();
 }
 </script>
 </body>
