@@ -1,0 +1,7 @@
+[Unit]
+Description=管培生工作台数据库备份
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /srv/trainee-hub/current/deploy/backup.sh daily

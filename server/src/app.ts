@@ -31,13 +31,26 @@ const FRONTEND_ORIGINS = new Set(['5320', '5321'].flatMap(p => [`http://127.0.0.
 /**
  * 来源校验：只监听 127.0.0.1 挡不住本机浏览器里任意网页发来的请求（全局坑 G-07）。
  * Host 必须是本机（防 DNS 重绑定）；带了 Origin 的，必须同源或是本项目前端。
+ * 部署到服务器后，经反向代理来的请求 Host 是正式域名：只认 publicOrigin 这一个，Origin 也只认它。
  */
-export function checkSource(req: http.IncomingMessage): string | null {
+export function checkSource(req: http.IncomingMessage, publicOrigin: string | null = null): string | null {
   const host = req.headers.host ?? '';
+  if (publicOrigin && host === new URL(publicOrigin).host)
+    return req.headers.origin === undefined || req.headers.origin === publicOrigin ? null : '不接受其他网站发来的请求';
   if (!LOCAL_HOSTS.has(hostnameOf(host))) return '只接受本机地址访问';
   const origin = req.headers.origin;
   if (origin !== undefined && origin !== `http://${host}` && !FRONTEND_ORIGINS.has(origin)) return '不接受其他网站发来的请求';
   return null;
+}
+
+/** 正式域名（环境变量 PUBLIC_ORIGIN，如 https://example.com）；没设返回 null，写得不合规直接报错，不悄悄当没设 */
+export function readPublicOrigin(env: Record<string, string | undefined>, demo: boolean): string | null {
+  const value = env.PUBLIC_ORIGIN?.trim();
+  if (!value) return null;
+  if (demo) throw new Error('演示模式不能对外开放：TRAINEE_HUB_DEMO=1 时不能设置 PUBLIC_ORIGIN');
+  if (!URL.canParse(value) || new URL(value).protocol !== 'https:' || new URL(value).origin !== value)
+    throw new Error('PUBLIC_ORIGIN 要写成 https://域名，不带路径和结尾的斜杠');
+  return value;
 }
 
 export async function readHealth(pool: pg.Pool): Promise<Health> {
@@ -104,6 +117,8 @@ const demoCookie = (value: string, maxAge?: number) =>
 export interface AppOptions {
   /** 演示模式（demo.ts 的 resolveDemo 决定）；默认关 */
   demo?: boolean;
+  /** 正式域名（readPublicOrigin）；默认没有，只接受本机访问 */
+  publicOrigin?: string | null;
   /** v4.0 飞书登录：默认读环境变量、用真实飞书接口；测试里换替身 */
   feishu?: { client?: FeishuClient; config?: FeishuConfig | null };
   /** v4.0 发现页的 AI 资讯：默认取 aihot.news；测试里换替身 */
@@ -120,7 +135,7 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
   };
   return http.createServer(async (req, res) => {
     try {
-      const refused = checkSource(req);
+      const refused = checkSource(req, options.publicOrigin);
       if (refused) return send(res, 403, { error: refused });
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       const { pathname } = url;

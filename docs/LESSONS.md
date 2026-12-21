@@ -95,3 +95,11 @@
 - 正确做法：带 PKCE 就用 `https://open.feishu.cn/open-apis/authen/v2/oauth/token`；接外部登录时，替身测试过了不算通，要用真实应用走一遍。
 - 证据：`server/src/v4/feishu.ts` 的 `TOKEN_URL`；改后常浩账号登录成功（2026-12-21）。
 - 升级：〔提醒〕未升级。
+
+## L-09 systemd 定时器只 `enable` 不 `--now`，要等下次开机才开始计时（2026-12-21）
+
+- 现象：服务器上装好每日备份后，`systemctl list-timers` 里没有它；`systemctl is-enabled` 却显示已启用。
+- 根因：`enable` 只登记开机启动，不会启动当前这一次。
+- 正确做法：定时器用 `systemctl enable --now`；装完看 `list-timers` 有没有下次时间，再手动跑一次对应的服务，确认真的产出了备份文件。
+- 证据：`deploy/setup.sh`；修后下次时间是 2026-12-22 03:30，手动跑一次退出码 0，备份目录多出一份。
+- 升级：〔提醒〕未升级。
