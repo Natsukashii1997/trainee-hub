@@ -61,7 +61,7 @@ export const KnowledgeGrid = ({ cards }: { cards: KnowledgeCard[] }) => (
   <div className="v4-grid">
     {cards.map(c => (
       <article key={c.id} className="v4-card">
-        <h2 className="v4-card-title"><a href={c.url} target="_blank" rel="noreferrer">{c.title}</a></h2>
+        <h2 className="v4-card-title v4-doc-title"><a href={c.url} target="_blank" rel="noreferrer">{c.title}</a></h2>
         {c.summary && <p className="v4-card-sum">{c.summary}</p>}
         <p className="v4-card-meta v4-card-foot">{[c.space, c.topic, c.editedAt && `${fmtFull(c.editedAt)} 更新`].filter(Boolean).join(' · ')}</p>
       </article>

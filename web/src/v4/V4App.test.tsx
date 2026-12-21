@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { fileNameOf, type KnowledgeCard, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
+import { type Capture, fileNameOf, type KnowledgeCard, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
@@ -22,7 +22,7 @@ let copied: string[];
 const make = (over: Partial<ResourceDetail> = {}): ResourceDetail => ({
   id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
   publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', fillable: false, helpCount: 0,
-  help: { people: 0, week: { people: 0, noted: 0 }, mine: null, notes: [] }, isOwner: false, canManage: false,
+  help: { people: 0, week: { people: 0, noted: 0 }, mine: null, notes: [] }, isOwner: false, byMe: false, canManage: false, collected: null,
   version: { no: 1, content: '正文第一版', exampleInput: '', exampleOutput: '样例全文', changelog: '', createdAt: '2026-12-20T02:00:00Z', package: null },
   versions: [{ no: 1, changelog: '', createdAt: '2026-12-20T02:00:00Z' }], unpublished: null, ...over,
 });
@@ -63,7 +63,7 @@ function backend({ method, path, body }: Call): Reply {
   if (action === 'versions' && method === 'GET') return { body: { version: { ...r.version, no: 1, content: '正文第一版' } } };
   if (action === 'versions') return { status: 201, body: { version: { no: r.version.no + 1 } } };
   if (action === 'publish' || action === 'restore') { r.status = 'published'; r.unpublished = null; }
-  if (action === 'unpublish') { r.status = 'unpublished'; r.unpublished = { by: me.name, reason: String(body.reason), at: '2026-12-21T02:00:00Z' }; }
+  if (action === 'unpublish') { r.status = 'unpublished'; r.unpublished = { by: me.name, reason: String(body.reason), at: '2026-12-21T02:00:00Z', byAuthor: false }; }
   if (action === 'edit') Object.assign(r, body);
   return { body: { resource: { ...r } } };
 }
@@ -405,7 +405,7 @@ describe('发现（issue #117）', () => {
 
 describe('问答、搜索、管理（issue #119）', () => {
   const at = '2026-12-21T02:30:00Z';
-  const qa: QaEntry = { id: 'q1', agent: '亚古兽', model: 'gpt', question: '退费流程怎么走', answer: '先提审批', sources: [{ title: '退费手册', url: 'https://example.com/a' }], feedback: 'useless', askedAt: at, resolution: null };
+  const qa: QaEntry = { id: 'q1', agent: '亚古兽', model: 'gpt', question: '退费流程怎么走', answer: '先提审批', sources: [{ title: '退费手册', url: 'https://example.com/a' }], feedback: 'useless', askedAt: at, resolution: null, collected: null };
 
   test('问答记录：筛选进请求；普通成员没有处理结果输入框，管理者能写', async () => {
     override = c => (c.path.startsWith('/qa?') || c.path === '/qa' ? { body: { entries: [qa], total: 1 } }
@@ -454,7 +454,7 @@ describe('问答、搜索、管理（issue #119）', () => {
 
 describe('我的资源', () => {
   test('普通成员没有「全部已下架」；管理者能看到并恢复', async () => {
-    store = [make({ status: 'unpublished' })];
+    store = [make({ status: 'unpublished', canManage: true })];
     const member = open('/v4/me?tab=unpublished');
     expect(await screen.findByText('你还没有上传过资源。')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '全部已下架' })).toBeNull();
@@ -629,5 +629,79 @@ describe('知识库（issue #127）', () => {
     expect(screen.getByRole('button', { name: '立即同步' }).hasAttribute('disabled')).toBe(true);
     state = { configured: true, running: false, cards: 12, last: { ...last, publicSpaces: 1 } };
     expect(await screen.findByText(/同步完成，现有 12 篇/, {}, { timeout: 4000 })).toBeTruthy();
+  });
+});
+
+describe('从飞书收录（issue #128）', () => {
+  const at = '2026-12-21T02:30:00Z';
+  const cap: Capture = { id: 'c1', agent: '亚古兽', model: 'gpt', messageUrl: 'https://applink.feishu.cn/m/1', authorName: '许诺', destination: 'share', title: '周报提示词', summary: '三句话写周报', content: '把事项写成周报', target: null, createdAt: at };
+  let rows: Capture[];
+  beforeEach(() => {
+    rows = [cap];
+    override = c => {
+      if (c.path === '/captures') return { body: { captures: rows } };
+      if (c.path === '/captures/c1/confirm') { store = [make({ id: 'r7', status: 'draft', isOwner: true })]; return { body: { resourceId: c.body.destination === 'faq' ? null : 'r7', qaId: null } }; }
+      return c.path === '/captures/c1/dismiss' ? { body: { ok: true } } : undefined;
+    };
+  });
+
+  test('改好再确认并上架：没样例先拦住；写明由谁提取、署谁的名', async () => {
+    open('/v4/me?tab=captures');
+    expect((await screen.findByText(/许诺说的/)).textContent).toBe('许诺说的 · 由 亚古兽、gpt 提取于 12.21 10:30 · 飞书原消息');
+    click('处理「周报提示词」');
+    expect(screen.queryByLabelText('这是我原创的')).toBeNull();
+    expect(screen.getByText('上架后署名 许诺，对方可以随时撤下。')).toBeTruthy();
+    click('确认并上架');
+    expect(screen.getByRole('alert').textContent).toBe('上架要有效果样例；还没有的话先存草稿');
+    expect(sent('POST', '/captures/c1/confirm')).toHaveLength(0);
+    type(/^正文/, '改过的正文');
+    type('效果样例', '本周完成三件事');
+    fireEvent.click(await screen.findByRole('button', { name: '写作与表达' }));
+    click('确认并上架');
+    await waitFor(() => expect(where()).toBe('/v4/share/r7'));
+    expect(sent('POST', '/captures/c1/confirm')[0].body).toEqual({ destination: 'share', title: '周报提示词', summary: '三句话写周报', tags: ['写作与表达'], content: '改过的正文', exampleOutput: '本周完成三件事' });
+    expect(store[0].status).toBe('published');
+  });
+
+  test('改成常见问题：只问问题和答案，确认后从列表里消失', async () => {
+    open('/v4/me?tab=captures');
+    fireEvent.click(await screen.findByRole('button', { name: '处理「周报提示词」' }));
+    click('收为常见问题');
+    expect(screen.queryByLabelText(/^一句话介绍/)).toBeNull();
+    type(/^问题/, '周报什么时候交？');
+    click('收进问答');
+    expect(await screen.findByText('没有待确认的收录。')).toBeTruthy();
+    expect(sent('POST', '/captures/c1/confirm')[0].body).toMatchObject({ destination: 'faq', title: '周报什么时候交？', content: '把事项写成周报' });
+  });
+
+  test('说的是平台已有资源就直接收藏；不要的点一下就没了', async () => {
+    rows = [{ ...cap, destination: 'favorite', target: { id: 'r1', title: '周报助手' } }];
+    const view = open('/v4/me?tab=captures');
+    fireEvent.click(await screen.findByRole('button', { name: '处理「周报助手」' }));
+    expect(screen.queryByLabelText(/^标题/)).toBeNull();
+    click('收藏');
+    expect(await screen.findByText('没有待确认的收录。')).toBeTruthy();
+    view.unmount();
+    rows = [cap];
+    open('/v4/me?tab=captures');
+    fireEvent.click(await screen.findByRole('button', { name: '不要「周报提示词」' }));
+    expect(await screen.findByText('没有待确认的收录。')).toBeTruthy();
+    expect(sent('POST', '/captures/c1/dismiss')).toHaveLength(1);
+  });
+
+  test('详情写明来历；原作者撤下的，所有者看到原因、没有恢复按钮；署我名字的不能点「帮到我了」', async () => {
+    const collected = { messageUrl: 'https://applink.feishu.cn/m/1', agent: '亚古兽', model: 'gpt', by: '林夏', at, ofOthers: true, notifiedAt: null };
+    store = [
+      make({ isOwner: true, status: 'unpublished', collected, unpublished: { by: '许诺', reason: '', at, byAuthor: true } }),
+      make({ id: 'r2', title: '署我名字', byMe: true, canManage: true, collected }),
+    ];
+    const view = open('/v4/share/r1');
+    expect(await screen.findByText(/这是原作者撤下的，只有原作者能恢复。/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '恢复上架' })).toBeNull();
+    expect(screen.getByRole('link', { name: '飞书原消息' }).getAttribute('href')).toBe('https://applink.feishu.cn/m/1');
+    view.unmount();
+    open('/v4/share/r2');
+    expect(await screen.findByRole('button', { name: '下架' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '帮到我了' })).toBeNull();
   });
 });

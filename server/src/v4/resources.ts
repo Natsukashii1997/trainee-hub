@@ -55,7 +55,7 @@ function toSummary(r: ResourceRow, member: Member) {
     id: r.id, type: r.type, title: r.title, summary: r.summary, tags: r.tags, authorName: r.author_name, original: r.original,
     status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '',
     fillable: r.fillable ?? false, helpCount: r.help_count ?? 0,
-    isOwner: r.owner_id === member.id, canManage: canManage(r, member),
+    isOwner: r.owner_id === member.id, byMe: r.by_me, canManage: canManage(r, member),
   };
 }
 

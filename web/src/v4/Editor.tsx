@@ -114,7 +114,7 @@ function EditInfoForm({ resource: r }: { resource: ResourceDetail }) {
       <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>保存</button>
       <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
     </>}>
-      <InfoFields value={info} onChange={setInfo} />
+      <InfoFields value={info} onChange={setInfo} ofOthers={r.collected?.ofOthers} />
     </Form>
   );
 }
@@ -177,7 +177,7 @@ function Form({ title, problem, actions, children }: { title: string; problem: s
   );
 }
 
-function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: (id: string) => ReactNode }) {
+export function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: (id: string) => ReactNode }) {
   const id = `v4-f-${label}`;
   return (
     <div className="v4-field">
@@ -188,7 +188,8 @@ function Field({ label, required, hint, children }: { label: string; required?: 
   );
 }
 
-function InfoFields({ value, onChange }: { value: Info; onChange: (v: Info) => void }) {
+/** ofOthers：收录的别人的内容，不问是不是原创 */
+export function InfoFields({ value, onChange, ofOthers }: { value: Info; onChange: (v: Info) => void; ofOthers?: boolean }) {
   const load = useLoad(fetchTags, []);
   // 取到之前先显示已经选上的
   const tags = load.data ?? value.tags;
@@ -212,10 +213,12 @@ function InfoFields({ value, onChange }: { value: Info; onChange: (v: Info) => v
           })}
         </div>
       </div>
-      <label className="v4-check">
-        <input type="checkbox" checked={value.original} onChange={e => onChange({ ...value, original: e.target.checked })} />
-        这是我原创的
-      </label>
+      {!ofOthers && (
+        <label className="v4-check">
+          <input type="checkbox" checked={value.original} onChange={e => onChange({ ...value, original: e.target.checked })} />
+          这是我原创的
+        </label>
+      )}
     </>
   );
 }

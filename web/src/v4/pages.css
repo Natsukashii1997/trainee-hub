@@ -146,5 +146,12 @@ textarea.v4-input { display: block; resize: vertical; }
 
 /* 知识库（issue #127） */
 .v4-topic { width: 280px; margin-bottom: 12px; }
+.v4-doc-title { display: block; }
 .v4-card-foot { margin-top: auto; }
 .v4-sync { margin-top: 12px; }
+
+/* 待确认的飞书收录（issue #128） */
+.v4-captures { max-width: 840px; margin: 16px 0 0; padding: 0; display: grid; gap: 16px; list-style: none; }
+.v4-captures-note { margin-top: 20px; }
+.v4-card .v4-captures-actions { margin-top: 20px; }
+.v4-detail > .v4-collected { margin: -12px 0 20px; }
