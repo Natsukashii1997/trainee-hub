@@ -213,6 +213,10 @@ describe('上传', () => {
     type('效果样例：输出', '结论在前');
     click('上传并发布');
     expect(await screen.findByText('已存成草稿，但没上架成功：上架前要填效果样例')).toBeTruthy();
+    // 提示先出来、页面后跳走：中间这一下还能点到按钮，也不能再建一份
+    const left = screen.queryByRole('button', { name: '上传并发布' });
+    if (left) fireEvent.click(left);
+    await waitFor(() => expect(where()).toBe('/v4/share/r9'));
     expect(screen.queryByRole('button', { name: '上传并发布' })).toBeNull();
     expect(sent('POST', '/resources')).toHaveLength(1);
   });

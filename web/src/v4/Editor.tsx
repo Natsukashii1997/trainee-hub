@@ -1,6 +1,6 @@
 // v4 上传、改信息、发新版本（PRD v4.0 第 4.2 节，issue #114）。
 // 必填项点按钮时统一检查，错误写在按钮上方；提交失败时填的内容都留着。
-import { type DragEvent, type ReactNode, useState } from 'react';
+import { type DragEvent, type ReactNode, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   addVersion, changeStatus, createResource, editResource, fetchResource, type InfoInput, MAX_PACKAGE_MB, MAX_TAGS, messageOf, packageProblem, readPackage,
@@ -34,13 +34,17 @@ export function NewResource() {
   const { busy, act } = useAct();
   const { say } = useV4();
   const navigate = useNavigate();
+  /** 已经建好：跳到详情页前的那一下再点，也不会又建一份 */
+  const created = useRef(false);
 
   const save = (publish: boolean) => {
+    if (created.current) return;
     const wrong = infoProblem(info) || draftProblem(type, draft, publish);
     setProblem(wrong);
     if (wrong) return;
     void act(async () => {
       const made = await createResource(type, info, await toVersion(type, draft));
+      created.current = true;
       let done = publish ? '已发布，全员可见' : '已存成草稿，只有你和管理者能看到';
       if (publish) {
         // 资源已经建好了：上架失败也去详情页，不留在表单里，免得再点一次又建一份
