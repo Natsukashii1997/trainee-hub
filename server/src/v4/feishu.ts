@@ -56,6 +56,8 @@ export function readFeishuConfig(env: Record<string, string | undefined>): Feish
   const redirectUri = env.FEISHU_REDIRECT_URI?.trim();
   const tenantKey = env.FEISHU_TENANT_KEY?.trim();
   if (!appId || !appSecret || !redirectUri || !tenantKey || !redirectAllowed(redirectUri)) return null;
+  // 'demo' 留给测试身份（session.ts 的 DEMO_TENANT），真实企业不会是这个值
+  if (tenantKey === 'demo') return null;
   const adminOpenIds = new Set((env.FEISHU_ADMIN_OPEN_IDS ?? '').split(',').map(s => s.trim()).filter(Boolean));
   return { appId, appSecret, redirectUri, tenantKey, adminOpenIds };
 }

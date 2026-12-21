@@ -110,7 +110,7 @@ describe('飞书登录：未配置', () => {
     assert.equal(s.status, 503);
     assert.match(String(s.body.error), /飞书登录未配置/);
     const c = await call('/api/v4/auth/feishu/callback?code=x&state=y', { config: null });
-    assert.equal(c.location, '/?login_error=not_configured');
+    assert.equal(c.location, '/v4/login?login_error=not_configured');
     assert.equal((await call('/api/v4/me', { config: null })).status, 401);
   });
 
@@ -141,7 +141,7 @@ describe('飞书登录：流程', () => {
     const fake = fakeFeishu({ c1: user('ou_a') });
     const r = await call(cb('c1', state), { client: fake.client, cookie: browser });
     assert.equal(r.status, 302);
-    assert.equal(r.location, '/');
+    assert.equal(r.location, '/v4/login');
     assert.equal(createHash('sha256').update(fake.seen[0].verifier).digest('base64url'), challenge);
     assert.match(r.setCookie!, /^th_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000$/);
     const cookie = r.setCookie!.split(';')[0];
@@ -155,36 +155,36 @@ describe('飞书登录：流程', () => {
 
   test('state 只能用一次；不认识的、过期的都拒绝', async () => {
     const first = await login('c2', { c2: user('ou_b') });
-    assert.equal(first.location, '/');
+    assert.equal(first.location, '/v4/login');
     const again = await call(cb('c2', first.state), { client: fakeFeishu({ c2: user('ou_b') }).client, cookie: first.browser });
-    assert.equal(again.location, '/?login_error=bad_state');
-    assert.equal((await call(cb('c2', 'nope'), { cookie: first.browser })).location, '/?login_error=bad_state');
-    assert.equal((await call('/api/v4/auth/feishu/callback?code=c2', { cookie: first.browser })).location, '/?login_error=bad_state');
+    assert.equal(again.location, '/v4/login?login_error=bad_state');
+    assert.equal((await call(cb('c2', 'nope'), { cookie: first.browser })).location, '/v4/login?login_error=bad_state');
+    assert.equal((await call('/api/v4/auth/feishu/callback?code=c2', { cookie: first.browser })).location, '/v4/login?login_error=bad_state');
     const { state, browser } = await start();
     await pool.query(`update login_attempt set expires_at = now() - interval '1 second' where state_hash = $1`, [sha256hex(state)]);
     const expired = await call(cb('c2', state), { client: fakeFeishu({ c2: user('ou_b') }).client, cookie: browser });
-    assert.equal(expired.location, '/?login_error=bad_state');
+    assert.equal(expired.location, '/v4/login?login_error=bad_state');
   });
 
   test('用户拒绝授权（没有 code）：报 denied，state 作废（这一行连同校验串一起删掉）', async () => {
     const { state, browser } = await start();
-    assert.equal((await call(cb(null, state), { cookie: browser })).location, '/?login_error=denied');
+    assert.equal((await call(cb(null, state), { cookie: browser })).location, '/v4/login?login_error=denied');
     assert.equal((await pool.query('select count(*)::int as n from login_attempt where state_hash = $1', [sha256hex(state)])).rows[0].n, 0);
   });
 
   test('登录成功后这一笔中间态（含 PKCE 校验串）不留在库里', async () => {
     const r = await login('c13', { c13: user('ou_gone') });
-    assert.equal(r.location, '/');
+    assert.equal(r.location, '/v4/login');
     assert.equal((await pool.query('select count(*)::int as n from login_attempt where state_hash = $1', [sha256hex(r.state)])).rows[0].n, 0);
   });
 
   test('飞书换令牌或读用户失败、企业不符：不建成员、不发会话', async () => {
     const before = await countMembers();
     const failed = await login('bad', { bad: 'fail' });
-    assert.equal(failed.location, '/?login_error=feishu_failed');
+    assert.equal(failed.location, '/v4/login?login_error=feishu_failed');
     assert.equal(failed.setCookie, null);
     const other = await login('c3', { c3: user('ou_other', { tenantKey: 'tenant_x' }) });
-    assert.equal(other.location, '/?login_error=wrong_tenant');
+    assert.equal(other.location, '/v4/login?login_error=wrong_tenant');
     assert.equal(other.setCookie, null);
     assert.equal(await countMembers(), before);
   });
@@ -207,7 +207,7 @@ describe('飞书登录：流程', () => {
     await pool.query(`update member set disabled_at = now() where open_id = 'ou_off'`);
     assert.equal((await call('/api/v4/me', { cookie: a.cookie })).status, 401);
     const again = await login('c7', { c7: user('ou_off') });
-    assert.equal(again.location, '/?login_error=disabled');
+    assert.equal(again.location, '/v4/login?login_error=disabled');
     assert.equal(again.setCookie, null);
   });
 
@@ -225,15 +225,15 @@ describe('飞书登录：回调必须回到发起登录的浏览器（登录 CSR
     const before = await countMembers();
     const fake = fakeFeishu({ ca: user('ou_attacker') });
     const stolen = await call(cb('ca', a.state), { client: fake.client, cookie: b.browser });
-    assert.equal(stolen.location, '/?login_error=bad_state');
+    assert.equal(stolen.location, '/v4/login?login_error=bad_state');
     assert.equal(stolen.setCookie, null);
     assert.equal(fake.seen.length, 0, '绑定不符时不该去飞书换令牌');
     const noCookie = await call(cb('ca', a.state), { client: fake.client });
-    assert.equal(noCookie.location, '/?login_error=bad_state');
+    assert.equal(noCookie.location, '/v4/login?login_error=bad_state');
     assert.equal(noCookie.setCookie, null);
     assert.equal(await countMembers(), before);
     const own = await call(cb('ca', a.state), { client: fake.client, cookie: a.browser });
-    assert.equal(own.location, '/');
+    assert.equal(own.location, '/v4/login');
     assert.ok(own.setCookie);
   });
 
@@ -241,16 +241,16 @@ describe('飞书登录：回调必须回到发起登录的浏览器（登录 CSR
     const a = await start();
     const b = await start();
     const fake = fakeFeishu({ cx: user('ou_cross') });
-    assert.equal((await call(cb('cx', b.state), { client: fake.client, cookie: a.browser })).location, '/?login_error=bad_state');
-    assert.equal((await call(cb('cx', a.state), { client: fake.client, cookie: b.browser })).location, '/?login_error=bad_state');
-    assert.equal((await call(cb('cx', a.state), { client: fake.client, cookie: a.browser })).location, '/');
-    assert.equal((await call(cb('cx', b.state), { client: fake.client, cookie: b.browser })).location, '/');
+    assert.equal((await call(cb('cx', b.state), { client: fake.client, cookie: a.browser })).location, '/v4/login?login_error=bad_state');
+    assert.equal((await call(cb('cx', a.state), { client: fake.client, cookie: b.browser })).location, '/v4/login?login_error=bad_state');
+    assert.equal((await call(cb('cx', a.state), { client: fake.client, cookie: a.browser })).location, '/v4/login');
+    assert.equal((await call(cb('cx', b.state), { client: fake.client, cookie: b.browser })).location, '/v4/login');
   });
 
   test('D：同一回调连同正确的绑定再提交一次，仍拒绝', async () => {
     const r = await login('cd', { cd: user('ou_replay') });
     const again = await call(cb('cd', r.state), { client: fakeFeishu({ cd: user('ou_replay') }).client, cookie: r.browser });
-    assert.equal(again.location, '/?login_error=bad_state');
+    assert.equal(again.location, '/v4/login?login_error=bad_state');
     assert.equal(again.setCookie, null);
   });
 
@@ -259,10 +259,10 @@ describe('飞书登录：回调必须回到发起登录的浏览器（登录 CSR
     const a = await start();
     const tampered = `th_login=${a.browser.slice('th_login='.length, -1)}${a.browser.endsWith('A') ? 'B' : 'A'}`;
     for (const cookie of [undefined, tampered, 'th_login=short', 'th_login=']) {
-      assert.equal((await call(cb('ce', a.state), { client: fake.client, cookie })).location, '/?login_error=bad_state', String(cookie));
+      assert.equal((await call(cb('ce', a.state), { client: fake.client, cookie })).location, '/v4/login?login_error=bad_state', String(cookie));
     }
     await pool.query(`update login_attempt set expires_at = now() - interval '1 second' where state_hash = $1`, [sha256hex(a.state)]);
-    assert.equal((await call(cb('ce', a.state), { client: fake.client, cookie: a.browser })).location, '/?login_error=bad_state');
+    assert.equal((await call(cb('ce', a.state), { client: fake.client, cookie: a.browser })).location, '/v4/login?login_error=bad_state');
     assert.equal(fake.seen.length, 0);
   });
 
@@ -272,10 +272,10 @@ describe('飞书登录：回调必须回到发起登录的浏览器（登录 CSR
     assert.equal(t2.browser, t1.browser);
     const fake = fakeFeishu({ ct: user('ou_tabs') });
     const r1 = await call(cb('ct', t1.state), { client: fake.client, cookie: t1.browser });
-    assert.equal(r1.location, '/');
+    assert.equal(r1.location, '/v4/login');
     assert.equal(r1.loginCookie, null, '还有一笔没用完，不清绑定');
     const r2 = await call(cb('ct', t2.state), { client: fake.client, cookie: t1.browser });
-    assert.equal(r2.location, '/');
+    assert.equal(r2.location, '/v4/login');
     assert.match(r2.loginCookie!, /^th_login=; .*Max-Age=0/);
   });
 
@@ -316,11 +316,11 @@ describe('同名 cookie 注入（兄弟子域写 Domain cookie）', () => {
     const fake = fakeFeishu({ ck: user('ou_toss') });
     for (const cookie of [`${attacker.browser}; ${victim.browser}`, `${victim.browser}; ${attacker.browser}`]) {
       const r = await call(cb('ck', attacker.state), { client: fake.client, cookie });
-      assert.equal(r.location, '/?login_error=bad_state', cookie);
+      assert.equal(r.location, '/v4/login?login_error=bad_state', cookie);
       assert.equal(r.setCookie, null);
     }
     assert.equal(fake.seen.length, 0);
-    assert.equal((await call(cb('ck', attacker.state), { client: fake.client, cookie: attacker.browser })).location, '/', '攻击者那一笔没被烧掉，说明是因为重复才拒');
+    assert.equal((await call(cb('ck', attacker.state), { client: fake.client, cookie: attacker.browser })).location, '/v4/login', '攻击者那一笔没被烧掉，说明是因为重复才拒');
   });
 
   test('https：绑定和会话 cookie 用 __Host- 前缀（Secure、Path=/、不带 Domain），正常登录、多标签页照常', async () => {
@@ -330,11 +330,11 @@ describe('同名 cookie 注入（兄弟子域写 Domain cookie）', () => {
     assert.equal(t2.browser, t1.browser);
     const fake = fakeFeishu({ ch: user('ou_https') });
     const r1 = await call(cb('ch', t1.state), { client: fake.client, cookie: t1.browser, config: HTTPS });
-    assert.equal(r1.location, '/');
+    assert.equal(r1.location, '/v4/login');
     assert.match(r1.setCookie!, /^__Host-th_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
     assert.ok(!/Domain=/i.test(r1.setCookie!));
     const r2 = await call(cb('ch', t2.state), { client: fake.client, cookie: t1.browser, config: HTTPS });
-    assert.equal(r2.location, '/');
+    assert.equal(r2.location, '/v4/login');
     assert.match(r2.loginCookie!, /^__Host-th_login=; Path=\/; .*Max-Age=0; Secure$/);
     const session = r1.setCookie!.split(';')[0];
     assert.equal((await call('/api/v4/me', { cookie: session, config: HTTPS })).status, 200);
@@ -344,12 +344,12 @@ describe('同名 cookie 注入（兄弟子域写 Domain cookie）', () => {
     const a = await start(HTTPS);
     const value = a.browser.slice('__Host-th_login='.length);
     const fake = fakeFeishu({ cp: user('ou_plain') });
-    assert.equal((await call(cb('cp', a.state), { client: fake.client, cookie: `th_login=${value}`, config: HTTPS })).location, '/?login_error=bad_state');
+    assert.equal((await call(cb('cp', a.state), { client: fake.client, cookie: `th_login=${value}`, config: HTTPS })).location, '/v4/login?login_error=bad_state');
     const other = await start(HTTPS);
-    assert.equal((await call(cb('cp', a.state), { client: fake.client, cookie: `${a.browser}; ${other.browser}`, config: HTTPS })).location, '/?login_error=bad_state');
+    assert.equal((await call(cb('cp', a.state), { client: fake.client, cookie: `${a.browser}; ${other.browser}`, config: HTTPS })).location, '/v4/login?login_error=bad_state');
     assert.equal(fake.seen.length, 0);
     const ok = await call(cb('cp', a.state), { client: fake.client, cookie: a.browser, config: HTTPS });
-    assert.equal(ok.location, '/');
+    assert.equal(ok.location, '/v4/login');
     const token = ok.setCookie!.split(';')[0].slice('__Host-th_session='.length);
     assert.equal((await call('/api/v4/me', { cookie: `th_session=${token}`, config: HTTPS })).status, 401);
     assert.equal((await call('/api/v4/me', { cookie: `__Host-th_session=${token}`, config: HTTPS })).status, 200);

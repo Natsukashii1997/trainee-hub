@@ -110,6 +110,7 @@ export interface AppOptions {
 export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server {
   const demo = options.demo === true;
   const v4 = {
+    demo,
     feishu: options.feishu?.client ?? httpFeishuClient,
     config: options.feishu && 'config' in options.feishu ? options.feishu.config ?? null : readFeishuConfig(process.env),
   };
