@@ -12,7 +12,16 @@ export function getEnvFile(env = process.env) {
 
 /** 读取本机 db.env；缺失文件按空配置处理。 */
 export function readDbEnv(env = process.env) {
-  const file = getEnvFile(env);
+  return readEnvFile(getEnvFile(env));
+}
+
+/** 读取本机 feishu.env（飞书登录的配置，见 docs/飞书登录.md）；只取 FEISHU_ 开头的几项，缺失文件按空配置处理。 */
+export function readFeishuEnv(env = process.env) {
+  const all = readEnvFile(path.join(getDataRoot(env), 'feishu.env'));
+  return Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith('FEISHU_')));
+}
+
+function readEnvFile(file) {
   if (!fs.existsSync(file)) return {};
   return Object.fromEntries(fs.readFileSync(file, 'utf8').split('\n').filter(line => line.includes('=')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()]));
 }
