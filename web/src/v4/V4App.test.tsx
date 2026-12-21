@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { fileNameOf, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
+import { fileNameOf, type KnowledgeCard, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
@@ -42,6 +42,7 @@ function backend({ method, path, body }: Call): Reply {
   }
   if (route === '/tags') return { body: { tags: ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发'] } };
   if (route === '/admin/tags') return { body: { tags: [] } };
+  if (route === '/admin/knowledge') return { body: { configured: false, running: false, cards: 0, last: null } };
   if (route === '/resources') {
     const made = make({ ...(body as object), id: 'r9', status: 'draft', publishedAt: null, isOwner: true, canManage: true });
     store.push(made);
@@ -140,10 +141,10 @@ describe('登录', () => {
     expect(await screen.findByText('还没有人分享。')).toBeTruthy();
   });
 
-  test('知识、发现页还没做，不登录也能看到占位', async () => {
-    me = null;
-    open('/v4/knowledge');
-    expect(await screen.findByRole('heading', { name: '知识库页还在做' })).toBeTruthy();
+  test('没有的地址说清楚，能回首页', async () => {
+    open('/v4/nothing');
+    expect(await screen.findByText('没有这个页面。')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '回首页' }).getAttribute('href')).toBe('/v4');
   });
 });
 
@@ -424,11 +425,11 @@ describe('问答、搜索、管理（issue #119）', () => {
   });
 
   test('搜索分三组；一组没有也说明', async () => {
-    override = c => (c.path.startsWith('/search') ? { body: { tools: [make()], toolTotal: 8, qa: [], qaTotal: 0 } } : undefined);
+    override = c => (c.path.startsWith('/search') ? { body: { knowledge: [], knowledgeTotal: 0, tools: [make()], toolTotal: 8, qa: [], qaTotal: 0 } } : undefined);
     open('/v4/search?q=周报');
     expect(within(await screen.findByRole('region', { name: '团队工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '历史问答' })).getByText('没有相关的问答。')).toBeTruthy();
-    expect(screen.getByRole('region', { name: '企业知识' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: '企业知识' })).getByText('没有相关的文档。')).toBeTruthy();
   });
 
   test('管理页：普通成员进不去；密钥只显示一次', async () => {
@@ -588,5 +589,45 @@ describe('翻页、标签管理、GitHub 项目（issue #123）', () => {
     body = { boards: [], failed: false };
     open('/v4/discover/github');
     expect(await screen.findByText('还没有项目数据。')).toBeTruthy();
+  });
+});
+
+describe('知识库（issue #127）', () => {
+  const card: KnowledgeCard = { id: 'n1', space: '员工手册', title: '请假流程', url: 'https://x.feishu.cn/wiki/n1', summary: '提前一天提交审批', topic: '入职', editedAt: '2026-12-20T02:00:00Z' };
+  const spaces = [{ id: 's1', name: '员工手册', count: 3, topics: [{ name: '入职', count: 2 }] }, { id: 's2', name: '产品资料', count: 1, topics: [] }];
+  const asked = () => decodeURIComponent(calls.filter(c => c.path.startsWith('/knowledge') && c.path !== '/knowledge/spaces').at(-1)!.path);
+
+  test('按空间、主题、关键词看；点卡片去飞书；换空间时清掉主题', async () => {
+    override = c => (c.path === '/knowledge/spaces' ? { body: { spaces } } : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
+    open('/v4/knowledge');
+    const link = await screen.findByRole('link', { name: '请假流程' });
+    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://x.feishu.cn/wiki/n1', '_blank']);
+    expect(screen.queryByLabelText('主题')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: '员工手册' }));
+    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '入职' } });
+    type('搜索知识库', ' 请假 ');
+    fireEvent.submit(screen.getByRole('search'));
+    await waitFor(() => expect(asked()).toBe('/knowledge?q=请假&space=s1&topic=入职'));
+    click('产品资料');
+    await waitFor(() => expect(asked()).toBe('/knowledge?q=请假&space=s2'));
+  });
+
+  test('管理页：说清为什么没有文档；同步时按钮不能点，跑完自动更新', async () => {
+    me = ZHOU;
+    const last = { finishedAt: '2026-12-21T02:30:00Z', ok: true, message: '', seenSpaces: 3, publicSpaces: 0 };
+    let state = { configured: true, running: false, cards: 0, last };
+    override = c => {
+      if (c.path === '/admin/usage') return { body: { members: 1, weeks: [] } };
+      if (c.path === '/admin/agent-keys') return { body: { keys: [] } };
+      if (c.path === '/admin/knowledge/sync') state = { ...state, running: true };
+      return c.path.startsWith('/admin/knowledge') ? { body: state } : undefined;
+    };
+    open('/v4/admin');
+    expect(await screen.findByText('飞书应用能看到 3 个知识空间，但都不是全员可见的，所以没有同步。')).toBeTruthy();
+    click('立即同步');
+    expect(await screen.findByText('正在同步…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '立即同步' }).hasAttribute('disabled')).toBe(true);
+    state = { configured: true, running: false, cards: 12, last: { ...last, publicSpaces: 1 } };
+    expect(await screen.findByText(/同步完成，现有 12 篇/, {}, { timeout: 4000 })).toBeTruthy();
   });
 });

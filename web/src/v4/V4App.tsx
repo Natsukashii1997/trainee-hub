@@ -1,5 +1,4 @@
 // v4 除首页外的页面（issue #114）：路由、登录门口和页面外壳。首页（HomeV4）不套这里，外观不受影响。
-// 知识库和 GitHub Tidings 还没做，不用登录也能看到占位页。
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { PageFrame } from '../components/Layout';
@@ -7,10 +6,11 @@ import Admin from './Admin';
 import Detail from './Detail';
 import Discover from './Discover';
 import { EditInfo, NewResource, NewVersion } from './Editor';
-import { V4Soon } from './HomeV4';
 import Projects from './Projects';
+import Knowledge from './Knowledge';
 import Login from './Login';
 import Mine from './Mine';
+import { Empty } from './parts';
 import { forgetReturn, rememberReturn, useV4, V4Provider } from './session';
 import Qa from './Qa';
 import Search from './Search';
@@ -32,12 +32,13 @@ export default function V4App() {
           <Route path="share/:id/version" element={<NewVersion />} />
           <Route path="discover" element={<Discover />} />
           <Route path="discover/github" element={<Projects />} />
+          <Route path="knowledge" element={<Knowledge />} />
           <Route path="knowledge/qa" element={<Qa />} />
           <Route path="search" element={<Search />} />
           <Route path="admin" element={<Admin />} />
           <Route path="me" element={<Mine />} />
+          <Route path="*" element={<Empty action={<Link className="v4-btn-s" to="/v4">回首页</Link>}>没有这个页面。</Empty>} />
         </Route>
-        <Route path="*" element={<V4Soon />} />
       </Routes>
     </V4Provider>
   );

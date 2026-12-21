@@ -143,3 +143,8 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-project-title { margin-top: -8px; }
 .v4-project-intro { font-size: 14px; line-height: 21px; color: var(--v4-fg-2); }
 .v4-project-meta { margin-top: auto; }
+
+/* 知识库（issue #127） */
+.v4-topic { width: 280px; margin-bottom: 12px; }
+.v4-card-foot { margin-top: auto; }
+.v4-sync { margin-top: 12px; }

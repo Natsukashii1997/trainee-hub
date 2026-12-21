@@ -151,7 +151,20 @@ export interface QaEntry {
 export const fetchQa = (q: string, filter: string, offset: number): Promise<Page<QaEntry>> =>
   json<{ entries: QaEntry[]; total: number }>(`/qa${query({ q, filter, offset })}`).then(r => ({ rows: r.entries, total: r.total }));
 export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
-export const searchAll = (q: string) => json<{ tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
+/** 飞书知识库里一篇文档的卡片，正文在飞书 */
+export interface KnowledgeCard { id: string; space: string; title: string; url: string; summary: string; topic: string; editedAt: string | null }
+export interface KnowledgeSpace { id: string; name: string; count: number; topics: { name: string; count: number }[] }
+export const fetchKnowledge = (filter: { q: string; space: string; topic: string }, offset: number): Promise<Page<KnowledgeCard>> =>
+  json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
+export const fetchKnowledgeSpaces = () => json<{ spaces: KnowledgeSpace[] }>('/knowledge/spaces').then(r => r.spaces);
+/** last：最近一次同步的结果；seenSpaces 是飞书应用看得到几个空间，publicSpaces 是其中全员可见的 */
+export interface KnowledgeState {
+  configured: boolean; running: boolean; cards: number;
+  last: { finishedAt: string; ok: boolean; message: string; seenSpaces: number; publicSpaces: number } | null;
+}
+export const fetchKnowledgeState = () => json<KnowledgeState>('/admin/knowledge');
+export const syncKnowledge = () => json<KnowledgeState>('/admin/knowledge/sync', 'POST', {});
+export const searchAll = (q: string) => json<{ knowledge: KnowledgeCard[]; knowledgeTotal: number; tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
 
 export interface UsageWeek { week: string; opened: number; uses: number; helps: number; published: number; publishers: number; asked: number; useless: number }
 export interface AgentKey { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
