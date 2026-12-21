@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
+import { hasWords, offsetOf, wordsOf } from './paging.ts';
 import { ApiError, listPublished } from './resources.ts';
 import { DEMO_TENANT, type Member, sha256hex } from './session.ts';
 
@@ -115,22 +116,19 @@ const toQa = (r: QaRow) => ({
 });
 const FILTERS: Record<string, string> = { '': 'true', useless: `e.feedback = 'useless'`, unanswered: `e.answer = ''` };
 
-export async function listQa(pool: pg.Pool, f: { q?: string; filter?: string; id?: string; limit: number }) {
-  const { rows } = await pool.query<QaRow>(
-    `select e.id, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at
-       from qa_entry e left join member m on m.id = e.resolved_by
-      where ${FILTERS[f.filter ?? '']} and ($1::text is null or position(lower($1) in lower(e.question || ' ' || e.answer || ' ' || e.resolution)) > 0)
-        and ($2::text is null or e.id = $2)
-      order by e.asked_at desc, e.id limit $3`,
-    [f.q ?? null, f.id ?? null, f.limit],
-  );
-  return rows.map(toQa);
-}
-
-function queryOf(url: URL): string | undefined {
-  const q = url.searchParams.get('q')?.trim() || undefined;
-  if (q && q.length > 100) throw bad('搜索词最多 100 个字');
-  return q;
+export async function listQa(pool: pg.Pool, f: { words?: string[]; filter?: string; id?: string; limit: number; offset?: number }) {
+  const from = `from qa_entry e left join member m on m.id = e.resolved_by
+      where ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
+  const params = [f.words ?? [], f.id ?? null];
+  const [page, all] = await Promise.all([
+    pool.query<QaRow>(
+      `select e.id, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at
+         ${from} order by e.asked_at desc, e.id limit $3 offset $4`,
+      [...params, f.limit, f.offset ?? 0],
+    ),
+    pool.query<{ n: number }>(`select count(*)::int as n ${from}`, params),
+  ]);
+  return { entries: page.rows.map(toQa), total: all.rows[0].n };
 }
 
 /* ---------- 使用数据（第 7 节） ---------- */
@@ -175,13 +173,13 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
       allow(req, 'GET');
       const filter = url.searchParams.get('filter') ?? '';
       if (!Object.hasOwn(FILTERS, filter)) throw bad('筛选只能是 useless 或 unanswered');
-      send(res, 200, { entries: await listQa(pool, { q: queryOf(url), filter, limit: LIMIT }) });
+      send(res, 200, await listQa(pool, { words: wordsOf(url), filter, limit: LIMIT, offset: offsetOf(url) }));
     } else if (pathname === '/api/v4/search') {
       allow(req, 'GET');
-      const q = queryOf(url);
-      if (!q) throw bad('搜索词不能为空');
-      const [tools, qa] = await Promise.all([listPublished(pool, member, { q, limit: 6 }), listQa(pool, { q, limit: 6 })]);
-      send(res, 200, { tools, qa });
+      const words = wordsOf(url);
+      if (!words.length) throw bad('搜索词不能为空');
+      const [tools, qa] = await Promise.all([listPublished(pool, member, { words, limit: 6 }), listQa(pool, { words, limit: 6 })]);
+      send(res, 200, { tools: tools.resources, toolTotal: tools.total, qa: qa.entries, qaTotal: qa.total });
     } else if (resolve) {
       allow(req, 'PUT');
       needAdmin(member);
@@ -191,7 +189,7 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
         [resolve[1], note, member.id],
       );
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');
-      send(res, 200, { entry: (await listQa(pool, { id: resolve[1], limit: 1 }))[0] });
+      send(res, 200, { entry: (await listQa(pool, { id: resolve[1], limit: 1 })).entries[0] });
     } else if (pathname === '/api/v4/admin/usage') {
       allow(req, 'GET');
       needAdmin(member);

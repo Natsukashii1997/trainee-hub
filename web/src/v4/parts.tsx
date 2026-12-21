@@ -25,6 +25,12 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
   return <div className="v4-state"><p>{children}</p>{action}</div>;
 }
 
+/** 列表末尾：还有没显示的就给「加载更多」 */
+export function More({ shown, total, busy, onMore }: { shown: number; total: number; busy: boolean; onMore: () => void }) {
+  if (shown >= total) return null;
+  return <div className="v4-more"><button type="button" className="v4-btn-s" disabled={busy} onClick={onMore}>加载更多（还有 {total - shown} 条）</button></div>;
+}
+
 export const helpText = (week: Help['week']) => `本周帮助了 ${week.people} 位同事${week.noted ? `，其中 ${week.noted} 位留了心得` : ''}`;
 
 export const TypeBadge = ({ type }: { type: ResourceType }) => <span className="v4-badge">{TYPE_TEXT[type]}</span>;

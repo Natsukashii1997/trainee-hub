@@ -2,10 +2,10 @@
 // 可见：已上架全员可见；草稿和已下架只有所有者和管理者可见（看不到的一律当不存在，404）。
 // 权限：上架、发新版本、改信息只有所有者；下架和恢复是所有者或管理者。顺序固定为 看得到 → 有权限 → 状态对。
 import type pg from 'pg';
+import { hasWords } from './paging.ts';
 import type { Member } from './session.ts';
 import type { SkillPackage } from './skillPackage.ts';
-
-export const TAGS = ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发', '销售与营销', '办公与自动化', '日常与趣味'] as const;
+import { checkTags } from './tags.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -56,7 +56,7 @@ function toSummary(r: ResourceRow, member: Member) {
 const canSee = (r: ResourceRow, m: Member) => r.status === 'published' || r.owner_id === m.id || m.isAdmin;
 const NOT_FOUND = () => new ApiError(404, '没有这个资源，或你没有权限查看');
 
-async function tx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+export async function tx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();
   try {
     await c.query('begin');
@@ -107,6 +107,7 @@ async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v:
 export async function createResource(pool: pg.Pool, m: Member, type: 'prompt' | 'skill', info: ResourceInput, v: VersionInput) {
   checkVersionFits(type, v);
   const id = await tx(pool, async c => {
+    await checkTags(c, info.tags);
     const { rows } = await c.query<{ id: string }>(
       `insert into resource (type, title, summary, tags, author_name, owner_id, original) values ($1, $2, $3, $4, $5, $6, $7) returning id`,
       [type, info.title, info.summary, info.tags, m.name, m.id, info.original],
@@ -228,6 +229,7 @@ export async function addVersion(pool: pg.Pool, m: Member, id: string, v: Versio
 
 export async function editResource(pool: pg.Pool, m: Member, id: string, info: ResourceInput) {
   await tx(pool, async c => {
+    await checkTags(c, info.tags);
     const r = await lockVisible(c, id, m);
     if (r.owner_id !== m.id) throw new ApiError(403, '只有所有者能修改资源信息');
     await c.query('update resource set title = $2, summary = $3, tags = $4, original = $5, updated_at = now() where id = $1', [id, info.title, info.summary, info.tags, info.original]);
@@ -302,24 +304,31 @@ export async function setFavorite(pool: pg.Pool, m: Member, id: string, on: bool
 export interface ListFilter {
   type?: string;
   tag?: string;
-  q?: string;
+  words?: string[];
   limit: number;
+  offset?: number;
 }
 
-/** 已上架的列表（浏览、搜索、最近上新），按上架时间倒序 */
+/** 搜索查这些：标题、介绍、作者、标签、当前版本的正文 */
+const SEARCH_TEXT = `concat_ws(' ', r.title, r.summary, r.author_name, array_to_string(r.tags, ' '), (select v.content from resource_version v where v.id = r.current_version_id))`;
+
+/** 已上架的列表（浏览、搜索、最近上新）：标题就命中的在前，其余按上架时间倒序；total 是符合条件的总数 */
 export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
-  const { rows } = await pool.query<ResourceRow>(
-    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited, ${CARD}
-       from resource r
+  const from = `from resource r
       where r.status = 'published'
-        and ($2::text is null or r.type = $2)
-        and ($3::text is null or $3 = any (r.tags))
-        and ($4::text is null or position(lower($4) in lower(r.title || ' ' || r.summary)) > 0)
-      order by r.published_at desc, r.id
-      limit $5`,
-    [m.id, f.type ?? null, f.tag ?? null, f.q ?? null, f.limit],
-  );
-  return rows.map(r => toSummary(r, m));
+        and ($1::text is null or r.type = $1)
+        and ($2::text is null or $2 = any (r.tags))
+        and ${hasWords('$3', SEARCH_TEXT)}`;
+  const params = [f.type ?? null, f.tag ?? null, f.words ?? []];
+  const [page, all] = await Promise.all([
+    pool.query<ResourceRow>(
+      `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $4 and fv.resource_id = r.id) as favorited, ${CARD}
+         ${from} order by ${hasWords('$3', 'r.title')} desc, r.published_at desc, r.id limit $5 offset $6`,
+      [...params, m.id, f.limit, f.offset ?? 0],
+    ),
+    pool.query<{ n: number }>(`select count(*)::int as n ${from}`, params),
+  ]);
+  return { resources: page.rows.map(r => toSummary(r, m)), total: all.rows[0].n };
 }
 
 export async function listMine(pool: pg.Pool, m: Member) {

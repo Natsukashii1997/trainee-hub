@@ -8,6 +8,7 @@ import Detail from './Detail';
 import Discover from './Discover';
 import { EditInfo, NewResource, NewVersion } from './Editor';
 import { V4Soon } from './HomeV4';
+import Projects from './Projects';
 import Login from './Login';
 import Mine from './Mine';
 import { forgetReturn, rememberReturn, useV4, V4Provider } from './session';
@@ -30,6 +31,7 @@ export default function V4App() {
           <Route path="share/:id/edit" element={<EditInfo />} />
           <Route path="share/:id/version" element={<NewVersion />} />
           <Route path="discover" element={<Discover />} />
+          <Route path="discover/github" element={<Projects />} />
           <Route path="knowledge/qa" element={<Qa />} />
           <Route path="search" element={<Search />} />
           <Route path="admin" element={<Admin />} />

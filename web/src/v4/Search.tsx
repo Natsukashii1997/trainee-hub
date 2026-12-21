@@ -6,16 +6,13 @@ import { Loaded, ResourceCard } from './parts';
 import { QaList } from './Qa';
 import { useLoad } from './session';
 
-/** 后端每组最多给这么多条（qa.ts 的 /search） */
-const TOP = 6;
-
 export default function Search() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
-  const load = useLoad(async () => (q ? searchAll(q) : { tools: [], qa: [] }), [q]);
-  const more = (to: string, count: number) => count >= TOP && <Link className="v4-link" to={`${to}?${new URLSearchParams({ q })}`}>看全部</Link>;
+  const load = useLoad(async () => (q ? searchAll(q) : { tools: [], toolTotal: 0, qa: [], qaTotal: 0 }), [q]);
+  const more = (to: string, shown: number, total: number) => total > shown && <Link className="v4-link" to={`${to}?${new URLSearchParams({ q })}`}>看全部 {total} 条</Link>;
 
   return (
     <>
@@ -26,18 +23,18 @@ export default function Search() {
       </form>
       {q && (
         <Loaded load={load}>
-          {({ tools, qa }) => (
+          {({ tools, toolTotal, qa, qaTotal }) => (
             <div aria-busy={load.loading}>
               <section className="v4-section" aria-label="企业知识">
                 <h2 className="v4-h2">企业知识</h2>
                 <p className="v4-hint">飞书知识库还没接上。</p>
               </section>
               <section className="v4-section" aria-label="历史问答">
-                <div className="v4-section-head"><h2 className="v4-h2">历史问答</h2>{more('/v4/knowledge/qa', qa.length)}</div>
+                <div className="v4-section-head"><h2 className="v4-h2">历史问答</h2>{more('/v4/knowledge/qa', qa.length, qaTotal)}</div>
                 {qa.length ? <QaList entries={qa} /> : <p className="v4-hint">没有相关的问答。</p>}
               </section>
               <section className="v4-section" aria-label="团队工具">
-                <div className="v4-section-head"><h2 className="v4-h2">团队工具</h2>{more('/v4/share', tools.length)}</div>
+                <div className="v4-section-head"><h2 className="v4-h2">团队工具</h2>{more('/v4/share', tools.length, toolTotal)}</div>
                 {tools.length ? (
                   <div className="v4-grid">
                     {tools.map(r => (

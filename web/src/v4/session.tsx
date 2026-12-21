@@ -1,6 +1,6 @@
 // v4 登录状态、一句话提示和取数（issue #114）。只管 /v4 下的页面，和 v3 的 SessionProvider 互不相干。
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { fetchMe, logout, type Me, messageOf, V4Error } from './api';
+import { fetchMe, logout, type Me, messageOf, type Page, V4Error } from './api';
 
 /** left：自己点的退出。下一个登录的可能是别人，不送回上一个人的页面 */
 type Session = { status: 'loading' | 'in' | 'anon' | 'error'; me: Me | null; error: string; left?: boolean };
@@ -110,4 +110,26 @@ export function useAct() {
     }
   }, [say]);
   return { busy, act };
+}
+
+/** 能「加载更多」的列表：换条件从头取；取下一页的途中换了条件，迟到的那页丢掉 */
+export function usePages<T extends { id: string }>(fetchPage: (offset: number) => Promise<Page<T>>, deps: string[]) {
+  const load = useLoad(() => fetchPage(0), deps);
+  const { busy, act } = useAct();
+  const key = JSON.stringify(deps);
+  const latest = useRef(key);
+  latest.current = key;
+  const { data, setData } = load;
+  const more = () => act(async () => {
+    const next = await fetchPage(data!.rows.length);
+    if (latest.current !== key) return;
+    setData(old => {
+      // 途中有人新上架，后面的会往后挪一位，去掉重复的
+      const seen = new Set(old.rows.map(r => r.id));
+      const rows = [...old.rows, ...next.rows.filter(r => !seen.has(r.id))];
+      return { rows, total: next.rows.length ? next.total : rows.length };
+    });
+  });
+  const setRow = (id: string, change: Partial<T>) => setData(old => ({ ...old, rows: old.rows.map(r => (r.id === id ? { ...r, ...change } : r)) }));
+  return { ...load, more, moreBusy: busy || load.loading, setRow };
 }

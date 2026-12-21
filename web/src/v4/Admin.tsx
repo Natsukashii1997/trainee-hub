@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fmtDate, fmtDateTime } from '../lib/time';
-import { copyText, createAgentKey, fetchAgentKeys, fetchUsage, revokeAgentKey } from './api';
+import { addTag, copyText, createAgentKey, fetchAgentKeys, fetchTagRows, fetchUsage, orderTags, removeTag, renameTag, revokeAgentKey, type TagRow } from './api';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
@@ -13,6 +13,7 @@ export default function Admin() {
     <>
       <h1 className="v4-h1">管理</h1>
       <Usage />
+      <Tags />
       <Keys />
       <section className="v4-section" aria-label="下架的资源"><h2 className="v4-h2">下架的资源</h2><p><Link className="v4-link" to="/v4/me?tab=unpublished">查看全部已下架</Link></p></section>
     </>
@@ -41,6 +42,89 @@ function Usage() {
         )}
       </Loaded>
     </section>
+  );
+}
+
+function Tags() {
+  const load = useLoad(fetchTagRows, []);
+  const { busy, act } = useAct();
+  const [name, setName] = useState('');
+  /** 正在改名或删除的那一行 */
+  const [open, setOpen] = useState<{ name: string; mode: 'rename' | 'remove' } | null>(null);
+  const run = (job: () => Promise<TagRow[]>, done: string) => act(async () => { const rows = await job(); load.setData(() => rows); setOpen(null); return done; });
+  return (
+    <section className="v4-section" aria-label="用途标签">
+      <h2 className="v4-h2">用途标签</h2>
+      <form className="v4-help-note" onSubmit={e => { e.preventDefault(); void run(async () => { const rows = await addTag(name.trim()); setName(''); return rows; }, '已新增'); }}>
+        <input className="v4-input" aria-label="新标签" placeholder="新标签" maxLength={20} value={name} onChange={e => setName(e.target.value)} />
+        <button type="submit" className="v4-btn-s" disabled={busy || !name.trim()}>新增标签</button>
+      </form>
+      <Loaded load={load}>
+        {rows => {
+          const names = rows.map(r => r.name);
+          const move = (i: number, by: number) => {
+            const next = [...names];
+            [next[i], next[i + by]] = [next[i + by], next[i]];
+            void run(() => orderTags(next), '顺序已保存');
+          };
+          return (
+            <table className="v4-table v4-tags">
+              <thead><tr><th>标签</th><th>在用的资源</th><th>操作</th></tr></thead>
+              <tbody>
+                {rows.map((t, i) => (
+                  <tr key={t.name}>
+                    <td>{t.name}</td><td>{t.used}</td>
+                    <td>
+                      {open?.name !== t.name ? (
+                        <div className="v4-row">
+                          <button type="button" className="v4-btn-s" disabled={busy || i === 0} aria-label={`上移「${t.name}」`} onClick={() => move(i, -1)}>上移</button>
+                          <button type="button" className="v4-btn-s" disabled={busy || i === rows.length - 1} aria-label={`下移「${t.name}」`} onClick={() => move(i, 1)}>下移</button>
+                          <button type="button" className="v4-btn-s" aria-label={`改名「${t.name}」`} onClick={() => setOpen({ name: t.name, mode: 'rename' })}>改名</button>
+                          <button type="button" className="v4-btn-s danger" disabled={rows.length === 1} aria-label={`删除「${t.name}」`} onClick={() => setOpen({ name: t.name, mode: 'remove' })}>删除</button>
+                        </div>
+                      ) : open.mode === 'rename' ? (
+                        <RenameTag tag={t} busy={busy} onSave={to => void run(() => renameTag(t.name, to), '已改名，资源上的标签一起改了')} onCancel={() => setOpen(null)} />
+                      ) : (
+                        <RemoveTag tag={t} others={names.filter(n => n !== t.name)} busy={busy} onCancel={() => setOpen(null)}
+                          onSave={into => void run(() => removeTag(t.name, into), into ? `已删除，资源并入「${into}」` : '已删除')} />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }}
+      </Loaded>
+    </section>
+  );
+}
+
+function RenameTag({ tag, busy, onSave, onCancel }: { tag: TagRow; busy: boolean; onSave: (to: string) => void; onCancel: () => void }) {
+  const [to, setTo] = useState(tag.name);
+  return (
+    <form className="v4-confirm" onSubmit={e => { e.preventDefault(); onSave(to.trim()); }}>
+      <input className="v4-input" aria-label="新的标签名" maxLength={20} autoFocus value={to} onChange={e => setTo(e.target.value)} />
+      <button type="submit" className="v4-btn-s primary" disabled={busy || !to.trim() || to.trim() === tag.name}>保存</button>
+      <button type="button" className="v4-btn-s" onClick={onCancel}>取消</button>
+    </form>
+  );
+}
+
+/** 有资源在用时，要选把它们并入哪个标签 */
+function RemoveTag({ tag, others, busy, onSave, onCancel }: { tag: TagRow; others: string[]; busy: boolean; onSave: (into: string | null) => void; onCancel: () => void }) {
+  const [into, setInto] = useState('');
+  return (
+    <form className="v4-confirm" onSubmit={e => { e.preventDefault(); onSave(into || null); }}>
+      {tag.used > 0 && (
+        <select className="v4-input" aria-label="并入哪个标签" value={into} onChange={e => setInto(e.target.value)}>
+          <option value="">{tag.used} 个资源并入…</option>
+          {others.map(n => <option key={n}>{n}</option>)}
+        </select>
+      )}
+      <button type="submit" className="v4-btn-s danger" disabled={busy || (tag.used > 0 && !into)}>确认删除</button>
+      <button type="button" className="v4-btn-s" onClick={onCancel}>取消</button>
+    </form>
   );
 }
 

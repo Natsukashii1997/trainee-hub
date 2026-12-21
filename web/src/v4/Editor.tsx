@@ -3,8 +3,8 @@
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  addVersion, changeStatus, createResource, editResource, fetchResource, type InfoInput, MAX_PACKAGE_MB, MAX_TAGS, messageOf, packageProblem, readPackage,
-  type ResourceDetail, type ResourceType, sizeText, TAGS, TYPE_TEXT, type VersionInput,
+  addVersion, changeStatus, createResource, editResource, fetchResource, fetchTags, type InfoInput, MAX_PACKAGE_MB, MAX_TAGS, messageOf, packageProblem, readPackage,
+  type ResourceDetail, type ResourceType, sizeText, TYPE_TEXT, type VersionInput,
 } from './api';
 import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
@@ -189,6 +189,9 @@ function Field({ label, required, hint, children }: { label: string; required?: 
 }
 
 function InfoFields({ value, onChange }: { value: Info; onChange: (v: Info) => void }) {
+  const load = useLoad(fetchTags, []);
+  // 取到之前先显示已经选上的
+  const tags = load.data ?? value.tags;
   const toggle = (t: string) => onChange({ ...value, tags: value.tags.includes(t) ? value.tags.filter(x => x !== t) : [...value.tags, t] });
   return (
     <>
@@ -202,7 +205,8 @@ function InfoFields({ value, onChange }: { value: Info; onChange: (v: Info) => v
         <span className="v4-label">用途标签</span>
         <p className="v4-hint">最多选 {MAX_TAGS} 个</p>
         <div className="v4-filter">
-          {TAGS.map(t => {
+          {load.error && <button type="button" className="v4-btn-s" onClick={() => void load.reload()}>标签没取到，重试</button>}
+          {tags.map(t => {
             const on = value.tags.includes(t);
             return <button key={t} type="button" className="v4-chip" aria-pressed={on} disabled={!on && value.tags.length >= MAX_TAGS} onClick={() => toggle(t)}>{t}</button>;
           })}

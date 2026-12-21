@@ -3,8 +3,8 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fmtDateTime } from '../lib/time';
 import { fetchQa, type QaEntry, resolveQa } from './api';
-import { Empty, Loaded } from './parts';
-import { useAct, useLoad, useV4 } from './session';
+import { Empty, Loaded, More } from './parts';
+import { useAct, usePages, useV4 } from './session';
 
 const FILTERS = [['', '全部'], ['useless', '答得没用'], ['unanswered', '没答上来']] as const;
 
@@ -14,7 +14,7 @@ export default function Qa() {
   const filter = params.get('filter') ?? '';
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
-  const load = useLoad(() => fetchQa(q, filter), [q, filter]);
+  const load = usePages(offset => fetchQa(q, filter, offset), [q, filter]);
   const go = (next: { q: string; filter: string }) => setParams({ ...(next.q && { q: next.q }), ...(next.filter && { filter: next.filter }) });
 
   return (
@@ -28,11 +28,17 @@ export default function Qa() {
         {FILTERS.map(([value, label]) => <button key={value} type="button" className="v4-chip" aria-pressed={filter === value} onClick={() => go({ q, filter: value })}>{label}</button>)}
       </div>
       <Loaded load={load}>
-        {rows => rows.length === 0
+        {({ rows, total }) => rows.length === 0
           ? q || filter
             ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => setParams({})}>清空条件</button>}>没有符合条件的问答。</Empty>
             : <Empty>还没有问答记录。Agent 在飞书里答过的问题会出现在这里。</Empty>
-          : <QaList entries={rows} onChange={e => load.setData(old => old.map(x => (x.id === e.id ? e : x)))} />}
+          : (
+            <div aria-busy={load.loading}>
+              <p className="v4-hint">共 {total} 条</p>
+              <QaList entries={rows} onChange={e => load.setRow(e.id, e)} />
+              <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
+            </div>
+          )}
       </Loaded>
     </>
   );

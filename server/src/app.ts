@@ -1,5 +1,7 @@
 // HTTP 入口：横切的保护在这里统一做（全局坑 G-07），各接口只管自己的业务。
 import http from 'node:http';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type pg from 'pg';
 import { type Actor, authorize } from './authorize.ts';
 import { authenticateBot, issueBotKey, listBotClients, readMemberContext, recordBotDenied, revokeBotKey } from './bot.ts';
@@ -9,6 +11,7 @@ import { currentMigration } from './migrate.ts';
 import { runView } from './views/index.ts';
 import { type FeishuClient, type FeishuConfig, httpFeishuClient, readFeishuConfig } from './v4/feishu.ts';
 import { createNews, type News } from './v4/news.ts';
+import { createProjects, type Projects } from './v4/projects.ts';
 import { handleV4 } from './v4/router.ts';
 import { calculateWorkday, createWorkdayCalendarEntry, deleteWorkdayCalendarEntry, listWorkdayCalendar, updateWorkdayCalendarEntry } from './workdayCalendar.ts';
 
@@ -123,7 +126,12 @@ export interface AppOptions {
   feishu?: { client?: FeishuClient; config?: FeishuConfig | null };
   /** v4.0 发现页的 AI 资讯：默认取 aihot.news；测试里换替身 */
   news?: News;
+  /** v4.0 发现页的 GitHub 项目：默认读 PROJECTS_FILE 指的文件；测试里换替身 */
+  projects?: Projects;
 }
+
+/** 本机和 scripts/export-projects.mjs 的默认位置一致；服务器上由 deploy/trainee-hub.service 指定 */
+const PROJECTS_FILE = join(homedir(), 'Library/Application Support/trainee-hub/projects.json');
 
 export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server {
   const demo = options.demo === true;
@@ -131,6 +139,7 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
     demo,
     feishu: options.feishu?.client ?? httpFeishuClient,
     news: options.news ?? createNews(),
+    projects: options.projects ?? createProjects(process.env.PROJECTS_FILE || PROJECTS_FILE),
     config: options.feishu && 'config' in options.feishu ? options.feishu.config ?? null : readFeishuConfig(process.env),
   };
   return http.createServer(async (req, res) => {

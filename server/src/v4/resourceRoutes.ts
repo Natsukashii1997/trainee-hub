@@ -4,8 +4,9 @@ import type pg from 'pg';
 import { readJson, send } from '../http.ts';
 import {
   addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getResource, getVersion, helpedThisWeek, listCommon, listMine, listPublished,
-  listUnpublished, removeHelp, type ResourceInput, setFavorite, setHelp, TAGS, useResource, type VersionInput,
+  listUnpublished, removeHelp, type ResourceInput, setFavorite, setHelp, useResource, type VersionInput,
 } from './resources.ts';
+import { offsetOf, wordsOf } from './paging.ts';
 import type { Member } from './session.ts';
 import { downloadHeaders, parsePackage } from './skillPackage.ts';
 import { takeUploadSlot } from './uploadSlots.ts';
@@ -27,8 +28,6 @@ function resourceInput(body: Body): ResourceInput {
   if (!Array.isArray(tags) || tags.some(t => typeof t !== 'string')) throw bad('用途标签要是文字列表');
   const unique = [...new Set(tags as string[])];
   if (unique.length > 3) throw bad('用途标签最多选 3 个');
-  const unknown = unique.find(t => !(TAGS as readonly string[]).includes(t));
-  if (unknown) throw bad(`没有「${unknown}」这个用途标签，只能从 ${TAGS.join('、')} 里选`);
   const original = body.original ?? false;
   if (typeof original !== 'boolean') throw bad('原创标识要是 true 或 false');
   return { title: text(body, 'title', '标题', 100, true), summary: text(body, 'summary', '一句话介绍', 300, true), tags: unique, original };
@@ -61,14 +60,12 @@ async function bodyOf(req: http.IncomingMessage, big = false): Promise<Body> {
   return body;
 }
 
-function listFilter(url: URL, limit: number) {
+async function listFilter(pool: pg.Pool, url: URL, limit: number) {
   const type = url.searchParams.get('type') ?? undefined;
   const tag = url.searchParams.get('tag') ?? undefined;
-  const q = url.searchParams.get('q')?.trim() || undefined;
   if (type && type !== 'prompt' && type !== 'skill') throw bad('类型只能是 prompt 或 skill');
-  if (tag && !(TAGS as readonly string[]).includes(tag)) throw bad(`没有「${tag}」这个用途标签`);
-  if (q && q.length > 100) throw bad('搜索词最多 100 个字');
-  return { type, tag, q, limit };
+  if (tag && !(await pool.query('select 1 from resource_tag where name = $1', [tag])).rowCount) throw bad(`没有「${tag}」这个用途标签`);
+  return { type, tag, words: wordsOf(url), limit, offset: offsetOf(url) };
 }
 
 const ID = '([0-9a-f-]{36})';
@@ -126,7 +123,7 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
           break;
         }
         allow('GET');
-        send(res, 200, { resources: await listPublished(pool, member, listFilter(url, 50)) });
+        send(res, 200, await listPublished(pool, member, await listFilter(pool, url, 50)));
         break;
       case 'mine':
         allow('GET');
@@ -134,7 +131,7 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
         break;
       case 'latest':
         allow('GET');
-        send(res, 200, { resources: await listPublished(pool, member, { limit: 12 }) });
+        send(res, 200, { resources: (await listPublished(pool, member, { limit: 12 })).resources });
         break;
       case 'common':
         allow('GET');
