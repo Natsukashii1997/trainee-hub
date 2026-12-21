@@ -7,6 +7,7 @@ import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
+import { usage } from './qa.ts';
 import { createSession, DEMO_TENANT, SESSION_COOKIE, upsertMember } from './session.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -145,6 +146,21 @@ describe('问答记录', () => {
     assert.equal((await list('?filter=useless'))[0].resolution, null);
   });
 
+  test('搜索不分大小写、符号按原样匹配、处理结果也能搜到；按提问时间新的在前', async () => {
+    await pool.query('delete from qa_entry');
+    const token = await newKey();
+    await write(token, { externalId: 'a', question: 'CRM 怎么登录', answer: '折扣 100% 才行', askedAt: '2026-12-20T10:00:00+08:00' });
+    await write(token, { externalId: 'b', question: 'crm 忘了密码', answer: '折扣 100 元', askedAt: '2026-12-21T10:00:00+08:00' });
+    const find = async (q: string) => (await list(`?q=${encodeURIComponent(q)}`)).map(r => r.question);
+    assert.deepEqual(await find('Crm'), ['crm 忘了密码', 'CRM 怎么登录']);
+    assert.deepEqual(await find('100%'), ['CRM 怎么登录']);
+    assert.deepEqual(await find('_'), []);
+    await call('admin', `/api/v4/qa/${(await list())[0].id}/resolution`, 'PUT', { text: '找管理员重置' });
+    assert.deepEqual(await find('重置'), ['crm 忘了密码']);
+    await pool.query('delete from qa_entry');
+    await write(token, { externalId: 'c', question: '年假怎么算' });
+  });
+
   test('搜索同时给团队工具和问答；草稿搜不到；空词 400', async () => {
     const make = async (title: string) => ((await call('alice', '/api/v4/resources', 'POST', { type: 'prompt', title, summary: '算年假', tags: [], original: false, content: 'x', exampleOutput: 'y' })).body.resource as Body).id;
     const shown = await make('年假计算器');
@@ -175,4 +191,14 @@ test('使用数据：只给管理者；本周的打开按人去重，上周的�
   assert.equal(weeks[0].opened, 2);
   assert.deepEqual(weeks.map(w => w.uses).slice(0, 3), [1, 1, 0]);
   assert.equal(weeks[0].publishers, 1);
+});
+
+test('使用数据：停用的成员不算进总人数，没数据的周给 0', async () => {
+  const before = await usage(pool);
+  await addMember('left');
+  assert.equal((await usage(pool)).members, before.members + 1);
+  await pool.query('update member set disabled_at = now() where id = $1', [ids.left]);
+  const after = await usage(pool);
+  assert.equal(after.members, before.members);
+  assert.deepEqual(Object.values(after.weeks[7]).slice(1), [0, 0, 0, 0, 0, 0, 0]);
 });
