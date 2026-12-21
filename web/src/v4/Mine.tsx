@@ -1,0 +1,58 @@
+// v4 我的资源（issue #114）：我上传的（含草稿和已下架）、我的常用（收藏在前，其次最近取用）；管理者多一栏全部已下架。
+import { Link, useSearchParams } from 'react-router-dom';
+import { changeStatus, fetchCommon, fetchMine, fetchUnpublished } from './api';
+import { Empty, Loaded, ResourceCard } from './parts';
+import { useAct, useLoad, useV4 } from './session';
+
+const TABS = {
+  mine: { label: '我上传的', load: fetchMine, empty: '你还没有上传过资源。' },
+  common: { label: '我的常用', load: fetchCommon, empty: '收藏或取用过的资源会出现在这里。' },
+  unpublished: { label: '全部已下架', load: fetchUnpublished, empty: '没有已下架的资源。' },
+} as const;
+type Tab = keyof typeof TABS;
+
+export default function Mine() {
+  const { me } = useV4();
+  const [params, setParams] = useSearchParams();
+  const tabs = (Object.keys(TABS) as Tab[]).filter(t => t !== 'unpublished' || me?.isAdmin);
+  const tab = tabs.find(t => t === params.get('tab')) ?? 'mine';
+  return (
+    <>
+      <h1 className="v4-h1">我的资源</h1>
+      <div className="v4-filter" role="group" aria-label="分类">
+        {tabs.map(t => <button key={t} type="button" className="v4-chip" aria-pressed={t === tab} onClick={() => setParams(t === 'mine' ? {} : { tab: t })}>{TABS[t].label}</button>)}
+      </div>
+      {/* 换一栏就重建，不让上一栏的内容留在下一栏里 */}
+      <TabList key={tab} tab={tab} />
+    </>
+  );
+}
+
+function TabList({ tab }: { tab: Tab }) {
+  const load = useLoad(TABS[tab].load, [tab]);
+  const { busy, act } = useAct();
+  return (
+    <Loaded load={load}>
+      {rows => rows.length === 0 ? (
+        <Empty action={tab === 'mine'
+          ? <Link className="v4-btn-s primary" to="/v4/share/new">上传一个</Link>
+          : tab === 'common' ? <Link className="v4-btn-s primary" to="/v4/share">逛逛分享</Link> : undefined}>{TABS[tab].empty}</Empty>
+      ) : (
+        <div className="v4-grid">
+          {rows.map(r => (
+            <ResourceCard key={r.id} resource={r} showStatus={tab === 'mine' || r.status !== 'published'}
+              onFavorite={on => load.setData(old => old.map(x => (x.id === r.id ? { ...x, favorited: on } : x)))}
+              extra={tab === 'unpublished' && (
+                <button type="button" className="v4-btn-s" disabled={busy} aria-label={`恢复上架「${r.title}」`}
+                  onClick={() => void act(async () => {
+                    await changeStatus(r.id, 'restore');
+                    load.setData(old => old.filter(x => x.id !== r.id));
+                    return `「${r.title}」已恢复上架`;
+                  })}>恢复上架</button>
+              )} />
+          ))}
+        </div>
+      )}
+    </Loaded>
+  );
+}

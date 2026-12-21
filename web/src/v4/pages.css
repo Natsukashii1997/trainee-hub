@@ -1,0 +1,99 @@
+/* v4 除首页外的页面（issue #114）：颜色和字体都用 v4.css 的 --v4-* 变量，布局从简，外观由负责人后续调整。
+   只管样子，不影响功能：改这个文件不用动 tsx。只做电脑版，不加窄屏断点。 */
+.v4-page { display: flex; flex-direction: column; }
+.v4-main { width: 100%; max-width: 1200px; margin: 0 auto; padding: 32px 32px 96px; }
+.v4-h1 { font-size: 32px; line-height: 40px; font-weight: 400; letter-spacing: -0.02em; color: var(--v4-title); overflow-wrap: anywhere; }
+.v4-h2 { font-size: 18px; line-height: 26px; font-weight: 500; color: var(--v4-title); }
+.v4-h3 { margin-top: 12px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--v4-muted); }
+.v4-lead { margin-top: 8px; font-size: 17px; line-height: 26px; color: var(--v4-fg-2); overflow-wrap: anywhere; }
+.v4-hint { font-size: 14px; line-height: 20px; color: var(--v4-muted); }
+.v4-crumb { margin-bottom: 16px; font-size: 14px; color: var(--v4-blue); }
+.v4-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* 按钮、链接、标签 */
+.v4-btn-s { height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; border-radius: 999px; white-space: nowrap;
+  font-size: 14px; line-height: 20px; background: var(--v4-surface); color: var(--v4-fg-2); box-shadow: inset 0 0 0 1px var(--v4-line); transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease; }
+.v4-btn-s:hover { background: var(--v4-hover); color: var(--v4-blue-hover); box-shadow: inset 0 0 0 1px var(--v4-sky); }
+.v4-btn-s.primary { background: var(--v4-blue); color: var(--v4-on-blue); box-shadow: none; }
+.v4-btn-s.primary:hover { background: var(--v4-blue-hover); }
+.v4-btn-s.danger { color: #b3261e; }
+.v4-btn-s.danger:hover { background: #fdf0ef; box-shadow: inset 0 0 0 1px #b3261e; }
+.v4-fav.on { color: var(--v4-blue); }
+.v4-btn-s:disabled, .v4-chip:disabled, .v4-link:disabled { opacity: 0.5; cursor: default; }
+.v4-link { color: var(--v4-blue); }
+.v4-link:hover { text-decoration: underline; }
+.v4-link[aria-current] { font-weight: 500; color: var(--v4-fg); }
+.v4-page :is(a, button, input, textarea):focus-visible, .v4-drop:has(:focus-visible) { outline: 2px solid var(--v4-focus); outline-offset: 2px; }
+.v4-badge { padding: 0 8px; border-radius: 6px; font-size: 13px; line-height: 22px; background: var(--v4-pill-bg); color: var(--v4-blue-press); }
+.v4-badge.draft, .v4-badge.unpublished { background: #f0f2f4; color: var(--v4-fg-2); }
+.v4-chip { height: 32px; padding: 0 14px; border-radius: 999px; font-size: 14px; color: var(--v4-fg-2); box-shadow: inset 0 0 0 1px var(--v4-line); }
+.v4-chip[aria-pressed="false"]:hover:not(:disabled) { background: var(--v4-hover); }
+.v4-chip[aria-pressed="true"] { background: var(--v4-blue); color: var(--v4-on-blue); box-shadow: none; }
+
+/* 状态与提示 */
+.v4-state { padding: 72px 0; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; color: var(--v4-muted); }
+.v4-alert { margin: 16px 0; padding: 12px 16px; border-radius: 12px; background: var(--v4-hover); color: var(--v4-fg-2); font-size: 15px; overflow-wrap: anywhere; }
+.v4-notice { position: fixed; left: 50%; bottom: 32px; z-index: 50; max-width: 640px; padding: 10px 20px; border-radius: 12px; translate: -50% 8px; opacity: 0; pointer-events: none;
+  font-family: "Geist Sans", "Hiragino Sans GB", "PingFang SC", sans-serif; font-size: 15px; line-height: 22px; background: #0b1b2b; color: #fff; transition: opacity 150ms ease, translate 150ms ease; }
+.v4-notice.on { opacity: 1; translate: -50% 0; }
+
+/* 顶栏账号 */
+.v4-header-account { margin-left: auto; margin-right: 12px; }
+.v4-account { position: relative; }
+.v4-account-btn { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-radius: 8px; }
+.v4-account-btn:hover { background: var(--v4-pill-bg); }
+.v4-account-btn img, .v4-avatar { width: 24px; height: 24px; border-radius: 50%; }
+.v4-avatar { display: grid; place-items: center; font-size: 13px; background: var(--v4-pill-bg); color: var(--v4-blue-press); }
+.v4-account-name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.v4-account-menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 140px; padding: 6px; display: flex; flex-direction: column; border-radius: 12px; background: var(--v4-surface); box-shadow: var(--v4-menu-shadow); }
+.v4-account-menu > * { padding: 8px 12px; border-radius: 8px; text-align: left; font-size: 14px; }
+.v4-account-menu > *:hover { background: var(--v4-hover); }
+
+/* 登录 */
+.v4-login { max-width: 560px; padding-top: 96px; }
+.v4-login > .v4-btn-s, .v4-login > .v4-hint { margin-top: 24px; }
+.v4-demo { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--v4-line); }
+.v4-demo .v4-row { margin-top: 12px; }
+
+/* 列表 */
+.v4-find { margin: 20px 0 16px; display: flex; gap: 8px; max-width: 560px; }
+.v4-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.v4-grid { margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.v4-card { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: 16px; background: var(--v4-surface); box-shadow: inset 0 0 0 1px var(--v4-line); }
+.v4-card-top { display: flex; gap: 6px; margin-bottom: 4px; }
+.v4-card-title { font-size: 18px; line-height: 26px; font-weight: 500; color: var(--v4-title); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.v4-card-title a:hover { color: var(--v4-blue); }
+.v4-card-sum { font-size: 14px; line-height: 21px; color: var(--v4-fg-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.v4-card-example { padding: 10px 12px; border-radius: 10px; background: var(--v4-hover); font-size: 14px; line-height: 21px; color: var(--v4-fg-2); }
+.v4-card-text { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.v4-card-label { font-size: 13px; color: var(--v4-muted); }
+.v4-card-meta { font-size: 13px; line-height: 20px; color: var(--v4-muted); }
+.v4-card .v4-row { margin-top: auto; padding-top: 4px; }
+
+/* 详情 */
+.v4-detail { max-width: 840px; }
+.v4-detail > .v4-hint { margin: 8px 0 20px; }
+.v4-section { margin-top: 32px; }
+.v4-section-head { display: flex; align-items: center; justify-content: space-between; }
+.v4-pre { margin: 8px 0 0; padding: 16px; border-radius: 12px; background: var(--v4-hover); font-family: inherit; font-size: 15px; line-height: 25px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.v4-versions { margin: 8px 0 0; padding: 0; list-style: none; }
+.v4-versions li { display: grid; grid-template-columns: 72px 160px minmax(0, 1fr); align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--v4-line); font-size: 14px; overflow-wrap: anywhere; }
+.v4-versions .v4-link { text-align: left; }
+.v4-confirm { display: flex; gap: 8px; }
+.v4-confirm .v4-input { width: 260px; }
+
+/* 表单 */
+.v4-form { max-width: 720px; }
+.v4-field { margin-top: 20px; }
+.v4-field > label:not(.v4-drop), .v4-label { font-size: 15px; font-weight: 500; }
+.v4-required { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--v4-muted); }
+.v4-input { width: 100%; padding: 7px 14px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-surface); font-size: 15px; line-height: 22px; color: var(--v4-fg); }
+.v4-input::placeholder { color: var(--v4-muted); }
+.v4-input:hover { border-color: var(--v4-sky); }
+.v4-field > .v4-input { margin-top: 6px; }
+textarea.v4-input { display: block; resize: vertical; }
+.v4-check { margin-top: 20px; display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.v4-drop { position: relative; margin-top: 6px; display: grid; place-items: center; min-height: 104px; padding: 16px; border: 1px dashed var(--v4-edge-strong); border-radius: 12px; text-align: center; color: var(--v4-fg-2); cursor: pointer; overflow-wrap: anywhere; }
+.v4-drop:hover, .v4-drop.over { background: var(--v4-hover); border-color: var(--v4-sky); }
+.v4-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.v4-form > .v4-row { margin-top: 28px; }

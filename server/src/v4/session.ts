@@ -15,6 +15,8 @@ export const LOGIN_COOKIE = 'th_login';
 export const cookieName = (base: string, secure: boolean) => (secure ? `__Host-${base}` : base);
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const CLEANUP_BATCH = 100;
+/** 测试身份的企业标识：飞书登录进不来这个值（企业必须等于 FEISHU_TENANT_KEY，readFeishuConfig 不收它） */
+export const DEMO_TENANT = 'demo';
 export const SESSION_DAYS = 30;
 export const LOGIN_MINUTES = 10;
 
@@ -103,14 +105,15 @@ export async function createSession(pool: pg.Pool, memberId: string): Promise<st
   return token;
 }
 
-/** 会话有效（没吊销、没过期）且成员没停用才认 */
-export async function memberOfSession(pool: pg.Pool, token: string | undefined): Promise<Member | null> {
+/** 会话有效（没吊销、没过期）且成员没停用才认；测试身份（demoLogin.ts）的会话只在演示模式下认 */
+export async function memberOfSession(pool: pg.Pool, token: string | undefined, demo = false): Promise<Member | null> {
   if (!token) return null;
   const { rows } = await pool.query<MemberRow>(
     `select m.id, m.name, m.avatar_url, m.is_admin, m.disabled_at
        from member_session s join member m on m.id = s.member_id
-      where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and m.disabled_at is null`,
-    [sha256hex(token)],
+      where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and m.disabled_at is null
+        and ($2 or m.tenant_key <> $3)`,
+    [sha256hex(token), demo, DEMO_TENANT],
   );
   return rows[0] ? toMember(rows[0]) : null;
 }

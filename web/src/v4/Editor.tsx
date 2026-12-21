@@ -1,0 +1,243 @@
+// v4 上传、改信息、发新版本（PRD v4.0 第 4.2 节，issue #114）。
+// 必填项点按钮时统一检查，错误写在按钮上方；提交失败时填的内容都留着。
+import { type DragEvent, type ReactNode, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  addVersion, changeStatus, createResource, editResource, fetchResource, type InfoInput, MAX_PACKAGE_MB, MAX_TAGS, messageOf, packageProblem, readPackage,
+  type ResourceDetail, type ResourceType, sizeText, TAGS, TYPE_TEXT, type VersionInput,
+} from './api';
+import { Loaded } from './parts';
+import { useAct, useLoad, useV4 } from './session';
+
+type Info = InfoInput;
+type Draft = Omit<VersionInput, 'package'> & { file: File | null };
+const NO_INFO: Info = { title: '', summary: '', tags: [], original: false };
+const NO_DRAFT: Draft = { content: '', exampleInput: '', exampleOutput: '', changelog: '', file: null };
+
+const infoProblem = (i: Info) => (!i.title.trim() ? '标题还没填' : !i.summary.trim() ? '一句话介绍还没填' : '');
+/** publish：发布时 Prompt 要有效果样例，存草稿可以先空着（PRD v4.0 第 3 节） */
+function draftProblem(type: ResourceType, d: Draft, publish: boolean): string {
+  if (type === 'skill') return d.file ? packageProblem(d.file) ?? '' : 'Skill 的 ZIP 还没选';
+  if (!d.content.trim()) return 'Prompt 正文还没填';
+  return publish && !d.exampleOutput.trim() ? '发布 Prompt 要有效果样例（输出）；还没有的话先存草稿' : '';
+}
+async function toVersion(type: ResourceType, { file, ...rest }: Draft): Promise<VersionInput> {
+  return type === 'skill' && file ? { ...rest, package: await readPackage(file) } : rest;
+}
+
+export function NewResource() {
+  const [params] = useSearchParams();
+  const [type, setType] = useState<ResourceType>(params.get('type') === 'skill' ? 'skill' : 'prompt');
+  const [info, setInfo] = useState(NO_INFO);
+  const [draft, setDraft] = useState(NO_DRAFT);
+  const [problem, setProblem] = useState('');
+  const { busy, act } = useAct();
+  const { say } = useV4();
+  const navigate = useNavigate();
+  /** 已经建好：跳到详情页前的那一下再点，也不会又建一份 */
+  const created = useRef(false);
+
+  const save = (publish: boolean) => {
+    if (created.current) return;
+    const wrong = infoProblem(info) || draftProblem(type, draft, publish);
+    setProblem(wrong);
+    if (wrong) return;
+    void act(async () => {
+      const made = await createResource(type, info, await toVersion(type, draft));
+      created.current = true;
+      let done = publish ? '已发布，全员可见' : '已存成草稿，只有你和管理者能看到';
+      if (publish) {
+        // 资源已经建好了：上架失败也去详情页，不留在表单里，免得再点一次又建一份
+        try {
+          await changeStatus(made.id, 'publish');
+        } catch (e) {
+          done = `已存成草稿，但没上架成功：${messageOf(e)}`;
+        }
+      }
+      navigate(`/v4/share/${made.id}`, { replace: true });
+      say(done);
+    });
+  };
+
+  return (
+    <Form title="上传分享" problem={problem} actions={<>
+      <button type="button" className="v4-btn-s primary" disabled={busy} onClick={() => save(true)}>{busy ? '正在上传…' : '上传并发布'}</button>
+      <button type="button" className="v4-btn-s" disabled={busy} onClick={() => save(false)}>存草稿</button>
+    </>}>
+      <div className="v4-filter" role="group" aria-label="类型">
+        {(['prompt', 'skill'] as const).map(t => (
+          <button key={t} type="button" className="v4-chip" aria-pressed={type === t} onClick={() => { setType(t); setProblem(''); }}>{TYPE_TEXT[t]}</button>
+        ))}
+      </div>
+      <InfoFields value={info} onChange={setInfo} />
+      <VersionFields type={type} value={draft} onChange={setDraft} />
+    </Form>
+  );
+}
+
+export function EditInfo() {
+  return <OwnerOnly>{r => <EditInfoForm resource={r} />}</OwnerOnly>;
+}
+function EditInfoForm({ resource: r }: { resource: ResourceDetail }) {
+  const [info, setInfo] = useState<Info>({ title: r.title, summary: r.summary, tags: r.tags, original: r.original });
+  const [problem, setProblem] = useState('');
+  const { busy, act } = useAct();
+  const navigate = useNavigate();
+  const save = () => {
+    const wrong = infoProblem(info);
+    setProblem(wrong);
+    if (wrong) return;
+    void act(async () => {
+      await editResource(r.id, info);
+      navigate(`/v4/share/${r.id}`, { replace: true });
+      return '信息已更新';
+    });
+  };
+  return (
+    <Form title={`改信息：${r.title}`} problem={problem} actions={<>
+      <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>保存</button>
+      <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
+    </>}>
+      <InfoFields value={info} onChange={setInfo} />
+    </Form>
+  );
+}
+
+export function NewVersion() {
+  return <OwnerOnly>{r => <NewVersionForm resource={r} />}</OwnerOnly>;
+}
+function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
+  const { content, exampleInput, exampleOutput } = r.version;
+  const [draft, setDraft] = useState<Draft>({ ...NO_DRAFT, content, exampleInput, exampleOutput });
+  const [problem, setProblem] = useState('');
+  const { busy, act } = useAct();
+  const navigate = useNavigate();
+  const save = () => {
+    // 已上架的发新版本会直接对全员生效，所以样例要求和发布时一样
+    const wrong = draftProblem(r.type, draft, r.status === 'published');
+    setProblem(wrong);
+    if (wrong) return;
+    void act(async () => {
+      const { version } = await addVersion(r.id, await toVersion(r.type, draft));
+      navigate(`/v4/share/${r.id}`, { replace: true });
+      return `第 ${version.no} 版已保存`;
+    });
+  };
+  return (
+    <Form title={`发新版本：${r.title}`} problem={problem} actions={<>
+      <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>{busy ? '正在保存…' : '保存新版本'}</button>
+      <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
+    </>}>
+      <p className="v4-hint">现在是第 {r.version.no} 版。{r.status === 'published' ? '保存后全员拿到的就是新版本，' : ''}旧版本会保留。</p>
+      <VersionFields type={r.type} value={draft} onChange={setDraft} />
+      <Field label="更新说明" hint="改了什么，方便别人判断要不要换新版">
+        {id => <input id={id} className="v4-input" maxLength={500} value={draft.changelog} onChange={e => setDraft({ ...draft, changelog: e.target.value })} />}
+      </Field>
+    </Form>
+  );
+}
+
+function OwnerOnly({ children }: { children: (r: ResourceDetail) => ReactNode }) {
+  const { id = '' } = useParams();
+  const load = useLoad(() => fetchResource(id), [id]);
+  return (
+    <Loaded load={load}>
+      {r => r.isOwner ? children(r) : (
+        <div className="v4-state"><p>只有上传的人能改。</p><Link className="v4-btn-s" to={`/v4/share/${id}`}>回详情</Link></div>
+      )}
+    </Loaded>
+  );
+}
+
+function Form({ title, problem, actions, children }: { title: string; problem: string; actions: ReactNode; children: ReactNode }) {
+  return (
+    <form className="v4-form" onSubmit={e => e.preventDefault()}>
+      <h1 className="v4-h1">{title}</h1>
+      {children}
+      {problem && <p className="v4-alert" role="alert">{problem}</p>}
+      <div className="v4-row">{actions}</div>
+    </form>
+  );
+}
+
+function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: (id: string) => ReactNode }) {
+  const id = `v4-f-${label}`;
+  return (
+    <div className="v4-field">
+      <label htmlFor={id}>{label}{required && <span className="v4-required">必填</span>}</label>
+      {hint && <p className="v4-hint">{hint}</p>}
+      {children(id)}
+    </div>
+  );
+}
+
+function InfoFields({ value, onChange }: { value: Info; onChange: (v: Info) => void }) {
+  const toggle = (t: string) => onChange({ ...value, tags: value.tags.includes(t) ? value.tags.filter(x => x !== t) : [...value.tags, t] });
+  return (
+    <>
+      <Field label="标题" required>
+        {id => <input id={id} className="v4-input" maxLength={100} value={value.title} onChange={e => onChange({ ...value, title: e.target.value })} />}
+      </Field>
+      <Field label="一句话介绍" required hint="说清它帮人做成什么">
+        {id => <input id={id} className="v4-input" maxLength={300} value={value.summary} onChange={e => onChange({ ...value, summary: e.target.value })} />}
+      </Field>
+      <div className="v4-field" role="group" aria-label="用途标签">
+        <span className="v4-label">用途标签</span>
+        <p className="v4-hint">最多选 {MAX_TAGS} 个</p>
+        <div className="v4-filter">
+          {TAGS.map(t => {
+            const on = value.tags.includes(t);
+            return <button key={t} type="button" className="v4-chip" aria-pressed={on} disabled={!on && value.tags.length >= MAX_TAGS} onClick={() => toggle(t)}>{t}</button>;
+          })}
+        </div>
+      </div>
+      <label className="v4-check">
+        <input type="checkbox" checked={value.original} onChange={e => onChange({ ...value, original: e.target.checked })} />
+        这是我原创的
+      </label>
+    </>
+  );
+}
+
+function VersionFields({ type, value, onChange }: { type: ResourceType; value: Draft; onChange: (v: Draft) => void }) {
+  const area = (key: 'content' | 'exampleInput' | 'exampleOutput', rows: number, max: number) => (id: string) => (
+    <textarea id={id} className="v4-input" rows={rows} maxLength={max} value={value[key]} onChange={e => onChange({ ...value, [key]: e.target.value })} />
+  );
+  return (
+    <>
+      {type === 'skill' && <PackagePicker file={value.file} onPick={file => onChange({ ...value, file })} />}
+      {type === 'prompt'
+        ? <Field key="p" label="Prompt 正文" required>{area('content', 12, 50000)}</Field>
+        : <Field key="s" label="使用说明" hint="怎么安装、怎么触发，可以不填">{area('content', 6, 50000)}</Field>}
+      <Field label="效果样例：输入" hint="可以不填">{area('exampleInput', 3, 5000)}</Field>
+      <Field label="效果样例：输出" hint={type === 'prompt' ? '发布 Prompt 必须有，别人先看效果再决定用不用' : '可以不填'}>{area('exampleOutput', 6, 20000)}</Field>
+    </>
+  );
+}
+
+/** 选 ZIP：点选或拖进来；不合格当场说明，不等到提交 */
+function PackagePicker({ file, onPick }: { file: File | null; onPick: (f: File | null) => void }) {
+  const [over, setOver] = useState(false);
+  const [problem, setProblem] = useState('');
+  const pick = (f: File | undefined) => {
+    if (!f) return;
+    const wrong = packageProblem(f);
+    setProblem(wrong ?? '');
+    onPick(wrong ? null : f);
+  };
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    pick(e.dataTransfer.files[0]);
+  };
+  return (
+    <div className="v4-field">
+      <span className="v4-label">Skill 文件包<span className="v4-required">必填</span></span>
+      <label className={`v4-drop${over ? ' over' : ''}`} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
+        <input type="file" accept=".zip,application/zip" aria-label="选择 Skill 的 ZIP" onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+        {file ? <span>{file.name}（{sizeText(file.size)}），点这里换一个</span> : <span>把 ZIP 拖到这里，或点击选择。最大 {MAX_PACKAGE_MB} MB</span>}
+      </label>
+      {problem && <p className="v4-alert" role="alert">{problem}</p>}
+    </div>
+  );
+}

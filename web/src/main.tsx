@@ -1,4 +1,4 @@
-import { lazy, StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import './styles/fonts.css';
@@ -11,7 +11,7 @@ import Kit from './pages/Kit';
 const Picks = lazy(() => import('./pages/dev/Picks'));
 /* v4.0 新界面（#112）：独立路由，不套 v3 的侧栏布局；做完再接管首页 */
 const HomeV4 = lazy(() => import('./v4/HomeV4'));
-const V4Soon = lazy(() => import('./v4/HomeV4').then(m => ({ default: m.V4Soon })));
+const V4App = lazy(() => import('./v4/V4App'));
 
 /* 业务页面按需加载：各页面由不同 agent 并行重写，一个页面出错不拖垮整个应用（错误边界见 Layout 的 PageFrame）。 */
 const Home = lazy(() => import('./pages/Home'));
@@ -54,7 +54,8 @@ createRoot(document.getElementById('root')!).render(
           <Routes>
             <Route path="/login" element={<PageFrame><Login /></PageFrame>} />
             <Route path="/v4" element={<PageFrame><HomeV4 /></PageFrame>} />
-            <Route path="/v4/*" element={<PageFrame><V4Soon /></PageFrame>} />
+            {/* 不套 PageFrame：它按地址重建，会让登录状态每次换页都重取；V4App 里面自己套（#114） */}
+            <Route path="/v4/*" element={<Suspense fallback={null}><V4App /></Suspense>} />
             <Route element={<AppLayout />}>
               {/* 工作台：W1–W2 首页、W3 待办、W4 日程 */}
               <Route index element={<Home />} />

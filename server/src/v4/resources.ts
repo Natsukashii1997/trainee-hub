@@ -32,14 +32,17 @@ export interface VersionInput {
 
 type ResourceRow = {
   id: string; type: string; title: string; summary: string; tags: string[]; author_name: string; original: boolean;
-  status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean;
+  status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean; example?: string;
 };
 const COLS = 'r.id, r.type, r.title, r.summary, r.tags, r.author_name, r.original, r.status, r.owner_id, r.current_version_id, r.published_at, r.updated_at';
+
+/** 列表卡片用的效果样例：当前版本输出的开头一段 */
+const EXAMPLE = '(select left(v.example_output, 200) from resource_version v where v.id = r.current_version_id) as example';
 
 function toSummary(r: ResourceRow, member: Member) {
   return {
     id: r.id, type: r.type, title: r.title, summary: r.summary, tags: r.tags, authorName: r.author_name, original: r.original,
-    status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false,
+    status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '',
     isOwner: r.owner_id === member.id, canManage: r.owner_id === member.id || member.isAdmin,
   };
 }
@@ -131,9 +134,20 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
   const cur = versions.rows.find(v => v.id === rows[0].current_version_id)!;
   return {
     ...toSummary(rows[0], m),
+    unpublished: rows[0].status === 'unpublished' ? await lastUnpublish(pool, id) : null,
     version: toVersion(cur),
     versions: versions.rows.map(v => ({ no: v.no, changelog: v.changelog, createdAt: v.created_at })),
   };
+}
+
+/** 最近一次下架是谁、什么时候、为什么；已下架的资源本来就只有所有者和管理者看得到 */
+async function lastUnpublish(pool: pg.Pool, id: string) {
+  const { rows } = await pool.query<{ by: string; reason: string; at: Date }>(
+    `select a.name as by, e.reason, e.created_at as at from resource_event e join member a on a.id = e.actor_id
+      where e.resource_id = $1 and e.action = 'unpublish' order by e.created_at desc limit 1`,
+    [id],
+  );
+  return rows[0] ?? null;
 }
 
 export async function getVersion(pool: pg.Pool, m: Member, id: string, no: number) {
@@ -238,7 +252,7 @@ export interface ListFilter {
 /** 已上架的列表（浏览、搜索、最近上新），按上架时间倒序 */
 export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
   const { rows } = await pool.query<ResourceRow>(
-    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited
+    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited, ${EXAMPLE}
        from resource r
       where r.status = 'published'
         and ($2::text is null or r.type = $2)
@@ -253,7 +267,7 @@ export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
 
 export async function listMine(pool: pg.Pool, m: Member) {
   const { rows } = await pool.query<ResourceRow>(
-    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited
+    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited, ${EXAMPLE}
        from resource r where r.owner_id = $1 order by r.updated_at desc, r.id limit 200`,
     [m.id],
   );
@@ -265,7 +279,7 @@ export async function listCommon(pool: pg.Pool, m: Member) {
   const { rows } = await pool.query<ResourceRow>(
     `with fav as (select resource_id, created_at from resource_favorite where member_id = $1),
           used as (select resource_id, max(created_at) as last_used from resource_use where member_id = $1 group by resource_id)
-     select ${COLS}, (f.resource_id is not null) as favorited
+     select ${COLS}, (f.resource_id is not null) as favorited, ${EXAMPLE}
        from resource r
        left join fav f on f.resource_id = r.id
        left join used u on u.resource_id = r.id
@@ -274,6 +288,18 @@ export async function listCommon(pool: pg.Pool, m: Member) {
       order by (f.resource_id is null), f.created_at desc nulls last, u.last_used desc nulls last, r.id
       limit 20`,
     [m.id, m.isAdmin],
+  );
+  return rows.map(r => toSummary(r, m));
+}
+
+/** 全部已下架的资源（PRD 第 6 节：管理者能恢复），只给管理者；按下架时间倒序 */
+export async function listUnpublished(pool: pg.Pool, m: Member) {
+  if (!m.isAdmin) throw new ApiError(403, '只有管理者能看全部已下架的资源');
+  const { rows } = await pool.query<ResourceRow>(
+    `select ${COLS}, ${EXAMPLE},
+            exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited
+       from resource r where r.status = 'unpublished' order by r.unpublished_at desc, r.id limit 200`,
+    [m.id],
   );
   return rows.map(r => toSummary(r, m));
 }

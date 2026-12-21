@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFeishuEnv } from './db-env.mjs';
 import { readDbEnv, up } from './db.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,7 +19,8 @@ const migrated = spawnSync(process.execPath, ['server/src/migrate.ts'], { cwd: r
 if (migrated.status !== 0) process.exit(migrated.status ?? 1);
 
 const children = [
-  spawn(process.execPath, ['--watch', 'server/src/index.ts'], { cwd: root, stdio: 'inherit', env: env }),
+  // 飞书密钥只给后端，不给前端开发服务
+  spawn(process.execPath, ['--watch', 'server/src/index.ts'], { cwd: root, stdio: 'inherit', env: { ...readFeishuEnv(), ...env } }),
   spawn(path.join(root, 'node_modules/.bin/vite'), [], { cwd: root, stdio: 'inherit', env: env }),
 ];
 let stopping = false;

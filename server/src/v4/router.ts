@@ -3,7 +3,8 @@
 // 来源校验（checkSource）在 app.ts 里先做过。
 import type http from 'node:http';
 import type pg from 'pg';
-import { cookieOf, send } from '../http.ts';
+import { cookieOf, readJson, send } from '../http.ts';
+import { DEMO_MEMBERS, demoSession } from './demoLogin.ts';
 import { handleResources } from './resourceRoutes.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
 import {
@@ -15,9 +16,14 @@ export interface V4Deps {
   feishu: FeishuClient;
   /** null = 没配置飞书应用 */
   config: FeishuConfig | null;
+  /** 演示模式：开了才有测试身份登录 */
+  demo: boolean;
 }
 
-/** 登录失败跳回首页时带的原因码（前端按码显示中文）；bad_state 含「回调不是回到发起登录的浏览器」 */
+/** 前端登录页：登录成功也回到这里，由它送回登录前要去的页面 */
+const LOGIN_PAGE = '/v4/login';
+
+/** 登录失败跳回登录页时带的原因码（前端按码显示中文）；bad_state 含「回调不是回到发起登录的浏览器」 */
 export type LoginError = 'not_configured' | 'denied' | 'bad_state' | 'feishu_failed' | 'wrong_tenant' | 'disabled';
 
 function redirect(res: http.ServerResponse, location: string, cookies: string[] = []) {
@@ -28,14 +34,14 @@ const isSecure = (config: FeishuConfig | null) => config?.redirectUri.startsWith
 
 async function callback(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, deps: V4Deps) {
   const { config, feishu } = deps;
-  if (!config) return redirect(res, '/?login_error=not_configured');
+  if (!config) return redirect(res, `${LOGIN_PAGE}?login_error=not_configured`);
   const browser = cookieOf(req, cookieName(LOGIN_COOKIE, isSecure(config)));
   // 每个出口都检查：这个浏览器没有别的登录在等了，就清掉绑定 cookie
   const finish = async (location: string, extra: string[] = []) => {
     const done = browser !== undefined && !(await browserHasPendingLogin(pool, browser));
     redirect(res, location, done ? [...extra, loginCookie('', isSecure(config), 0)] : extra);
   };
-  const fail = (reason: LoginError) => finish(`/?login_error=${reason}`);
+  const fail = (reason: LoginError) => finish(`${LOGIN_PAGE}?login_error=${reason}`);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
   if (!state) return fail('bad_state');
@@ -61,13 +67,26 @@ async function callback(pool: pg.Pool, req: http.IncomingMessage, res: http.Serv
   const member = await upsertMember(pool, user, config.adminOpenIds.has(user.openId));
   if (!member) return fail('disabled');
   const token = await createSession(pool, member.id);
-  return finish('/', [sessionCookie(token, isSecure(config))]);
+  return finish(LOGIN_PAGE, [sessionCookie(token, isSecure(config))]);
 }
 
 export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, deps: V4Deps): Promise<void> {
   const { pathname } = url;
   const method = req.method ?? 'GET';
 
+  // 登录页用：有哪些登录办法
+  if (pathname === '/api/v4/auth/options') {
+    if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
+    return send(res, 200, { feishu: deps.config !== null, demo: deps.demo ? DEMO_MEMBERS : [] });
+  }
+  if (pathname === '/api/v4/auth/demo') {
+    if (!deps.demo) return send(res, 404, { error: '没有这个接口' });
+    if (method !== 'POST') return send(res, 405, { error: '只支持 POST' });
+    const token = await demoSession(pool, (await readJson(req))?.key);
+    if (!token) return send(res, 400, { error: '没有这个测试身份' });
+    res.setHeader('set-cookie', sessionCookie(token, isSecure(deps.config)));
+    return send(res, 200, { ok: true });
+  }
   if (pathname === '/api/v4/auth/feishu/start') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     if (!deps.config) return send(res, 503, { error: '飞书登录未配置：需要在服务端设置 FEISHU_APP_ID、FEISHU_APP_SECRET、FEISHU_REDIRECT_URI、FEISHU_TENANT_KEY' });
@@ -88,7 +107,7 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
   }
 
   // 以下都要登录
-  const member = await memberOfSession(pool, cookieOf(req, cookieName(SESSION_COOKIE, isSecure(deps.config))));
+  const member = await memberOfSession(pool, cookieOf(req, cookieName(SESSION_COOKIE, isSecure(deps.config))), deps.demo);
   if (!member) return send(res, 401, { error: '未登录：请先用飞书扫码登录' });
   if (pathname === '/api/v4/me') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
