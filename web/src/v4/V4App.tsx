@@ -1,9 +1,10 @@
 // v4 除首页外的页面（issue #114）：路由、登录门口和页面外壳。首页（HomeV4）不套这里，外观不受影响。
-// 知识、发现还没做，不用登录也能看到占位页。
+// 知识和 GitHub Tidings 还没做，不用登录也能看到占位页。
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { PageFrame } from '../components/Layout';
 import Detail from './Detail';
+import Discover from './Discover';
 import { EditInfo, NewResource, NewVersion } from './Editor';
 import { V4Soon } from './HomeV4';
 import Login from './Login';
@@ -25,6 +26,7 @@ export default function V4App() {
           <Route path="share/:id" element={<Detail />} />
           <Route path="share/:id/edit" element={<EditInfo />} />
           <Route path="share/:id/version" element={<NewVersion />} />
+          <Route path="discover" element={<Discover />} />
           <Route path="me" element={<Mine />} />
         </Route>
         <Route path="*" element={<V4Soon />} />

@@ -7,6 +7,7 @@ import { cookieOf, readJson, send } from '../http.ts';
 import { DEMO_MEMBERS, demoSession } from './demoLogin.ts';
 import { handleResources } from './resourceRoutes.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
+import type { News } from './news.ts';
 import {
   browserHasPendingLogin, consumeLogin, cookieName, createSession, LOGIN_COOKIE, loginCookie, memberOfSession, revokeSession, SESSION_COOKIE, sessionCookie,
   startLogin, upsertMember,
@@ -16,6 +17,7 @@ export interface V4Deps {
   feishu: FeishuClient;
   /** null = 没配置飞书应用 */
   config: FeishuConfig | null;
+  news: News;
   /** 演示模式：开了才有测试身份登录 */
   demo: boolean;
 }
@@ -112,6 +114,10 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
   if (pathname === '/api/v4/me') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     return send(res, 200, { me: member });
+  }
+  if (pathname === '/api/v4/discover/news') {
+    if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
+    return send(res, 200, await deps.news.read());
   }
   if (await handleResources(pool, req, res, url, member)) return;
   return send(res, 404, { error: '没有这个接口' });

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import serverResources from '../../../server/src/v4/resources.ts?raw';
 import { fileNameOf, packageProblem, type ResourceDetail, TAGS } from './api';
+import { makeZip } from './skillFile';
 import V4App from './V4App';
 
 const LIN = { id: 'm-lin', name: '林夏', avatarUrl: null, isAdmin: false };
@@ -21,7 +22,8 @@ let copied: string[];
 
 const make = (over: Partial<ResourceDetail> = {}): ResourceDetail => ({
   id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
-  publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', isOwner: false, canManage: false,
+  publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', fillable: false, helpCount: 0,
+  help: { people: 0, week: { people: 0, noted: 0 }, mine: null, notes: [] }, isOwner: false, canManage: false,
   version: { no: 1, content: '正文第一版', exampleInput: '', exampleOutput: '样例全文', changelog: '', createdAt: '2026-12-20T02:00:00Z', package: null },
   versions: [{ no: 1, changelog: '', createdAt: '2026-12-20T02:00:00Z' }], unpublished: null, ...over,
 });
@@ -42,7 +44,7 @@ function backend({ method, path, body }: Call): Reply {
     store.push(made);
     return { status: 201, body: { resource: made } };
   }
-  if (route === '/resources/mine') return { body: { resources: store.filter(r => r.isOwner) } };
+  if (route === '/resources/mine') return { body: { resources: store.filter(r => r.isOwner), helped: { people: 2, noted: 1 } } };
   if (route === '/me/common') return { body: { resources: store.filter(r => r.favorited) } };
   if (route === '/admin/unpublished') return { body: { resources: store.filter(r => r.status === 'unpublished') } };
   const [, kind, id, action] = route.split('/');
@@ -50,6 +52,10 @@ function backend({ method, path, body }: Call): Reply {
   if (!r) return { status: 404, body: { error: '没有这个资源，或你没有权限查看' } };
   if (kind === 'favorites') { r.favorited = method === 'PUT'; return { body: { ok: true } }; }
   if (action === 'use') return { body: { content: r.version.content, versionNo: r.version.no } };
+  if (action === 'help') {
+    const mine = method === 'PUT' ? { note: String(body.note) } : null;
+    r.help = { people: mine ? 1 : 0, week: { people: mine ? 1 : 0, noted: mine?.note ? 1 : 0 }, mine, notes: mine?.note ? [{ name: me.name, note: mine.note, at: '2026-12-21T02:00:00Z' }] : [] };
+  }
   if (action === 'versions' && method === 'GET') return { body: { version: { ...r.version, no: 1, content: '正文第一版' } } };
   if (action === 'versions') return { status: 201, body: { version: { no: r.version.no + 1 } } };
   if (action === 'publish' || action === 'restore') { r.status = 'published'; r.unpublished = null; }
@@ -245,8 +251,10 @@ describe('上传', () => {
     open('/v4/share/new?type=skill');
     const input = await screen.findByLabelText('选择 Skill 的 ZIP');
     fireEvent.change(input, { target: { files: [new File(['x'], '周报.rar')] } });
-    expect(screen.getByRole('alert').textContent).toContain('只收 ZIP');
+    expect((await screen.findByRole('alert')).textContent).toContain('只收 ZIP');
     fireEvent.change(input, { target: { files: [new File(['PK-test'], '周报.zip')] } });
+    // 读不出包里的信息只提醒，照样能传
+    expect(await screen.findByText(/没读出包里的信息/)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     type(/^标题/, '周报');
     type(/^一句话介绍/, '写周报');
@@ -304,6 +312,93 @@ describe('详情', () => {
   });
 });
 
+describe('填表、帮到我了、Skill 自动读信息（issue #116）', () => {
+  test('填表：必填没填不生成；生成记一次填表取用，复制的是填好的全文；改了内容要重新生成', async () => {
+    store = [make({ fillable: true, version: { ...make().version, content: '分析{{对象:required}}，要求：{{要求 | textarea}}。' } })];
+    open('/v4/share/r1');
+    const form = await screen.findByRole('region', { name: '填表使用' });
+    click('生成');
+    expect(within(form).getByRole('alert').textContent).toBe('还没填：对象');
+    expect(sent('POST', '/resources/r1/use')).toHaveLength(0);
+    type(/^对象/, '竞品');
+    type('要求', '一页纸');
+    click('生成');
+    fireEvent.click(await screen.findByRole('button', { name: '复制结果' }));
+    await waitFor(() => expect(copied).toEqual(['分析竞品，要求：一页纸。']));
+    expect(sent('POST', '/resources/r1/use').map(c => c.body)).toEqual([{ method: 'form' }]);
+    type('要求', '三页');
+    expect(screen.queryByRole('region', { name: '生成结果' })).toBeNull();
+  });
+
+  test('填表时作者发了新版本：不拿旧表单硬套，换成新表单', async () => {
+    store = [make({ fillable: true, version: { ...make().version, content: '分析{{对象}}' } })];
+    open('/v4/share/r1');
+    await screen.findByLabelText('对象');
+    store[0] = { ...store[0], version: { ...store[0].version, no: 2, content: '比较{{甲方}}' } };
+    click('生成');
+    expect(await screen.findByLabelText('甲方')).toBeTruthy();
+    expect(screen.getByText(/作者刚发了新版本/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '生成结果' })).toBeNull();
+  });
+
+  test('帮到我了：点一下记上、留心得、能撤回；自己的资源没有这个按钮', async () => {
+    store = [make()];
+    const other = open('/v4/share/r1');
+    fireEvent.click(await screen.findByRole('button', { name: '帮到我了' }));
+    fireEvent.change(await screen.findByLabelText('心得（可不填）'), { target: { value: ' 省了半天 ' } });
+    click('保存心得');
+    expect(await screen.findByText('省了半天')).toBeTruthy();
+    expect(screen.getByText('本周帮助了 1 位同事，其中 1 位留了心得，累计 1 位。')).toBeTruthy();
+    click('帮到我了');
+    await waitFor(() => expect(screen.queryByLabelText('心得（可不填）')).toBeNull());
+    other.unmount();
+    store = [make({ isOwner: true, canManage: true })];
+    open('/v4/share/r1');
+    expect(await screen.findByText('还没有人点「帮到我了」。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '帮到我了' })).toBeNull();
+  });
+
+  test('放进 Skill 包：自动填标题和介绍、列出文件和工具；换包时作者改过的不覆盖', async () => {
+    const zip = (name: string, description: string) => makeZip(name, [
+      { path: `${name}/SKILL.md`, data: new TextEncoder().encode(`---\nname: ${name}\ndescription: ${description}\nallowed-tools: Read Bash\n---\n正文`) },
+    ]);
+    const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    open('/v4/share/new?type=skill');
+    const input = await screen.findByLabelText('选择 Skill 的 ZIP');
+    fireEvent.change(input, { target: { files: [zip('weekly', '写周报')] } });
+    expect(await screen.findByText(/包里有 1 个文件，声明要用的工具：Read、Bash/)).toBeTruthy();
+    expect([value(/^标题/), value(/^一句话介绍/)]).toEqual(['weekly', '写周报']);
+    type(/^标题/, '周报生成器');
+    fireEvent.change(input, { target: { files: [zip('weekly2', '写周报和月报')] } });
+    await waitFor(() => expect(value(/^一句话介绍/)).toBe('写周报和月报'));
+    expect(value(/^标题/)).toBe('周报生成器');
+  });
+});
+
+describe('发现（issue #117）', () => {
+  const at = '2026-12-21T06:17:00.000Z';
+  const item = { id: 'a1', title: '一条资讯', summary: '摘要', source: 'IT之家', aihot: 'https://aihot.news/items/a1', original: 'https://example.com/1', publishedAt: at };
+  const daily = { date: '2026-12-21', aihot: 'https://aihot.news/daily/2026-12-21', lead: { title: '头条', text: '导语' }, sections: [{ label: '行业动态', items: [{ ...item, id: 'd1', title: '日报一条' }] }] };
+
+  test('显示精选和日报，能去 AIHOT 和原文；没更新成功时写明是什么时候的内容', async () => {
+    override = c => (c.path === '/discover/news' ? { body: { selected: { data: [item], checkedAt: at, failed: true }, daily: { data: daily, checkedAt: at, failed: false } } } : undefined);
+    open('/v4/discover');
+    expect((await screen.findByRole('link', { name: '一条资讯' })).getAttribute('href')).toBe(item.aihot);
+    expect(screen.getAllByRole('link', { name: /看原文/ })[0].getAttribute('href')).toBe(item.original);
+    expect(screen.getByText(/没更新成功，现在显示的是 12.21 14:17 的内容/)).toBeTruthy();
+    click('日报');
+    expect(await screen.findByRole('link', { name: '日报一条' })).toBeTruthy();
+    expect(where()).toBe('/v4/discover?tab=daily');
+  });
+
+  test('一次都没取到：说明原因，能重试', async () => {
+    override = c => (c.path === '/discover/news' ? { body: { selected: { data: null, checkedAt: null, failed: true }, daily: { data: null, checkedAt: null, failed: true } } } : undefined);
+    open('/v4/discover');
+    expect(await screen.findByText('暂时取不到 AIHOT 的内容。')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+  });
+});
+
 describe('我的资源', () => {
   test('普通成员没有「全部已下架」；管理者能看到并恢复', async () => {
     store = [make({ status: 'unpublished' })];
@@ -325,6 +420,7 @@ describe('我的资源', () => {
     open('/v4/me');
     const card = (await screen.findByRole('link', { name: '周报助手' })).closest('article')!;
     expect(within(card).getByText('草稿')).toBeTruthy();
+    expect(screen.getByText('你分享的资源本周帮助了 2 位同事，其中 1 位留了心得')).toBeTruthy();
   });
 });
 
