@@ -3,8 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import serverResources from '../../../server/src/v4/resources.ts?raw';
-import { fileNameOf, packageProblem, type QaEntry, type ResourceDetail, TAGS } from './api';
+import { fileNameOf, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
@@ -37,8 +36,12 @@ function backend({ method, path, body }: Call): Reply {
   if (route === '/me') return { body: { me } };
   if (route === '/resources' && method === 'GET') {
     const q = new URLSearchParams(query);
-    return { body: { resources: store.filter(r => r.status === 'published' && (!q.get('type') || r.type === q.get('type')) && (!q.get('q') || r.title.includes(q.get('q')!))) } };
+    const hit = store.filter(r => r.status === 'published' && (!q.get('type') || r.type === q.get('type')) && (!q.get('q') || r.title.includes(q.get('q')!)));
+    const from = Number(q.get('offset') ?? 0);
+    return { body: { resources: hit.slice(from, from + 50), total: hit.length } };
   }
+  if (route === '/tags') return { body: { tags: ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发'] } };
+  if (route === '/admin/tags') return { body: { tags: [] } };
   if (route === '/resources') {
     const made = make({ ...(body as object), id: 'r9', status: 'draft', publishedAt: null, isOwner: true, canManage: true });
     store.push(made);
@@ -152,7 +155,7 @@ describe('分享列表', () => {
     click('Skill');
     expect(await screen.findByText('没有符合条件的资源。')).toBeTruthy();
     click('数据处理');
-    type('搜索标题和介绍', ' 周报 ');
+    type('搜索资源', ' 周报 ');
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(decodeURIComponent(calls.at(-1)!.path)).toBe('/resources?type=skill&tag=数据处理&q=周报'));
     expect(decodeURIComponent(where()!)).toBe('/v4/share?type=skill&tag=数据处理&q=周报');
@@ -404,7 +407,7 @@ describe('问答、搜索、管理（issue #119）', () => {
   const qa: QaEntry = { id: 'q1', agent: '亚古兽', model: 'gpt', question: '退费流程怎么走', answer: '先提审批', sources: [{ title: '退费手册', url: 'https://example.com/a' }], feedback: 'useless', askedAt: at, resolution: null };
 
   test('问答记录：筛选进请求；普通成员没有处理结果输入框，管理者能写', async () => {
-    override = c => (c.path.startsWith('/qa?') || c.path === '/qa' ? { body: { entries: [qa] } }
+    override = c => (c.path.startsWith('/qa?') || c.path === '/qa' ? { body: { entries: [qa], total: 1 } }
       : c.path === '/qa/q1/resolution' ? { body: { entry: { ...qa, resolution: { text: c.body.text, by: '周颖', at } } } } : undefined);
     const member = open('/v4/knowledge/qa');
     expect((await screen.findByRole('link', { name: '退费手册' })).getAttribute('href')).toBe('https://example.com/a');
@@ -421,7 +424,7 @@ describe('问答、搜索、管理（issue #119）', () => {
   });
 
   test('搜索分三组；一组没有也说明', async () => {
-    override = c => (c.path.startsWith('/search') ? { body: { tools: [make()], qa: [] } } : undefined);
+    override = c => (c.path.startsWith('/search') ? { body: { tools: [make()], toolTotal: 8, qa: [], qaTotal: 0 } } : undefined);
     open('/v4/search?q=周报');
     expect(within(await screen.findByRole('region', { name: '团队工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '历史问答' })).getByText('没有相关的问答。')).toBeTruthy();
@@ -473,11 +476,117 @@ describe('我的资源', () => {
   });
 });
 
-test('用途标签和后端是同一份；下载文件名优先用中文那份；文件检查', () => {
-  const line = serverResources.match(/export const TAGS = \[(.+?)\]/)![1];
-  expect([...line.matchAll(/'([^']+)'/g)].map(m => m[1])).toEqual(TAGS);
+test('下载文件名优先用中文那份；文件检查', () => {
   expect(fileNameOf(`attachment; filename="____.zip"; filename*=UTF-8''${encodeURIComponent('周报助手.zip')}`)).toBe('周报助手.zip');
   expect(fileNameOf(null)).toBe('skill.zip');
   expect(packageProblem(new File([], 'a.zip'))).toBe('这个文件是空的');
   expect(packageProblem(new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'a.zip'))).toContain('文件最大 10 MB');
+});
+
+describe('翻页、标签管理、GitHub 项目（issue #123）', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => make({ id: `m${i}`, title: `资源${i}` }));
+
+  test('分享页：显示总数，加载更多接在后面，取完按钮消失；换条件从头来，迟到的那页不混进来', async () => {
+    store = many(60);
+    open('/v4/share');
+    expect(await screen.findByText('共 60 个')).toBeTruthy();
+    expect(screen.getAllByRole('article')).toHaveLength(50);
+    click('加载更多（还有 10 条）');
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(60));
+    expect(screen.queryByRole('button', { name: /加载更多/ })).toBeNull();
+    cleanup();
+
+    let late!: (r: Reply) => void;
+    override = c => (c.path.includes('offset=50') ? new Promise<Reply>(resolve => { late = resolve; }) : undefined);
+    open('/v4/share');
+    fireEvent.click(await screen.findByRole('button', { name: '加载更多（还有 10 条）' }));
+    type('搜索资源', '资源59');
+    click('搜索');
+    expect(await screen.findByText('共 1 个')).toBeTruthy();
+    await act(async () => { late({ body: { resources: many(60).slice(50), total: 60 } }); });
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+  });
+
+  test('翻页途中有人新上架：后移过来的那条不重复显示', async () => {
+    store = many(60);
+    open('/v4/share');
+    await screen.findByText('共 60 个');
+    store = [make({ id: 'new', title: '刚上架' }), ...store];
+    click('加载更多（还有 10 条）');
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(60));
+    expect(screen.getAllByRole('link', { name: '资源49' })).toHaveLength(1);
+  });
+
+  test('标签没取到：分享页照常看列表，上传页能重试', async () => {
+    store = [make()];
+    override = c => (c.path === '/tags' ? { status: 500, body: { error: '坏了' } } : undefined);
+    open('/v4/share');
+    expect(await screen.findByRole('link', { name: '周报助手' })).toBeTruthy();
+    cleanup();
+    open('/v4/share/new');
+    const retry = await screen.findByRole('button', { name: '标签没取到，重试' });
+    override = () => undefined;
+    fireEvent.click(retry);
+    expect(await screen.findByRole('button', { name: '数据处理' })).toBeTruthy();
+  });
+
+  test('标签管理：新增、改名、排序；在用的要选并入哪个才能删', async () => {
+    me = ZHOU;
+    let rows: TagRow[] = [{ name: '写作', used: 2 }, { name: '数据', used: 0 }];
+    override = c => {
+      if (c.path === '/admin/usage') return { body: { members: 1, weeks: [] } };
+      if (c.path === '/admin/agent-keys') return { body: { keys: [] } };
+      if (!c.path.startsWith('/admin/tags')) return undefined;
+      if (c.path.endsWith('/rename')) rows = rows.map(r => (r.name === c.body.from ? { ...r, name: String(c.body.to) } : r));
+      else if (c.path.endsWith('/remove')) rows = rows.filter(r => r.name !== c.body.name);
+      else if (c.path.endsWith('/order')) rows = (c.body.names as string[]).map(n => rows.find(r => r.name === n)!);
+      else if (c.method === 'POST') rows = [...rows, { name: String(c.body.name), used: 0 }];
+      return { body: { tags: rows } };
+    };
+    open('/v4/admin');
+    await screen.findByRole('button', { name: '改名「写作」' });
+    expect((screen.getByRole('button', { name: '上移「写作」' }) as HTMLButtonElement).disabled).toBe(true);
+    type('新标签', ' 留学 ');
+    click('新增标签');
+    await screen.findByRole('button', { name: '改名「留学」' });
+    expect((screen.getByLabelText('新标签') as HTMLInputElement).value).toBe('');
+    click('上移「留学」');
+    await waitFor(() => expect(sent('POST', '/admin/tags/order').at(-1)?.body).toEqual({ names: ['写作', '留学', '数据'] }));
+    await waitFor(() => expect((screen.getByRole('button', { name: '改名「写作」' }).closest('table')!.textContent)).toMatch(/写作.*留学.*数据/));
+    click('改名「数据」');
+    type('新的标签名', '表格');
+    click('保存');
+    await screen.findByRole('button', { name: '改名「表格」' });
+
+    click('删除「写作」');
+    expect((screen.getByRole('button', { name: '确认删除' }) as HTMLButtonElement).disabled).toBe(true);
+    type('并入哪个标签', '留学');
+    click('确认删除');
+    await waitFor(() => expect(sent('POST', '/admin/tags/remove').at(-1)?.body).toEqual({ name: '写作', into: '留学' }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除「表格」' }));
+    expect(screen.queryByLabelText('并入哪个标签')).toBeNull();
+    await waitFor(() => expect((screen.getByRole('button', { name: '确认删除' }) as HTMLButtonElement).disabled).toBe(false));
+    click('确认删除');
+    await waitFor(() => expect(sent('POST', '/admin/tags/remove').at(-1)?.body).toEqual({ name: '表格', into: null }));
+  });
+
+  test('GitHub 项目：切榜单、写明数据日期和简介出处、点进去是 GitHub；没数据和读坏了都说清楚', async () => {
+    const p = { repo: 'a/tool', url: 'https://github.com/a/tool', intro: '中文简介', lang: 'Rust', stars: 23456, gain: 1200, heat: null, group: '', ai: { by: 'Codex', at: '2026-12-18T02:00:00Z' } };
+    let body: unknown = { boards: [{ id: 'd1', day: '2026-12-18', items: [p] }, { id: 'picks', day: '2026-12-20', items: [{ ...p, repo: 'b/pick', gain: null, group: '写代码', ai: null }] }], failed: true };
+    override = c => (c.path === '/discover/projects' ? { body } : undefined);
+    open('/v4/discover/github');
+    const link = await screen.findByRole('link', { name: 'tool' });
+    expect(link.getAttribute('href')).toBe('https://github.com/a/tool');
+    expect(link.closest('article')!.textContent).toContain('+1,200 Star · 共 2.3 万 Star · Rust简介由 Codex 写于 12.18');
+    expect(screen.getByText('新增 Star 最多的项目 · 数据到 12.18')).toBeTruthy();
+    expect(screen.getByText('最新的数据没读出来，现在显示的是上一次的。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '热点' })).toBeNull();
+    click('精选');
+    expect(within(await screen.findByRole('region', { name: '写代码' })).getByRole('link', { name: 'pick' })).toBeTruthy();
+    expect(where()).toBe('/v4/discover/github?tab=picks');
+    cleanup();
+    body = { boards: [], failed: false };
+    open('/v4/discover/github');
+    expect(await screen.findByText('还没有项目数据。')).toBeTruthy();
+  });
 });

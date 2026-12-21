@@ -132,3 +132,14 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-table :is(th, td) { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--v4-line); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
 .v4-table th { color: var(--v4-muted); }
 .v4-token { margin: 8px 0 12px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+
+/* 翻页、标签管理、GitHub 项目（issue #123） */
+.v4-more { margin-top: 24px; display: flex; justify-content: center; }
+.v4-tags { table-layout: fixed; }
+.v4-tags th { width: 20%; }
+.v4-tags th:last-child { width: 60%; }
+.v4-tags td { height: 57px; }
+.v4-tags .v4-confirm .v4-input { width: 220px; height: 36px; }
+.v4-project-title { margin-top: -8px; }
+.v4-project-intro { font-size: 14px; line-height: 21px; color: var(--v4-fg-2); }
+.v4-project-meta { margin-top: auto; }

@@ -4,8 +4,6 @@
 export type ResourceType = 'prompt' | 'skill';
 export type ResourceStatus = 'draft' | 'published' | 'unpublished';
 
-/** 用途标签（PRD v4.0 第 2 节），和后端 server/src/v4/resources.ts 的 TAGS 一致（api.test.ts 核对） */
-export const TAGS = ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发', '销售与营销', '办公与自动化', '日常与趣味'];
 export const TYPE_TEXT: Record<ResourceType, string> = { prompt: 'Prompt', skill: 'Skill' };
 export const STATUS_TEXT: Record<ResourceStatus, string> = { draft: '草稿', published: '已上架', unpublished: '已下架' };
 export const MAX_TAGS = 3;
@@ -104,11 +102,17 @@ export const demoLogin = (key: string) => json('/auth/demo', 'POST', { key });
 export const logout = () => json('/auth/logout', 'POST', {});
 export const fetchMe = () => json<{ me: Me }>('/me').then(r => r.me);
 
-export function fetchResources(filter: { type?: string; tag?: string; q?: string }) {
+/** 一页：total 是符合条件的总数 */
+export interface Page<T> { rows: T[]; total: number }
+const query = (params: Record<string, string | number>) => {
   const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(filter)) if (v) qs.set(k, v);
-  return list(`/resources${qs.size ? `?${qs}` : ''}`);
-}
+  for (const [k, v] of Object.entries(params)) if (v) qs.set(k, String(v));
+  return qs.size ? `?${qs}` : '';
+};
+export const fetchResources = (filter: { type: string; tag: string; q: string }, offset: number): Promise<Page<ResourceSummary>> =>
+  json<{ resources: ResourceSummary[]; total: number }>(`/resources${query({ ...filter, offset })}`).then(r => ({ rows: r.resources, total: r.total }));
+/** 用途标签（PRD v4.0 第 2、6 节），管理者在管理页改 */
+export const fetchTags = () => json<{ tags: string[] }>('/tags').then(r => r.tags);
 /** 我上传的，外加它们本周帮到几位同事 */
 export const fetchMine = () => json<{ resources: ResourceSummary[]; helped: Help['week'] }>('/resources/mine');
 export const fetchCommon = () => list('/me/common');
@@ -130,20 +134,35 @@ export interface Daily { date: string; aihot: string; lead: { title: string; tex
 export interface Feed<T> { data: T | null; checkedAt: string | null; failed: boolean }
 export const fetchNews = () => json<{ selected: Feed<NewsItem[]>; daily: Feed<Daily> }>('/discover/news');
 
+export interface Project {
+  repo: string; url: string; intro: string; lang: string; stars: number | null; gain: number | null; heat: number | null; group: string;
+  /** 简介由哪个 AI、什么时候写的；GitHub 上的原描述为 null */
+  ai: { by: string; at: string } | null;
+}
+export type BoardId = 'd1' | 'd7' | 'd30' | 'hot' | 'picks';
+export interface Board { id: BoardId; day: string; items: Project[] }
+/** failed：最新的数据文件读不了，boards 是上次的 */
+export const fetchProjects = () => json<{ boards: Board[]; failed: boolean }>('/discover/projects');
+
 export interface QaEntry {
   id: string; agent: string; model: string; question: string; answer: string; sources: { title: string; url: string }[];
   feedback: 'useful' | 'useless' | null; askedAt: string; resolution: { text: string; by: string; at: string } | null;
 }
-export function fetchQa(q: string, filter: string) {
-  const qs = new URLSearchParams({ ...(q && { q }), ...(filter && { filter }) });
-  return json<{ entries: QaEntry[] }>(`/qa${qs.size ? `?${qs}` : ''}`).then(r => r.entries);
-}
+export const fetchQa = (q: string, filter: string, offset: number): Promise<Page<QaEntry>> =>
+  json<{ entries: QaEntry[]; total: number }>(`/qa${query({ q, filter, offset })}`).then(r => ({ rows: r.entries, total: r.total }));
 export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
-export const searchAll = (q: string) => json<{ tools: ResourceSummary[]; qa: QaEntry[] }>(`/search?${new URLSearchParams({ q })}`);
+export const searchAll = (q: string) => json<{ tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
 
 export interface UsageWeek { week: string; opened: number; uses: number; helps: number; published: number; publishers: number; asked: number; useless: number }
 export interface AgentKey { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
 export const fetchUsage = () => json<{ members: number; weeks: UsageWeek[] }>('/admin/usage');
+export interface TagRow { name: string; used: number }
+const tags = (path = '', body?: unknown) => json<{ tags: TagRow[] }>(`/admin/tags${path}`, body ? 'POST' : 'GET', body).then(r => r.tags);
+export const fetchTagRows = () => tags();
+export const addTag = (name: string) => tags('', { name });
+export const renameTag = (from: string, to: string) => tags('/rename', { from, to });
+export const removeTag = (name: string, into: string | null) => tags('/remove', { name, into });
+export const orderTags = (names: string[]) => tags('/order', { names });
 export const fetchAgentKeys = () => json<{ keys: AgentKey[] }>('/admin/agent-keys').then(r => r.keys);
 export const createAgentKey = (name: string) => json<{ token: string; keys: AgentKey[] }>('/admin/agent-keys', 'POST', { name });
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);

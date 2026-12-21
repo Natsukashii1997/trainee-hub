@@ -8,7 +8,7 @@ Wants=network-online.target postgresql.service
 User=trainee_hub
 Group=trainee_hub
 WorkingDirectory=/srv/trainee-hub/current
-Environment=NODE_ENV=production PORT=5325
+Environment=NODE_ENV=production PORT=5325 PROJECTS_FILE=/srv/trainee-hub/shared/projects.json
 EnvironmentFile=/etc/trainee-hub/env
 ExecStart=/opt/node24/bin/node server/src/index.ts
 Restart=on-failure

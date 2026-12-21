@@ -10,7 +10,7 @@ as_pg() { (cd / && runuser -u postgres -- psql -v ON_ERROR_STOP=1 -XAtq "$@"); }
 [ "$(as_pg -c "select 1 from pg_roles where rolname = 'trainee_hub'")" = 1 ] || as_pg -c 'create role trainee_hub login'
 [ "$(as_pg -c "select 1 from pg_database where datname = 'trainee_hub'")" = 1 ] || as_pg -c 'create database trainee_hub owner trainee_hub'
 as_pg -c 'revoke connect on database trainee_hub from public'
-mkdir -p /srv/trainee-hub/releases /etc/trainee-hub
+mkdir -p /srv/trainee-hub/releases /srv/trainee-hub/shared /etc/trainee-hub
 if [ ! -e /etc/trainee-hub/env ]; then
   (umask 077; echo 'DATABASE_URL=postgresql://trainee_hub@%2Fvar%2Frun%2Fpostgresql/trainee_hub' > /etc/trainee-hub/env)
 fi
