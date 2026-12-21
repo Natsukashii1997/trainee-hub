@@ -9,6 +9,7 @@
 | 改需求、加功能 | [docs/PRD-v4.0.md](docs/PRD-v4.0.md)（方向、页面、对象、六个功能、开发顺序；第 10 节是还没定的事）。旧的 [PRD-v3.0-总纲](docs/PRD-v3.0-总纲.md) 和 [PRD.md](docs/PRD.md) 已被取代，只用来理解现有代码 |
 | 配飞书扫码登录、改 v4.0 登录与会话 | [docs/飞书登录.md](docs/飞书登录.md)（要在飞书开放平台做的事、环境变量、失败原因码）；代码在 `server/src/v4/` |
 | 做 v4.0 的界面 | 风格基调：按 base.org 首页 1:1 复刻（常浩 2026-12-18 指定，#112，观感待他验收）；配色「晴空蓝」（常浩 2026-12-19 定）：底 `#fdfdfe`、蓝 `#0070e0`、悬停和选中 `#0099ff`，点阵四色黄 `#ebba00`、绿 `#a7e66b`、紫 `#cd99fd`、蓝 `#0070e0`，变量在 `v4.css` 的 `--v4-*`；样式和实测数值在 `web/src/v4/v4.css`，点阵画法在 `web/src/v4/pixelSim.ts`，路由 `/v4`，基线截图 `docs/design/v4/`。首页一屏放下、不要原站通告条；中文字体冬青黑体（Hiragino Sans GB）、标题字重 300；鼠标经过只有一层偏淡的像素星尘（`cursorDust.ts`，只监听舞台、减少动态效果时关闭），不做原站那圈跟着鼠标的蓝色点阵（常浩 2026-12-18 定，12-19 认可 Antigravity 打磨版） |
+| 发布、服务器、备份恢复、对外开放 | [docs/部署.md](docs/部署.md)（备案通过前不对公网开放） |
 | 让飞书 Agent 把问答写进来 | [docs/Agent接口.md](docs/Agent接口.md)（v4.0 的接口；旧的 `/bot/v1` 只在演示模式用） |
 | 写后端、加命令或查询 | v4.0 的新对象、新接口（资源、版本、收藏、取用记录、知识卡片等）只以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 3–6 节为准，不沿用旧 PRD 的对象、命令和状态。旧 [docs/PRD.md](docs/PRD.md) 第 4、13 节和 [docs/骨架验收.md](docs/骨架验收.md) 只用来看懂、兼容现有代码，不是新需求依据 |
 | 改现有（v3.0）界面 | 第一阶段按页面推进：顺序和每页的流程见 [总纲 12.2](docs/PRD-v3.0-总纲.md) 与 [docs/页面清单.md](docs/页面清单.md) 文首的 8 页；一页做完、常浩确认后再做下一页。[docs/页面清单.md](docs/页面清单.md)（每页级别 A/B/C、对象、命令）；[docs/PRD.md](docs/PRD.md) 附录 A 视觉规范（V3 柔光）；[web/src/components/README.md](web/src/components/README.md) 组件用法与示例页 `/dev/kit`；视觉基准 [v3-home.html](docs/research/2026-11-06-structure/design/v3-home.html) |
@@ -51,7 +52,7 @@ git config core.hooksPath scripts/hooks   # 装提交、推送前的必经检查
 - 连接串从环境变量 `DATABASE_URL`、`TEST_DATABASE_URL` 读；`node scripts/db.mjs exec -- <命令>` 会从 `db.env` 读入后再执行（环境里已设的不覆盖）。手工连库：`node scripts/db.mjs exec -- sh -c 'psql "$DATABASE_URL"'`。
 - 迁移放 `server/migrations/NNNN_名称.sql`，按文件名顺序执行，执行过的记在 `schema_migrations`；已执行的迁移不再改，要改表就新加一条。
 - 后端测试每次会清空测试库再从头迁移，只对库名以 `_test` 结尾的库这么做。
-- Docker Compose 打包留到部署时再做（issue #19、PRD 第 16 节）。
+- 服务器上不用 Docker，直接装 Node 和 PostgreSQL，见 [docs/部署.md](docs/部署.md)。
 
 ## Agent skills
 

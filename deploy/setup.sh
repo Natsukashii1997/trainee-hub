@@ -17,5 +17,6 @@ fi
 chmod 600 /etc/trainee-hub/env
 install -m 644 trainee-hub.service trainee-hub-backup.service trainee-hub-backup.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable -q trainee-hub trainee-hub-backup.timer
+systemctl enable -q trainee-hub
+systemctl enable -q --now trainee-hub-backup.timer # 不带 --now 要等下次开机才开始计时
 echo "服务器准备好了"
