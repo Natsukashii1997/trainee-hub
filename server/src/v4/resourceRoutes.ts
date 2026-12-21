@@ -3,7 +3,7 @@ import type http from 'node:http';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
 import {
-  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getResource, getVersion, helpedThisWeek, listCommon, listMine, listPublished,
+  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getResource, getVersion, helpedThisWeek, listAuthored, listCommon, listMine, listPublished,
   listUnpublished, removeHelp, type ResourceInput, setFavorite, setHelp, useResource, type VersionInput,
 } from './resources.ts';
 import { offsetOf, wordsOf } from './paging.ts';
@@ -73,6 +73,7 @@ const ROUTES: [string, RegExp][] = [
   ['list', /^\/api\/v4\/resources$/],
   ['mine', /^\/api\/v4\/resources\/mine$/],
   ['latest', /^\/api\/v4\/home\/latest$/],
+  ['authored', /^\/api\/v4\/me\/authored$/],
   ['common', /^\/api\/v4\/me\/common$/],
   ['unpublished', /^\/api\/v4\/admin\/unpublished$/],
   ['one', new RegExp(`^/api/v4/resources/${ID}$`)],
@@ -132,6 +133,10 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
       case 'latest':
         allow('GET');
         send(res, 200, { resources: (await listPublished(pool, member, { limit: 12 })).resources });
+        break;
+      case 'authored':
+        allow('GET');
+        send(res, 200, { resources: await listAuthored(pool, member) });
         break;
       case 'common':
         allow('GET');

@@ -4,6 +4,7 @@
 import type http from 'node:http';
 import type pg from 'pg';
 import { cookieOf, readJson, send } from '../http.ts';
+import { handleCaptures } from './captures.ts';
 import { DEMO_MEMBERS, demoSession } from './demoLogin.ts';
 import { handleResources } from './resourceRoutes.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
@@ -135,6 +136,7 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
   }
   if (await handleTags(pool, req, res, url, member)) return;
   if (await handleKnowledge(pool, req, res, url, member, deps.knowledge)) return;
+  if (await handleCaptures(pool, req, res, url, member)) return;
   if (await handleQa(pool, req, res, url, member)) return;
   if (await handleResources(pool, req, res, url, member)) return;
   return send(res, 404, { error: '没有这个接口' });

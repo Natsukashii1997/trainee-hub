@@ -3,36 +3,16 @@
 import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type pg from 'pg';
-import { readJson, send } from '../http.ts';
+import { send } from '../http.ts';
+import { agentCaptures } from './captures.ts';
+import { allow, bad, type Body, bodyOf, needAdmin, text } from './input.ts';
 import { listKnowledge } from './knowledge.ts';
 import { hasWords, offsetOf, wordsOf } from './paging.ts';
 import { ApiError, listPublished } from './resources.ts';
 import { DEMO_TENANT, type Member, sha256hex } from './session.ts';
 
-type Body = Record<string, unknown>;
-const bad = (message: string) => new ApiError(400, message);
 const TOKEN_RE = /^th_agent_[A-Za-z0-9_-]{43}$/;
 const LIMIT = 50;
-
-function text(body: Body, key: string, label: string, max: number, required = false): string {
-  const v = body[key] ?? '';
-  if (typeof v !== 'string') throw bad(`${label}要是文字`);
-  const s = v.trim();
-  if (required && !s) throw bad(`${label}不能为空`);
-  if (s.length > max) throw bad(`${label}最多 ${max} 个字`);
-  return s;
-}
-async function bodyOf(req: http.IncomingMessage): Promise<Body> {
-  const body = await readJson(req, 256 * 1024);
-  if (!body) throw bad('请求体要是 JSON 对象，最大 256 KB');
-  return body;
-}
-const allow = (req: http.IncomingMessage, method: string) => {
-  if ((req.method ?? 'GET') !== method) throw new ApiError(405, `只支持 ${method}`);
-};
-const needAdmin = (m: Member) => {
-  if (!m.isAdmin) throw new ApiError(403, '只有管理者能用');
-};
 
 /* ---------- Agent 写入 ---------- */
 
@@ -65,9 +45,9 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
   try {
     const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? '';
     // 演示身份生成的密钥只在演示模式有效，和测试会话一个规矩
-    const { rows } = await pool.query<{ id: string; name: string }>(
+    const { rows } = await pool.query<{ id: string; name: string; tenant: string }>(
       `update agent_key k set last_used_at = now() from member m
-        where k.key_hash = $1 and k.revoked_at is null and m.id = k.created_by and ($2 or m.tenant_key <> $3) returning k.id, k.name`,
+        where k.key_hash = $1 and k.revoked_at is null and m.id = k.created_by and ($2 or m.tenant_key <> $3) returning k.id, k.name, m.tenant_key as tenant`,
       [TOKEN_RE.test(token) ? sha256hex(token) : '', demo, DEMO_TENANT],
     );
     if (!rows[0]) throw new ApiError(401, '密钥无效或已停用');
@@ -97,7 +77,7 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
       const done = await pool.query('update qa_entry set feedback = $3, updated_at = now() where agent_name = $1 and external_id = $2', [key.name, text(b, 'externalId', '编号', 200, true), feedback]);
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');
       send(res, 200, { ok: true });
-    } else throw new ApiError(404, '没有这个接口');
+    } else if (!(await agentCaptures(pool, req, res, url, key))) throw new ApiError(404, '没有这个接口');
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
     send(res, e.status, { error: e.message });
@@ -110,20 +90,23 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
 type QaRow = {
   id: string; agent_name: string; model: string; question: string; answer: string; sources: { title: string; url: string }[];
   feedback: string | null; resolution: string; resolved_by: string | null; resolved_at: Date | null; asked_at: Date;
+  author_name: string; collected_by: string | null;
 };
 const toQa = (r: QaRow) => ({
   id: r.id, agent: r.agent_name, model: r.model, question: r.question, answer: r.answer, sources: r.sources, feedback: r.feedback, askedAt: r.asked_at,
   resolution: r.resolution ? { text: r.resolution, by: r.resolved_by, at: r.resolved_at } : null,
+  // 从飞书收录的：原话是谁说的、谁确认的
+  collected: r.collected_by ? { by: r.collected_by, author: r.author_name } : null,
 });
 const FILTERS: Record<string, string> = { '': 'true', useless: `e.feedback = 'useless'`, unanswered: `e.answer = ''` };
 
 export async function listQa(pool: pg.Pool, f: { words?: string[]; filter?: string; id?: string; limit: number; offset?: number }) {
-  const from = `from qa_entry e left join member m on m.id = e.resolved_by
+  const from = `from qa_entry e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
       where ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
   const params = [f.words ?? [], f.id ?? null];
   const [page, all] = await Promise.all([
     pool.query<QaRow>(
-      `select e.id, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at
+      `select e.id, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at, e.author_name, cm.name as collected_by
          ${from} order by e.asked_at desc, e.id limit $3 offset $4`,
       [...params, f.limit, f.offset ?? 0],
     ),
@@ -148,7 +131,7 @@ export async function usage(pool: pg.Pool) {
             (select count(*)::int from resource_help h where ${week('h.created_at')}) as helps,
             (select count(*)::int from resource r where ${week('r.published_at')}) as published,
             (select count(distinct owner_id)::int from resource r where ${week('r.published_at')}) as publishers,
-            (select count(*)::int from qa_entry e where ${week('e.asked_at')}) as asked,
+            (select count(*)::int from qa_entry e where ${week('e.asked_at')} and e.collected_by is null) as asked,
             (select count(*)::int from qa_entry e where ${week('e.asked_at')} and e.feedback = 'useless') as useless
        from w order by w.week desc`,
   );
