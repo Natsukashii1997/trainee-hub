@@ -3,6 +3,9 @@
 import { createApp, readPublicOrigin } from './app.ts';
 import { createPool } from './db.ts';
 import { resolveDemo } from './demo.ts';
+import { readFeishuConfig } from './v4/feishu.ts';
+import { createKnowledge } from './v4/knowledge.ts';
+import { createWikiClient } from './v4/wiki.ts';
 
 const port = Number(process.env.PORT ?? 5325);
 let demo: boolean;
@@ -15,12 +18,16 @@ try {
   process.exit(1);
 }
 const pool = createPool();
-const server = createApp(pool, { demo, publicOrigin });
+const feishu = readFeishuConfig(process.env);
+const knowledge = createKnowledge(pool, feishu && createWikiClient(feishu));
+const server = createApp(pool, { demo, publicOrigin, knowledge });
 
 server.on('error', err => {
   console.error(`后端启动失败：${err.message}`);
   process.exit(1);
 });
+// 演示模式只用合成数据，不自动同步；管理者要看真实效果可以在管理页手动点
+if (!demo) knowledge.schedule();
 server.listen(port, '127.0.0.1', () => // 来源校验见 app.ts
   console.log(`后端已启动：http://127.0.0.1:${port}（健康检查 /api/health；${demo ? '演示模式：可切换示例身份，只用合成数据' : '非演示模式：v4 用飞书登录，v3 业务接口一律拒绝'}${publicOrigin ? `；正式域名 ${publicOrigin}` : ''}）`));
 

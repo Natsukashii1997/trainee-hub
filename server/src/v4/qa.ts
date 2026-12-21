@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
+import { listKnowledge } from './knowledge.ts';
 import { hasWords, offsetOf, wordsOf } from './paging.ts';
 import { ApiError, listPublished } from './resources.ts';
 import { DEMO_TENANT, type Member, sha256hex } from './session.ts';
@@ -178,8 +179,10 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
       allow(req, 'GET');
       const words = wordsOf(url);
       if (!words.length) throw bad('搜索词不能为空');
-      const [tools, qa] = await Promise.all([listPublished(pool, member, { words, limit: 6 }), listQa(pool, { words, limit: 6 })]);
-      send(res, 200, { tools: tools.resources, toolTotal: tools.total, qa: qa.entries, qaTotal: qa.total });
+      const [knowledge, tools, qa] = await Promise.all([
+        listKnowledge(pool, { words, limit: 6 }), listPublished(pool, member, { words, limit: 6 }), listQa(pool, { words, limit: 6 }),
+      ]);
+      send(res, 200, { knowledge: knowledge.cards, knowledgeTotal: knowledge.total, tools: tools.resources, toolTotal: tools.total, qa: qa.entries, qaTotal: qa.total });
     } else if (resolve) {
       allow(req, 'PUT');
       needAdmin(member);
