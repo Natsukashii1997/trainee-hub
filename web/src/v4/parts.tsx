@@ -1,0 +1,74 @@
+// v4 页面共用的小件（issue #114）：加载与空状态、标签、收藏、取用、资源卡片。
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
+import { useAct } from './session';
+
+/** 取数的三种样子：加载中、出错可重试、有数据 */
+export function Loaded<T>({ load, children }: { load: { data: T | null; error: string; reload: () => Promise<void> }; children: (data: T) => ReactNode }) {
+  if (load.error) {
+    return (
+      <div className="v4-state" role="alert">
+        <p>{load.error}</p>
+        <button type="button" className="v4-btn-s" onClick={() => void load.reload()}>重试</button>
+      </div>
+    );
+  }
+  if (load.data === null) return <p className="v4-state" role="status">正在加载…</p>;
+  return <>{children(load.data)}</>;
+}
+
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return <div className="v4-state"><p>{children}</p>{action}</div>;
+}
+
+export const TypeBadge = ({ type }: { type: ResourceType }) => <span className="v4-badge">{TYPE_TEXT[type]}</span>;
+export const StatusBadge = ({ status }: { status: ResourceStatus }) => <span className={`v4-badge ${status}`}>{STATUS_TEXT[status]}</span>;
+
+export function FavoriteButton({ id, title, on, onChange }: { id: string; title: string; on: boolean; onChange: (on: boolean) => void }) {
+  const { busy, act } = useAct();
+  return (
+    <button type="button" className={`v4-btn-s v4-fav${on ? ' on' : ''}`} disabled={busy} aria-pressed={on} aria-label={`收藏「${title}」`}
+      onClick={() => void act(async () => { await setFavorite(id, !on); onChange(!on); })}>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 3h12v18l-6-4.5L6 21z" />
+      </svg>
+      {on ? '已收藏' : '收藏'}
+    </button>
+  );
+}
+
+export function TakeButton({ resource, primary }: { resource: ResourceSummary; primary?: boolean }) {
+  const { busy, act } = useAct();
+  const verb = resource.type === 'prompt' ? '复制' : '下载';
+  return (
+    <button type="button" className={`v4-btn-s${primary ? ' primary' : ''}`} disabled={busy} aria-label={`${verb}「${resource.title}」`}
+      onClick={() => void act(() => takeResource(resource))}>
+      {verb}
+    </button>
+  );
+}
+
+/** 列表卡片：以效果样例为主（PRD v4.0 第 4.2 节）；没有样例的 Skill 只显示介绍 */
+export function ResourceCard({ resource: r, onFavorite, showStatus, extra }: {
+  resource: ResourceSummary; onFavorite: (on: boolean) => void; showStatus?: boolean; extra?: ReactNode;
+}) {
+  return (
+    <article className="v4-card">
+      <div className="v4-card-top">
+        <TypeBadge type={r.type} />
+        {showStatus && <StatusBadge status={r.status} />}
+        {r.original && <span className="v4-badge">原创</span>}
+      </div>
+      <h2 className="v4-card-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
+      <p className="v4-card-sum">{r.summary}</p>
+      {r.example && <p className="v4-card-example"><span className="v4-card-label">效果样例</span>{r.example}</p>}
+      <p className="v4-card-meta">{[r.authorName, ...r.tags].join(' · ')}</p>
+      <div className="v4-row">
+        <TakeButton resource={r} />
+        <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={onFavorite} />
+        {extra}
+      </div>
+    </article>
+  );
+}

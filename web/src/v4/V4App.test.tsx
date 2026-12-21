@@ -1,0 +1,324 @@
+// v4 页面接真接口（issue #114）：门口和登录、列表筛选、取用、上传、详情里的状态操作、我的资源。
+// 后端用一份内存替身，只模仿 /api/v4 的约定；真接口的规则由 server/src/v4/*.test.ts 管。
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import serverResources from '../../../server/src/v4/resources.ts?raw';
+import { fileNameOf, packageProblem, type ResourceDetail, TAGS } from './api';
+import V4App from './V4App';
+
+const LIN = { id: 'm-lin', name: '林夏', avatarUrl: null, isAdmin: false };
+const ZHOU = { id: 'm-zhou', name: '周颖', avatarUrl: null, isAdmin: true };
+type Reply = { status?: number; body: unknown };
+type Call = { method: string; path: string; body: Record<string, unknown> };
+
+let me: typeof LIN | null;
+let store: ResourceDetail[];
+let calls: Call[];
+/** 单条测试要改某个接口的回应时放这里；返回 undefined 就走默认 */
+let override: (c: Call) => Reply | Promise<Reply> | undefined;
+let copied: string[];
+
+const make = (over: Partial<ResourceDetail> = {}): ResourceDetail => ({
+  id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
+  publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', isOwner: false, canManage: false,
+  version: { no: 1, content: '正文第一版', exampleInput: '', exampleOutput: '样例全文', changelog: '', createdAt: '2026-12-20T02:00:00Z', package: null },
+  versions: [{ no: 1, changelog: '', createdAt: '2026-12-20T02:00:00Z' }], unpublished: null, ...over,
+});
+
+function backend({ method, path, body }: Call): Reply {
+  const [route, query = ''] = path.split('?');
+  if (route === '/auth/options') return { body: { feishu: false, demo: [{ key: 'lin', name: '林夏', isAdmin: false }, { key: 'zhou', name: '周颖', isAdmin: true }] } };
+  if (route === '/auth/demo') { me = body.key === 'zhou' ? ZHOU : LIN; return { body: { ok: true } }; }
+  if (!me) return { status: 401, body: { error: '未登录：请先用飞书扫码登录' } };
+  if (route === '/auth/logout') { me = null; return { body: { ok: true } }; }
+  if (route === '/me') return { body: { me } };
+  if (route === '/resources' && method === 'GET') {
+    const q = new URLSearchParams(query);
+    return { body: { resources: store.filter(r => r.status === 'published' && (!q.get('type') || r.type === q.get('type')) && (!q.get('q') || r.title.includes(q.get('q')!))) } };
+  }
+  if (route === '/resources') {
+    const made = make({ ...(body as object), id: 'r9', status: 'draft', publishedAt: null, isOwner: true, canManage: true });
+    store.push(made);
+    return { status: 201, body: { resource: made } };
+  }
+  if (route === '/resources/mine') return { body: { resources: store.filter(r => r.isOwner) } };
+  if (route === '/me/common') return { body: { resources: store.filter(r => r.favorited) } };
+  if (route === '/admin/unpublished') return { body: { resources: store.filter(r => r.status === 'unpublished') } };
+  const [, kind, id, action] = route.split('/');
+  const r = store.find(x => x.id === id);
+  if (!r) return { status: 404, body: { error: '没有这个资源，或你没有权限查看' } };
+  if (kind === 'favorites') { r.favorited = method === 'PUT'; return { body: { ok: true } }; }
+  if (action === 'use') return { body: { content: r.version.content, versionNo: r.version.no } };
+  if (action === 'versions' && method === 'GET') return { body: { version: { ...r.version, no: 1, content: '正文第一版' } } };
+  if (action === 'versions') return { status: 201, body: { version: { no: r.version.no + 1 } } };
+  if (action === 'publish' || action === 'restore') { r.status = 'published'; r.unpublished = null; }
+  if (action === 'unpublish') { r.status = 'unpublished'; r.unpublished = { by: me.name, reason: String(body.reason), at: '2026-12-21T02:00:00Z' }; }
+  if (action === 'edit') Object.assign(r, body);
+  return { body: { resource: { ...r } } };
+}
+
+beforeEach(() => {
+  me = LIN;
+  store = [];
+  calls = [];
+  override = () => undefined;
+  copied = [];
+  sessionStorage.clear();
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const c = { method: init?.method ?? 'GET', path: input.replace('/api/v4', ''), body: init?.body ? JSON.parse(init.body as string) : {} };
+    calls.push(c);
+    const { status = 200, body } = (await override(c)) ?? backend(c);
+    return new Response(JSON.stringify(body), { status });
+  }));
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function Where() {
+  const loc = useLocation();
+  return <p data-testid="where">{loc.pathname + loc.search}</p>;
+}
+const open = (path: string) => render(
+  <MemoryRouter initialEntries={[path]}><Where /><Routes><Route path="/v4/*" element={<V4App />} /></Routes></MemoryRouter>,
+);
+const where = () => screen.getByTestId('where').textContent;
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const sent = (method: string, path: string) => calls.filter(c => c.method === method && c.path === path);
+
+describe('登录', () => {
+  test('没登录先去登录页，登录后回到原来要去的地址（连筛选条件一起）', async () => {
+    me = null;
+    store = [make()];
+    open('/v4/share?type=prompt');
+    fireEvent.click(await screen.findByRole('button', { name: '林夏' }));
+    expect(await screen.findByRole('link', { name: '周报助手' })).toBeTruthy();
+    expect(where()).toBe('/v4/share?type=prompt');
+  });
+
+  test('飞书登录失败跳回来时说明原因', async () => {
+    me = null;
+    open('/v4/login?login_error=wrong_tenant');
+    expect((await screen.findByRole('alert')).textContent).toBe('只有本公司的飞书成员能登录。');
+  });
+
+  test('退出后回到登录页；连不上后端时显示原因，可以重试', async () => {
+    const view = open('/v4/share');
+    fireEvent.click(await screen.findByRole('button', { name: '账号：林夏' }));
+    click('退出登录');
+    expect(await screen.findByRole('heading', { name: '登录后使用' })).toBeTruthy();
+    expect(me).toBeNull();
+    view.unmount();
+
+    let down = true;
+    override = () => (down ? { status: 502, body: {} } : undefined);
+    me = LIN;
+    open('/v4/share');
+    expect((await screen.findByRole('alert')).textContent).toContain('服务出错（502）');
+    down = false;
+    click('重试');
+    expect(await screen.findByText('还没有人分享。')).toBeTruthy();
+  });
+
+  test('知识、发现页还没做，不登录也能看到占位', async () => {
+    me = null;
+    open('/v4/knowledge');
+    expect(await screen.findByRole('heading', { name: '知识页还在做' })).toBeTruthy();
+  });
+});
+
+describe('分享列表', () => {
+  test('类型、标签、关键词都进请求和地址；没结果时能清空条件', async () => {
+    store = [make()];
+    open('/v4/share');
+    await screen.findByRole('link', { name: '周报助手' });
+    click('Skill');
+    expect(await screen.findByText('没有符合条件的资源。')).toBeTruthy();
+    click('数据处理');
+    type('搜索标题和介绍', ' 周报 ');
+    fireEvent.submit(screen.getByRole('search'));
+    await waitFor(() => expect(decodeURIComponent(calls.at(-1)!.path)).toBe('/resources?type=skill&tag=数据处理&q=周报'));
+    expect(decodeURIComponent(where()!)).toBe('/v4/share?type=skill&tag=数据处理&q=周报');
+    fireEvent.click(await screen.findByRole('button', { name: '清空条件' }));
+    expect(await screen.findByRole('link', { name: '周报助手' })).toBeTruthy();
+  });
+
+  test('先发出的请求后回来，不会盖掉新条件的结果', async () => {
+    store = [make(), make({ id: 'r2', type: 'skill', title: '数据清洗包' })];
+    let release = () => {};
+    override = c => (c.path === '/resources?type=prompt' ? new Promise(resolve => { release = () => resolve(backend(c)); }) : undefined);
+    open('/v4/share?type=prompt');
+    await waitFor(() => expect(sent('GET', '/resources?type=prompt').length).toBeGreaterThan(0));
+    click('Skill');
+    await screen.findByRole('link', { name: '数据清洗包' });
+    await act(async () => release());
+    expect(screen.queryByRole('link', { name: '周报助手' })).toBeNull();
+  });
+
+  test('卡片上能复制和收藏；浏览器不让复制时说清怎么办', async () => {
+    store = [make()];
+    open('/v4/share');
+    fireEvent.click(await screen.findByRole('button', { name: '复制「周报助手」' }));
+    await waitFor(() => expect(copied).toEqual(['正文第一版']));
+    click('收藏「周报助手」');
+    await waitFor(() => expect(screen.getByRole('button', { name: '收藏「周报助手」' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(store[0].favorited).toBe(true);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } });
+    click('复制「周报助手」');
+    expect(await screen.findByText(/浏览器没让复制/)).toBeTruthy();
+  });
+});
+
+describe('上传', () => {
+  const fill = () => {
+    type(/^标题/, '竞品速览');
+    type(/^一句话介绍/, '十分钟看懂竞品');
+    type(/^Prompt 正文/, '分析{{竞品}}');
+  };
+
+  test('缺必填项当场说明、不发请求；没有样例不能发布，但能存草稿', async () => {
+    open('/v4/share/new');
+    await screen.findByRole('heading', { name: '上传分享' });
+    click('上传并发布');
+    expect(screen.getByRole('alert').textContent).toBe('标题还没填');
+    fill();
+    click('上传并发布');
+    expect(screen.getByRole('alert').textContent).toContain('要有效果样例');
+    expect(sent('POST', '/resources')).toHaveLength(0);
+    click('存草稿');
+    expect(await screen.findByText('这是草稿，其他成员看不到。')).toBeTruthy();
+    expect(sent('POST', '/resources/r9/publish')).toHaveLength(0);
+  });
+
+  test('填全后发布：先建再上架，送去详情页', async () => {
+    open('/v4/share/new');
+    await screen.findByRole('heading', { name: '上传分享' });
+    fill();
+    type('效果样例：输出', '结论在前');
+    click('调研与分析');
+    click('上传并发布');
+    expect(await screen.findByText('已发布，全员可见')).toBeTruthy();
+    expect(sent('POST', '/resources')[0].body).toEqual({
+      type: 'prompt', title: '竞品速览', summary: '十分钟看懂竞品', tags: ['调研与分析'], original: false, content: '分析{{竞品}}', exampleInput: '', exampleOutput: '结论在前', changelog: '',
+    });
+    expect(store[0].status).toBe('published');
+  });
+
+  test('建好了但上架失败：说明已存成草稿，离开表单，不会重复建', async () => {
+    override = c => (c.path.endsWith('/publish') ? { status: 409, body: { error: '上架前要填效果样例' } } : undefined);
+    open('/v4/share/new');
+    await screen.findByRole('heading', { name: '上传分享' });
+    fill();
+    type('效果样例：输出', '结论在前');
+    click('上传并发布');
+    expect(await screen.findByText('已存成草稿，但没上架成功：上架前要填效果样例')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '上传并发布' })).toBeNull();
+    expect(sent('POST', '/resources')).toHaveLength(1);
+  });
+
+  test('提交时登录过期：留在表单、内容不丢', async () => {
+    open('/v4/share/new');
+    await screen.findByRole('heading', { name: '上传分享' });
+    fill();
+    me = null;
+    click('存草稿');
+    expect(await screen.findByText(/登录已过期/)).toBeTruthy();
+    expect((screen.getByLabelText(/^Prompt 正文/) as HTMLTextAreaElement).value).toBe('分析{{竞品}}');
+  });
+
+  test('Skill：不是 ZIP 当场拒绝；ZIP 转成 base64 发出去', async () => {
+    open('/v4/share/new?type=skill');
+    const input = await screen.findByLabelText('选择 Skill 的 ZIP');
+    fireEvent.change(input, { target: { files: [new File(['x'], '周报.rar')] } });
+    expect(screen.getByRole('alert').textContent).toContain('只收 ZIP');
+    fireEvent.change(input, { target: { files: [new File(['PK-test'], '周报.zip')] } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    type(/^标题/, '周报');
+    type(/^一句话介绍/, '写周报');
+    click('上传并发布');
+    await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
+    expect(sent('POST', '/resources')[0].body.package).toEqual({ name: '周报.zip', data: btoa('PK-test') });
+  });
+});
+
+describe('详情', () => {
+  test('别人的资源只有取用和收藏；自己的能改信息、发新版本、下架并写原因、再恢复', async () => {
+    store = [make()];
+    const other = open('/v4/share/r1');
+    await screen.findByRole('heading', { name: '周报助手' });
+    for (const name of ['改信息', '发新版本']) expect(screen.queryByRole('link', { name })).toBeNull();
+    expect(screen.queryByRole('button', { name: '下架' })).toBeNull();
+    other.unmount();
+
+    store = [make({ isOwner: true, canManage: true })];
+    open('/v4/share/r1');
+    expect((await screen.findByRole('link', { name: '改信息' })).getAttribute('href')).toBe('/v4/share/r1/edit');
+    click('下架');
+    expect(sent('POST', '/resources/r1/unpublish')).toHaveLength(0);
+    type('下架原因（可不填）', '内容过期');
+    click('确认下架');
+    expect(await screen.findByText(/原因：内容过期/)).toBeTruthy();
+    click('恢复上架');
+    expect(await screen.findByRole('button', { name: '下架' })).toBeTruthy();
+  });
+
+  test('看旧版本时写明拿到的还是当前版本，能回到当前版本', async () => {
+    const at = '2026-12-20T02:00:00Z';
+    store = [make({ version: { ...make().version, no: 2, content: '正文第二版' }, versions: [{ no: 2, changelog: '更短', createdAt: at }, { no: 1, changelog: '', createdAt: at }] })];
+    open('/v4/share/r1');
+    const body = await screen.findByRole('region', { name: '正文' });
+    click('第 1 版');
+    await waitFor(() => expect(body.textContent).toContain('正文第一版'));
+    expect(screen.getByText(/拿到的是当前的第 2 版/)).toBeTruthy();
+    click('回到当前版本');
+    expect(body.textContent).toContain('正文第二版');
+  });
+
+  test('发新版本带着上一版内容；不是自己的不能进编辑页', async () => {
+    store = [make({ isOwner: true, canManage: true }), make({ id: 'r2' })];
+    const mine = open('/v4/share/r1/version');
+    expect(((await screen.findByLabelText(/^Prompt 正文/)) as HTMLTextAreaElement).value).toBe('正文第一版');
+    type(/^Prompt 正文/, '正文第二版');
+    type('更新说明', '更短');
+    click('保存新版本');
+    expect(await screen.findByText('第 2 版已保存')).toBeTruthy();
+    expect(sent('POST', '/resources/r1/versions')[0].body).toMatchObject({ content: '正文第二版', exampleOutput: '样例全文', changelog: '更短' });
+    mine.unmount();
+    open('/v4/share/r2/edit');
+    expect(await screen.findByText('只有上传的人能改。')).toBeTruthy();
+  });
+});
+
+describe('我的资源', () => {
+  test('普通成员没有「全部已下架」；管理者能看到并恢复', async () => {
+    store = [make({ status: 'unpublished' })];
+    const member = open('/v4/me?tab=unpublished');
+    expect(await screen.findByText('你还没有上传过资源。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '全部已下架' })).toBeNull();
+    expect(sent('GET', '/admin/unpublished')).toHaveLength(0);
+    member.unmount();
+
+    me = ZHOU;
+    open('/v4/me?tab=unpublished');
+    fireEvent.click(await screen.findByRole('button', { name: '恢复上架「周报助手」' }));
+    expect(await screen.findByText('没有已下架的资源。')).toBeTruthy();
+    expect(store[0].status).toBe('published');
+  });
+
+  test('我上传的显示状态', async () => {
+    store = [make({ isOwner: true, status: 'draft' })];
+    open('/v4/me');
+    const card = (await screen.findByRole('link', { name: '周报助手' })).closest('article')!;
+    expect(within(card).getByText('草稿')).toBeTruthy();
+  });
+});
+
+test('用途标签和后端是同一份；下载文件名优先用中文那份；文件检查', () => {
+  const line = serverResources.match(/export const TAGS = \[(.+?)\]/)![1];
+  expect([...line.matchAll(/'([^']+)'/g)].map(m => m[1])).toEqual(TAGS);
+  expect(fileNameOf(`attachment; filename="____.zip"; filename*=UTF-8''${encodeURIComponent('周报助手.zip')}`)).toBe('周报助手.zip');
+  expect(fileNameOf(null)).toBe('skill.zip');
+  expect(packageProblem(new File([], 'a.zip'))).toBe('这个文件是空的');
+  expect(packageProblem(new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'a.zip'))).toContain('文件最大 10 MB');
+});

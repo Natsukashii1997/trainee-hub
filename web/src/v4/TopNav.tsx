@@ -37,7 +37,8 @@ export const NAV: NavItem[] = [
 
 interface Rect { left: number; width: number }
 
-export function TopNav() {
+/** account：登录后的页面在主按钮左边放账号入口；首页不传，样子不变 */
+export function TopNav({ account }: { account?: ReactNode } = {}) {
   const navRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
   const [hover, setHover] = useState<number | null>(null);
@@ -123,6 +124,7 @@ export function TopNav() {
           ))}
         </div>
       </nav>
+      {account && <div className="v4-header-account">{account}</div>}
       <Link to="/v4/share/new" className="v4-cta">
         <span>上传分享</span>
         {/* 悬停时箭头右移 3px，并从左边画出一截箭杆，照原站 */}
