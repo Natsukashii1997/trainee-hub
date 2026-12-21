@@ -127,6 +127,9 @@ describe('用途标签', () => {
     assert.deepEqual(await tagsOf(one), ['产品与设计']);
     assert.equal((await admin('/remove', { name: '日常与趣味' })).status, 200);
     assert.ok(!(await names()).includes('日常与趣味'));
+    const gone = await call('alice', '/api/v4/resources', 'POST', { type: 'prompt', title: 'x', summary: 'x', tags: ['日常与趣味'], original: false, content: 'x', exampleOutput: 'x' });
+    assert.equal(gone.status, 400);
+    assert.match(String(gone.body.error), /日常与趣味.*取消选它/);
   });
 
   test('排序：要给全部标签；少一个、多一个都不收', async () => {

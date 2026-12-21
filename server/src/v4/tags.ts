@@ -13,7 +13,7 @@ const bad = (message: string) => new ApiError(400, message);
 export async function checkTags(c: pg.PoolClient, tags: string[]) {
   const { rows } = await c.query<{ name: string }>('select name from resource_tag where name = any ($1) order by name for share', [tags]);
   const unknown = tags.find(t => !rows.some(r => r.name === t));
-  if (unknown !== undefined) throw bad(`没有「${unknown}」这个用途标签，刷新页面后重新选`);
+  if (unknown !== undefined) throw bad(`没有「${unknown}」这个用途标签，可能刚被改名或删掉了，取消选它再保存`);
 }
 
 const names = async (pool: pg.Pool) => (await pool.query<{ name: string }>('select name from resource_tag order by sort, name')).rows.map(r => r.name);
