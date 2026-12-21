@@ -1,8 +1,9 @@
 // v4 除首页外的页面（issue #114）：路由、登录门口和页面外壳。首页（HomeV4）不套这里，外观不受影响。
-// 知识和 GitHub Tidings 还没做，不用登录也能看到占位页。
+// 知识库和 GitHub Tidings 还没做，不用登录也能看到占位页。
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { PageFrame } from '../components/Layout';
+import Admin from './Admin';
 import Detail from './Detail';
 import Discover from './Discover';
 import { EditInfo, NewResource, NewVersion } from './Editor';
@@ -10,6 +11,8 @@ import { V4Soon } from './HomeV4';
 import Login from './Login';
 import Mine from './Mine';
 import { forgetReturn, rememberReturn, useV4, V4Provider } from './session';
+import Qa from './Qa';
+import Search from './Search';
 import Share from './Share';
 import { TopNav } from './TopNav';
 import './v4.css';
@@ -27,6 +30,9 @@ export default function V4App() {
           <Route path="share/:id/edit" element={<EditInfo />} />
           <Route path="share/:id/version" element={<NewVersion />} />
           <Route path="discover" element={<Discover />} />
+          <Route path="knowledge/qa" element={<Qa />} />
+          <Route path="search" element={<Search />} />
+          <Route path="admin" element={<Admin />} />
           <Route path="me" element={<Mine />} />
         </Route>
         <Route path="*" element={<V4Soon />} />
@@ -84,6 +90,7 @@ function Account() {
       {open && (
         <div className="v4-account-menu">
           <Link to="/v4/me" onClick={() => setOpen(false)}>我的资源</Link>
+          {me.isAdmin && <Link to="/v4/admin" onClick={() => setOpen(false)}>管理</Link>}
           <button type="button" onClick={() => void signOut()}>退出登录</button>
         </div>
       )}

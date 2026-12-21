@@ -118,3 +118,17 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-news-original { margin-left: 12px; }
 .v4-news-date { margin-top: 24px; }
 .v4-news-lead { font-weight: 500; color: var(--v4-title); }
+
+/* 问答记录、搜索、管理（issue #119） */
+.v4-qa { max-width: 840px; margin: 8px 0 0; padding: 0; list-style: none; }
+.v4-qa li { padding: 14px 0; border-bottom: 1px solid var(--v4-line); font-size: 15px; line-height: 23px; overflow-wrap: anywhere; }
+.v4-qa summary { cursor: pointer; }
+.v4-qa summary .v4-badge { display: inline-block; margin-left: 8px; }
+.v4-qa-q { font-size: 16px; font-weight: 500; color: var(--v4-title); }
+.v4-qa-line { margin-top: 10px; }
+.v4-qa-line a { margin-right: 12px; }
+.v4-qa li > .v4-hint { margin-top: 4px; }
+.v4-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; line-height: 22px; }
+.v4-table :is(th, td) { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--v4-line); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.v4-table th { color: var(--v4-muted); }
+.v4-token { margin: 8px 0 12px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; overflow-wrap: anywhere; user-select: all; }

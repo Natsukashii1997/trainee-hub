@@ -1,0 +1,222 @@
+// v4.0 问答记录、Agent 密钥、使用数据（PRD v4.0 第 5.3、5.5、7 节）。
+// Agent 凭密钥写入；成员登录后能搜能看；处理结果、密钥、使用数据只给管理者。
+import { randomBytes } from 'node:crypto';
+import type http from 'node:http';
+import type pg from 'pg';
+import { readJson, send } from '../http.ts';
+import { ApiError, listPublished } from './resources.ts';
+import { DEMO_TENANT, type Member, sha256hex } from './session.ts';
+
+type Body = Record<string, unknown>;
+const bad = (message: string) => new ApiError(400, message);
+const TOKEN_RE = /^th_agent_[A-Za-z0-9_-]{43}$/;
+const LIMIT = 50;
+
+function text(body: Body, key: string, label: string, max: number, required = false): string {
+  const v = body[key] ?? '';
+  if (typeof v !== 'string') throw bad(`${label}要是文字`);
+  const s = v.trim();
+  if (required && !s) throw bad(`${label}不能为空`);
+  if (s.length > max) throw bad(`${label}最多 ${max} 个字`);
+  return s;
+}
+async function bodyOf(req: http.IncomingMessage): Promise<Body> {
+  const body = await readJson(req, 256 * 1024);
+  if (!body) throw bad('请求体要是 JSON 对象，最大 256 KB');
+  return body;
+}
+const allow = (req: http.IncomingMessage, method: string) => {
+  if ((req.method ?? 'GET') !== method) throw new ApiError(405, `只支持 ${method}`);
+};
+const needAdmin = (m: Member) => {
+  if (!m.isAdmin) throw new ApiError(403, '只有管理者能用');
+};
+
+/* ---------- Agent 写入 ---------- */
+
+function sourcesOf(raw: unknown): { title: string; url: string }[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > 20) throw bad('来源要是列表，最多 20 条');
+  return raw.map(x => {
+    const s = (x && typeof x === 'object' ? x : {}) as Body;
+    const url = text(s, 'url', '来源链接', 2000, true);
+    if (!/^https?:\/\//.test(url)) throw bad('来源链接要以 http:// 或 https:// 开头');
+    return { title: text(s, 'title', '来源标题', 200) || url, url };
+  });
+}
+function feedbackOf(raw: unknown): 'useful' | 'useless' | null {
+  if (raw === undefined || raw === null) return null;
+  if (raw !== 'useful' && raw !== 'useless') throw bad('反馈只能是 useful 或 useless');
+  return raw;
+}
+/** 时间要带时区，否则北京时间会被当成别的时区 */
+function timeOf(raw: unknown): Date {
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}T.+(Z|[+-]\d{2}:\d{2})$/.test(raw) || Number.isNaN(Date.parse(raw))) {
+    throw bad('提问时间要带时区，例如 2026-12-21T10:30:00+08:00');
+  }
+  return new Date(raw);
+}
+
+/** Agent 接口：不走网页登录，只认 Bearer 密钥。处理了返回 true */
+export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, demo: boolean): Promise<boolean> {
+  if (!url.pathname.startsWith('/api/v4/agent/')) return false;
+  try {
+    const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? '';
+    // 演示身份生成的密钥只在演示模式有效，和测试会话一个规矩
+    const { rows } = await pool.query<{ id: string; name: string }>(
+      `update agent_key k set last_used_at = now() from member m
+        where k.key_hash = $1 and k.revoked_at is null and m.id = k.created_by and ($2 or m.tenant_key <> $3) returning k.id, k.name`,
+      [TOKEN_RE.test(token) ? sha256hex(token) : '', demo, DEMO_TENANT],
+    );
+    if (!rows[0]) throw new ApiError(401, '密钥无效或已停用');
+    const key = rows[0];
+    if (url.pathname === '/api/v4/agent/qa') {
+      allow(req, 'POST');
+      const b = await bodyOf(req);
+      const values = [
+        key.name, text(b, 'externalId', '编号', 200, true), key.id, text(b, 'model', '模型', 100), text(b, 'question', '提问', 5000, true), text(b, 'answer', '答案', 20000),
+        JSON.stringify(sourcesOf(b.sources)), text(b, 'askerOpenId', '提问人', 100), feedbackOf(b.feedback), timeOf(b.askedAt),
+      ];
+      // 重写时没带反馈就保留原来的；处理结果是管理者写的，Agent 动不了
+      const saved = await pool.query<{ id: string; created: boolean }>(
+        `insert into qa_entry (agent_name, external_id, key_id, model, question, answer, sources, asker_open_id, feedback, asked_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         on conflict (agent_name, external_id) do update set key_id = excluded.key_id, model = excluded.model, question = excluded.question, answer = excluded.answer,
+           sources = excluded.sources, asker_open_id = excluded.asker_open_id, feedback = coalesce(excluded.feedback, qa_entry.feedback),
+           asked_at = excluded.asked_at, updated_at = now()
+         returning id, (xmax = 0) as created`,
+        values,
+      );
+      send(res, saved.rows[0].created ? 201 : 200, { id: saved.rows[0].id });
+    } else if (url.pathname === '/api/v4/agent/qa/feedback') {
+      allow(req, 'POST');
+      const b = await bodyOf(req);
+      const feedback = feedbackOf(b.feedback);
+      const done = await pool.query('update qa_entry set feedback = $3, updated_at = now() where agent_name = $1 and external_id = $2', [key.name, text(b, 'externalId', '编号', 200, true), feedback]);
+      if (!done.rowCount) throw new ApiError(404, '没有这条问答');
+      send(res, 200, { ok: true });
+    } else throw new ApiError(404, '没有这个接口');
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    send(res, e.status, { error: e.message });
+  }
+  return true;
+}
+
+/* ---------- 成员看 ---------- */
+
+type QaRow = {
+  id: string; agent_name: string; model: string; question: string; answer: string; sources: { title: string; url: string }[];
+  feedback: string | null; resolution: string; resolved_by: string | null; resolved_at: Date | null; asked_at: Date;
+};
+const toQa = (r: QaRow) => ({
+  id: r.id, agent: r.agent_name, model: r.model, question: r.question, answer: r.answer, sources: r.sources, feedback: r.feedback, askedAt: r.asked_at,
+  resolution: r.resolution ? { text: r.resolution, by: r.resolved_by, at: r.resolved_at } : null,
+});
+const FILTERS: Record<string, string> = { '': 'true', useless: `e.feedback = 'useless'`, unanswered: `e.answer = ''` };
+
+export async function listQa(pool: pg.Pool, f: { q?: string; filter?: string; id?: string; limit: number }) {
+  const { rows } = await pool.query<QaRow>(
+    `select e.id, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at
+       from qa_entry e left join member m on m.id = e.resolved_by
+      where ${FILTERS[f.filter ?? '']} and ($1::text is null or position(lower($1) in lower(e.question || ' ' || e.answer || ' ' || e.resolution)) > 0)
+        and ($2::text is null or e.id = $2)
+      order by e.asked_at desc, e.id limit $3`,
+    [f.q ?? null, f.id ?? null, f.limit],
+  );
+  return rows.map(toQa);
+}
+
+function queryOf(url: URL): string | undefined {
+  const q = url.searchParams.get('q')?.trim() || undefined;
+  if (q && q.length > 100) throw bad('搜索词最多 100 个字');
+  return q;
+}
+
+/* ---------- 使用数据（第 7 节） ---------- */
+
+export const recordOpen = (pool: pg.Pool, m: Member) =>
+  pool.query(`insert into member_day (member_id, day) values ($1, (now() at time zone 'Asia/Shanghai')::date) on conflict do nothing`, [m.id]);
+
+/** 最近 8 周，周一起算（北京时间）；没数据的周也给 0 */
+export async function usage(pool: pg.Pool) {
+  const week = (col: string) => `date_trunc('week', ${col} at time zone 'Asia/Shanghai')::date = w.week`;
+  const { rows } = await pool.query(
+    `with w as (select (date_trunc('week', now() at time zone 'Asia/Shanghai') - make_interval(weeks => n))::date as week from generate_series(0, 7) n)
+     select to_char(w.week, 'YYYY-MM-DD') as week,
+            (select count(distinct member_id)::int from member_day d where date_trunc('week', d.day::timestamp)::date = w.week) as opened,
+            (select count(*)::int from resource_use u where ${week('u.created_at')}) as uses,
+            (select count(*)::int from resource_help h where ${week('h.created_at')}) as helps,
+            (select count(*)::int from resource r where ${week('r.published_at')}) as published,
+            (select count(distinct owner_id)::int from resource r where ${week('r.published_at')}) as publishers,
+            (select count(*)::int from qa_entry e where ${week('e.asked_at')}) as asked,
+            (select count(*)::int from qa_entry e where ${week('e.asked_at')} and e.feedback = 'useless') as useless
+       from w order by w.week desc`,
+  );
+  const members = await pool.query<{ n: number }>('select count(*)::int as n from member where disabled_at is null');
+  return { members: members.rows[0].n, weeks: rows };
+}
+
+/* ---------- 路由 ---------- */
+
+const listKeys = async (pool: pg.Pool) =>
+  (await pool.query(
+    `select k.id, k.name, m.name as "createdBy", k.created_at as "createdAt", k.last_used_at as "lastUsedAt", k.revoked_at as "revokedAt"
+       from agent_key k join member m on m.id = k.created_by order by k.revoked_at is not null, k.created_at desc limit 50`,
+  )).rows;
+
+/** 处理了返回 true；调用前已确认登录 */
+export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, member: Member): Promise<boolean> {
+  const { pathname } = url;
+  const resolve = pathname.match(/^\/api\/v4\/qa\/([0-9a-f-]{36})\/resolution$/);
+  const key = pathname.match(/^\/api\/v4\/admin\/agent-keys\/([0-9a-f-]{36})$/);
+  try {
+    if (pathname === '/api/v4/qa') {
+      allow(req, 'GET');
+      const filter = url.searchParams.get('filter') ?? '';
+      if (!Object.hasOwn(FILTERS, filter)) throw bad('筛选只能是 useless 或 unanswered');
+      send(res, 200, { entries: await listQa(pool, { q: queryOf(url), filter, limit: LIMIT }) });
+    } else if (pathname === '/api/v4/search') {
+      allow(req, 'GET');
+      const q = queryOf(url);
+      if (!q) throw bad('搜索词不能为空');
+      const [tools, qa] = await Promise.all([listPublished(pool, member, { q, limit: 6 }), listQa(pool, { q, limit: 6 })]);
+      send(res, 200, { tools, qa });
+    } else if (resolve) {
+      allow(req, 'PUT');
+      needAdmin(member);
+      const note = text(await bodyOf(req), 'text', '处理结果', 2000);
+      const done = await pool.query(
+        `update qa_entry set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1`,
+        [resolve[1], note, member.id],
+      );
+      if (!done.rowCount) throw new ApiError(404, '没有这条问答');
+      send(res, 200, { entry: (await listQa(pool, { id: resolve[1], limit: 1 }))[0] });
+    } else if (pathname === '/api/v4/admin/usage') {
+      allow(req, 'GET');
+      needAdmin(member);
+      send(res, 200, await usage(pool));
+    } else if (pathname === '/api/v4/admin/agent-keys') {
+      needAdmin(member);
+      if (req.method === 'POST') {
+        const token = `th_agent_${randomBytes(32).toString('base64url')}`;
+        await pool.query('insert into agent_key (name, key_hash, created_by) values ($1, $2, $3)', [text(await bodyOf(req), 'name', '名字', 50, true), sha256hex(token), member.id]);
+        // 明文只在这一次返回
+        send(res, 201, { token, keys: await listKeys(pool) });
+      } else {
+        allow(req, 'GET');
+        send(res, 200, { keys: await listKeys(pool) });
+      }
+    } else if (key) {
+      allow(req, 'DELETE');
+      needAdmin(member);
+      const done = await pool.query('update agent_key set revoked_at = coalesce(revoked_at, now()) where id = $1', [key[1]]);
+      if (!done.rowCount) throw new ApiError(404, '没有这个密钥');
+      send(res, 200, { keys: await listKeys(pool) });
+    } else return false;
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    send(res, e.status, { error: e.message });
+  }
+  return true;
+}

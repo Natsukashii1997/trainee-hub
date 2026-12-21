@@ -61,7 +61,7 @@ describe('v4 首页', () => {
     expect(container.querySelector('.v4-search-hint')).toBeNull();
     fireEvent.change(input, { target: { value: '周报' } });
     fireEvent.submit(input.closest('form')!);
-    expect(screen.getByTestId('where').textContent).toBe(`/v4/share?q=${encodeURIComponent('周报')}`);
+    expect(screen.getByTestId('where').textContent).toBe(`/v4/search?q=${encodeURIComponent('周报')}`);
   });
 
   test('悬停有下拉的导航项：展开对应菜单；离开后收起', () => {

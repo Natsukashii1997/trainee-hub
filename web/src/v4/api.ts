@@ -130,6 +130,24 @@ export interface Daily { date: string; aihot: string; lead: { title: string; tex
 export interface Feed<T> { data: T | null; checkedAt: string | null; failed: boolean }
 export const fetchNews = () => json<{ selected: Feed<NewsItem[]>; daily: Feed<Daily> }>('/discover/news');
 
+export interface QaEntry {
+  id: string; agent: string; model: string; question: string; answer: string; sources: { title: string; url: string }[];
+  feedback: 'useful' | 'useless' | null; askedAt: string; resolution: { text: string; by: string; at: string } | null;
+}
+export function fetchQa(q: string, filter: string) {
+  const qs = new URLSearchParams({ ...(q && { q }), ...(filter && { filter }) });
+  return json<{ entries: QaEntry[] }>(`/qa${qs.size ? `?${qs}` : ''}`).then(r => r.entries);
+}
+export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
+export const searchAll = (q: string) => json<{ tools: ResourceSummary[]; qa: QaEntry[] }>(`/search?${new URLSearchParams({ q })}`);
+
+export interface UsageWeek { week: string; opened: number; uses: number; helps: number; published: number; publishers: number; asked: number; useless: number }
+export interface AgentKey { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
+export const fetchUsage = () => json<{ members: number; weeks: UsageWeek[] }>('/admin/usage');
+export const fetchAgentKeys = () => json<{ keys: AgentKey[] }>('/admin/agent-keys').then(r => r.keys);
+export const createAgentKey = (name: string) => json<{ token: string; keys: AgentKey[] }>('/admin/agent-keys', 'POST', { name });
+export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
+
 /** 从下载响应头取文件名：优先 UTF-8 那份 */
 export function fileNameOf(disposition: string | null): string {
   const utf8 = disposition?.match(/filename\*=UTF-8''([^;]+)/)?.[1];

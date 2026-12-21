@@ -8,6 +8,7 @@ import { DEMO_MEMBERS, demoSession } from './demoLogin.ts';
 import { handleResources } from './resourceRoutes.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
 import type { News } from './news.ts';
+import { handleAgent, handleQa, recordOpen } from './qa.ts';
 import {
   browserHasPendingLogin, consumeLogin, cookieName, createSession, LOGIN_COOKIE, loginCookie, memberOfSession, revokeSession, SESSION_COOKIE, sessionCookie,
   startLogin, upsertMember,
@@ -108,17 +109,22 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
     return send(res, 200, { ok: true });
   }
 
+  if (await handleAgent(pool, req, res, url, deps.demo)) return;
+
   // 以下都要登录
   const member = await memberOfSession(pool, cookieOf(req, cookieName(SESSION_COOKIE, isSecure(deps.config))), deps.demo);
   if (!member) return send(res, 401, { error: '未登录：请先用飞书扫码登录' });
   if (pathname === '/api/v4/me') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
+    // 每次打开页面都会先问「我是谁」，顺手记一天一次的打开（PRD v4.0 第 7 节）
+    await recordOpen(pool, member);
     return send(res, 200, { me: member });
   }
   if (pathname === '/api/v4/discover/news') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     return send(res, 200, await deps.news.read());
   }
+  if (await handleQa(pool, req, res, url, member)) return;
   if (await handleResources(pool, req, res, url, member)) return;
   return send(res, 404, { error: '没有这个接口' });
 }
