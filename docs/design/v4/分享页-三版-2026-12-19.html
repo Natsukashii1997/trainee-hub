@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>分享页三版方案</title>
+<meta name="claude:search" content="管培生工作台分享页的界面方案，一版。白底、纯蓝色块和会动的四色竖条像素点阵，主视觉是一张正在打字的 Prompt 卡片，下面是本周最受欢迎的蓝色大板、分享者榜、带封面的资源卡片、滚动的被帮到动态和蓝色上传号召。按电脑版 1440 宽绘制并等比缩放。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* ================= 外壳 ================= */
+:root{
+  --bg:#F4F5F7; --card:#FFFFFF; --soft:#ECEEF1; --line:#DDE1E7;
+  --ink:#1F232B; --mut:#5D6470; --acc:#2F67B8;
+  --sh:0 24px 60px -28px rgba(30,40,60,.28),0 2px 6px rgba(30,40,60,.06);
+  --f:"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --s:1;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#15171B; --card:#1E2127; --soft:#262A31; --line:#343944; --ink:#ECEEF2; --mut:#A3AAB6; --acc:#7FA8E8; color-scheme:dark;
+}}
+:root[data-theme="dark"]{--bg:#15171B; --card:#1E2127; --soft:#262A31; --line:#343944; --ink:#ECEEF2; --mut:#A3AAB6; --acc:#7FA8E8; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f);font-size:16px;line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button{font:inherit;color:inherit}
+.wrap{max-width:1520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.hd{padding-block:40px 0}
+.hd h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.2;font-weight:800;letter-spacing:-.02em}
+.hd p{margin:10px 0 0;max-width:760px;color:var(--mut)}
+.vsw{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+.vsw button{border:0;cursor:pointer;text-align:left;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:12px;padding:8px 16px 9px;min-width:0;max-width:100%}
+.vsw button[aria-selected="true"]{box-shadow:inset 0 0 0 2px var(--ink)}
+.vsw b{display:block;font-size:15px;line-height:1.35}
+.vsw small{display:block;font-size:12px;color:var(--mut);line-height:1.4}
+.stage{margin-top:20px}
+.win{background:var(--card);border-radius:14px;box-shadow:var(--sh);overflow:hidden}
+.win>.bar{display:flex;align-items:center;gap:7px;height:38px;padding:0 12px;border-bottom:1px solid var(--line)}
+.win>.bar i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.win>.bar span{flex:1;min-width:0;margin-left:8px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zoomb{border:0;cursor:pointer;background:var(--soft);border-radius:999px;padding:2px 12px;font-size:12px;font-weight:700;white-space:nowrap}
+.cap{margin-top:10px;font-size:13px;color:var(--mut)}
+.notes{padding-block:40px 64px}
+.notes h2{margin:0;font-size:22px}
+.nt{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.nt article{background:var(--card);border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);padding:16px 18px}
+.nt h3{margin:0;font-size:16px}
+.nt p{margin:6px 0 0;font-size:14px;color:var(--mut)}
+.nt .rec{box-shadow:inset 0 0 0 2px var(--acc)}
+
+.fit{position:relative;overflow:hidden;height:calc(var(--h,900px) * var(--s))}
+.fit.full{overflow-x:auto;height:auto}
+.board{width:1440px;height:var(--h,900px);transform:scale(var(--s));transform-origin:0 0;overflow:hidden;position:relative}
+.fit.full .board{transform:none}
+.board[hidden]{display:none}
+.bare .hd,.bare .notes,.bare .win>.bar,.bare .cap{display:none}
+.bare .wrap{max-width:none;padding-left:0;padding-right:0}
+.bare .stage{margin:0}
+.bare .win{border-radius:0;box-shadow:none;overflow:visible}
+.bare .fit{height:auto;overflow:visible}
+.bare .board{transform:none;width:100%;height:auto;min-height:var(--h,900px)}
+
+/* ================= 产品界面：照首页 v4.css 的令牌和组件 ================= */
+#va{
+  --blue:#0070e0; --blue-d:#004a99; --focus:#0099ff; --cursor:#0070e0; --fg:#0b1b2b; --fg2:#2c4053; --muted:#566879;
+  --line2:#d9e5ef; --hover:#eef7ff; --track:#eef3f8; --tint-p:#eef7ff; --tint-s:#f8f3ff; --on-blue:#f5faff;
+  --sans:"Geist","Hiragino Sans GB","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,"PingFang SC",monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+  background:#fdfdfe;color:var(--fg);font-family:var(--sans);font-size:16px;line-height:24px}
+#va button,#va input{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer}
+#va :is(h1,h2,h3,h4,p,ul,ol){margin:0;padding:0}
+#va ul{list-style:none}
+#va a{color:inherit;text-decoration:none}
+#va :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#va .num{font-variant-numeric:tabular-nums}
+#va .in{max-width:1200px;margin:0 auto;padding:0 32px}
+
+/* 顶栏（首页同款） */
+#va .top{position:relative;z-index:3;max-width:1200px;height:64px;margin:0 auto;padding:0 32px;display:flex;align-items:center;justify-content:space-between}
+#va .logo{width:28px;height:28px;border-radius:2px;background:var(--blue)}
+#va .nav{position:absolute;left:50%;top:14.8px;translate:-50% 0;display:flex}
+#va .nav a{height:34.4px;display:flex;align-items:center;gap:4px;padding:6px 12px;font-size:16px;line-height:22.4px;border-radius:8px}
+#va .nav a.cur{background:rgb(0 153 255 / .1)}
+#va .nav svg{opacity:.5}
+#va .cta{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 12px 1px;border-radius:999px;background:var(--blue);color:#fff;font-size:14px;line-height:20px;letter-spacing:-.14px;transition:background-color 150ms}
+#va .cta:hover{background:#005fc2}
+
+/* 按钮（首页同款，另加蓝底上用的反白一档） */
+#va .btn{height:48px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:15px;line-height:21px;white-space:nowrap;transition:background-color 150ms,scale 150ms,box-shadow 150ms}
+#va .btn:active{scale:.97}
+#va .btn-s{gap:6px;padding:0 20px;background:#fff;color:var(--fg2);box-shadow:inset 0 0 0 1px var(--line2)}
+#va .btn-s:hover{background:var(--hover)}
+#va .btn-w{gap:6px;padding:0 20px 0 16px;background:#fff;color:var(--blue)}
+#va .btn-w i{width:24px;display:inline-flex;justify-content:center}
+#va .btn-w i::before{content:"";width:18px;height:18px;border-radius:2px;background:var(--blue)}
+#va .btn-w:hover{background:#eef7ff}
+#va .btn-o{padding:0 20px;color:#fff;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .45)}
+#va .btn-o:hover{background:rgb(255 255 255 / .1)}
+
+/* 搜索框（首页同款） */
+#va .search{width:551px;height:53.4px;display:flex;align-items:center;padding:0 16px;border-radius:12px;border:1px solid var(--line2);background:#fdfdfe;box-shadow:0 8px 28px -14px rgb(0 80 150 / .22);transition:border-color 150ms,box-shadow 150ms}
+#va .search:is(:hover,:focus-within){border-color:#0099ff;box-shadow:0 0 0 4px rgb(0 153 255 / .12),0 8px 28px -14px rgb(0 80 150 / .22)}
+#va .search:hover{border-color:var(--muted)}
+#va .search svg{flex:none;width:27.2px;height:27.2px;margin-right:8px;color:var(--fg2)}
+#va .search .car{margin-right:10px;font-family:var(--mono);font-size:17px;line-height:25px;color:var(--cursor)}
+#va .search .ph{font-family:var(--mono);font-size:17px;line-height:25px;color:var(--fg2);white-space:nowrap}
+#va .cursor{display:inline-block;width:3px;height:1.1em;margin-left:.15em;vertical-align:-.18em;background:var(--cursor);animation:blink 1.06s steps(2,jump-none) infinite}
+@keyframes blink{0%{opacity:1}100%{opacity:0}}
+
+#va canvas.px{position:absolute;display:block;pointer-events:none}
+
+/* ---------- 1 主视觉：左文案，右「正在被用」的产品画面 ---------- */
+#va .hero{position:relative;padding:56px 0 72px}
+#va .hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:48px;align-items:center}
+#va .hero h1{font-size:56px;line-height:64px;font-weight:300;letter-spacing:-.03em;color:#0b1b2b}
+#va .hero .sub{margin-top:20px;max-width:30em;font-size:20px;line-height:28px;letter-spacing:-.025em;color:var(--muted)}
+#va .hero .search{margin-top:40px}
+#va .stats{margin-top:48px;display:flex;gap:48px}
+#va .stats b{display:block;font-size:32px;line-height:40px;font-weight:300;letter-spacing:-.02em;color:#0b1b2b}
+#va .stats span{display:block;margin-top:4px;font-size:14px;line-height:20px;color:var(--muted)}
+#va .scene{position:relative;height:528px}
+#va .scene canvas.px{inset:0;width:100%;height:100%;opacity:.9;mask-image:radial-gradient(closest-side,#000 55%,transparent)}
+#va .sheet{position:absolute;background:#fff;border:1px solid var(--line2);border-radius:16px;box-shadow:0 30px 60px -30px rgb(0 60 120 / .28),0 2px 6px rgb(0 0 0 / .04)}
+#va .sheet.back{right:0;top:8px;width:268px;padding:20px}
+#va .sheet.front{left:0;top:196px;width:392px;padding:20px 20px 16px}
+#va .sheet .hdr{display:flex;align-items:center;gap:12px}
+#va .sheet .hdr b{display:block;font-size:16px;line-height:24px;font-weight:500;color:#0b1b2b}
+#va .sheet .hdr span{display:block;font-size:14px;line-height:20px;color:var(--muted)}
+#va .sheet .hdr .ico,#va .ico{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:6px;border:1px solid rgb(0 90 160 / .14);color:var(--blue);background:#fff}
+#va .out{margin-top:16px;padding:14px 16px;min-height:118px;border-radius:8px;background:var(--hover);font-family:var(--mono);font-size:14px;line-height:22px;color:var(--fg2);white-space:pre-line}
+#va .sheet .foot{margin-top:14px;display:flex;align-items:center;justify-content:space-between}
+#va .mini-btn{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 14px 0 10px;border-radius:999px;background:var(--blue);color:#fff;font-size:14px;line-height:20px}
+#va .mini-btn::before{content:"";width:12px;height:12px;border-radius:2px;background:#fff}
+#va .tree{margin-top:14px;font-family:var(--mono);font-size:14px;line-height:22px;color:var(--fg2)}
+#va .tree em{font-style:normal;color:var(--muted)}
+#va .toast{position:absolute;right:24px;top:472px;display:flex;align-items:center;gap:10px;padding:10px 16px 10px 10px;border-radius:999px;background:#fff;border:1px solid var(--line2);
+  box-shadow:0 16px 32px -16px rgb(0 60 120 / .3);font-size:14px;line-height:20px;color:var(--fg2);white-space:nowrap;animation:pop 6s var(--ease) infinite}
+#va .toast b{font-weight:500;color:#0b1b2b}
+@keyframes pop{0%,8%{opacity:0;translate:0 8px}14%,70%{opacity:1;translate:0 0}78%,100%{opacity:0;translate:0 -4px}}
+#va .av{flex:none;width:28px;height:28px;border-radius:6px;border:1px solid rgb(0 90 160 / .14);background:#fff;display:block}
+#va .helped{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;line-height:20px;color:var(--fg2)}
+#va .helped svg{color:var(--blue)}
+
+/* ---------- 2 本周最受欢迎：整块蓝 + 分享者榜 ---------- */
+#va .sec{padding-top:24px}
+#va .sec-h{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:24px}
+#va .sec-h h2{font-size:32px;line-height:40px;font-weight:300;letter-spacing:-.02em;color:#0b1b2b}
+#va .sec-h p{font-size:14px;line-height:20px;color:var(--muted)}
+#va .feat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px}
+#va .blue{position:relative;overflow:hidden;isolation:isolate;border-radius:20px;background:var(--blue);color:#fff;padding:40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,330px);gap:40px;min-height:400px}
+#va .blue canvas.px{right:0;top:0;width:55%;height:100%;z-index:-1;opacity:.9;mask-image:linear-gradient(to left,#000 40%,transparent)}
+#va .blue .lbl{font-size:14px;line-height:20px;color:var(--on-blue)}
+#va .blue h3{margin-top:12px;font-size:48px;line-height:56px;font-weight:300;letter-spacing:-.03em}
+#va .blue .one{margin-top:12px;font-size:18px;line-height:28px;color:var(--on-blue)}
+#va .blue .by{margin-top:28px;display:flex;align-items:center;gap:12px;font-size:16px;line-height:24px}
+#va .blue .by b{font-weight:500;white-space:nowrap}
+#va .blue .by span{color:var(--on-blue);white-space:nowrap}
+#va .blue .acts{margin-top:32px;display:flex;gap:16px}
+#va .blue .quote{margin-top:28px;padding-left:16px;border-left:2px solid rgb(255 255 255 / .35);font-size:16px;line-height:24px;color:#fff}
+#va .blue .quote small{display:block;margin-top:4px;font-size:14px;line-height:20px;color:var(--on-blue)}
+#va .blue .paper{align-self:center;background:#fff;color:var(--fg2);border-radius:12px;padding:20px;box-shadow:0 30px 60px -20px rgb(0 30 70 / .45)}
+#va .blue .paper h4{margin:0 0 10px;font-size:14px;line-height:20px;font-weight:400;color:var(--muted)}
+#va .blue .paper .out{margin-top:0;min-height:0}
+#va .blue .paper .var{color:#005fc2}
+#va .board-c{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:20px;padding:28px 28px 24px}
+#va .board-c h3{font-size:16px;line-height:24px;font-weight:500;color:#0b1b2b}
+#va .board-c p.d{margin-top:4px;font-size:14px;line-height:20px;color:var(--muted)}
+#va .rank{flex:1;margin-top:20px;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+#va .rank li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center}
+#va .rank .nm{display:flex;justify-content:space-between;font-size:14px;line-height:20px;color:#0b1b2b}
+#va .rank .nm em{font-style:normal;color:var(--muted)}
+#va .rank .tr{margin-top:6px;height:6px;border-radius:3px;background:var(--track);overflow:hidden}
+#va .rank .tr i{display:block;height:100%;border-radius:3px;background:var(--blue);transform-origin:left;animation:grow 1.2s var(--ease) both}
+#va .rank .n{font-family:var(--mono);font-size:14px;line-height:20px;color:var(--fg2);min-width:2ch;text-align:right}
+@keyframes grow{from{transform:scaleX(0)}}
+
+/* ---------- 3 全部分享：分段开关 + 用途 + 带封面的卡片 ---------- */
+#va .tools{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:28px}
+#va .seg{position:relative;flex:none;display:inline-flex;padding:4px;border-radius:12px;background:var(--track)}
+#va .seg button{position:relative;z-index:1;height:36px;padding:0 16px;border-radius:8px;font-size:15px;line-height:21px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+#va .seg button.on{color:#0b1b2b;background:#fff;box-shadow:0 1px 2px rgb(0 0 0 / .08),0 0 0 1px rgb(0 0 0 / .04)}
+#va .seg .n{font-family:var(--mono);font-size:14px;color:inherit}
+#va .uses{display:flex;flex-wrap:wrap;gap:4px}
+#va .chip{height:34.4px;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:8px;font-size:15px;line-height:22px;color:var(--fg2);white-space:nowrap;transition:background-color 150ms}
+#va .chip:hover{background:rgb(0 153 255 / .1)}
+#va .chip svg{flex:none}
+#va .sort{display:inline-flex;align-items:center;gap:4px;font-size:15px;line-height:22px;color:var(--fg2);white-space:nowrap}
+#va .sort svg{opacity:.5}
+#va .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+#va .card{display:flex;flex-direction:column;padding:6px;border-radius:16px;border:1px solid var(--line2);background:#fff;transition:border-color 200ms,box-shadow 300ms var(--ease),translate 300ms var(--ease)}
+#va .card:hover{border-color:#a9d6fb;translate:0 -4px;box-shadow:0 24px 48px -24px rgb(0 60 120 / .22)}
+#va .cover{position:relative;height:184px;border-radius:10px;overflow:hidden;isolation:isolate}
+#va .cover.p{background:var(--tint-p)}
+#va .cover.s{background:var(--tint-s)}
+#va .cover svg.pc{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+#va .cover .doc{position:absolute;left:20px;right:44px;top:22px;padding:12px 14px;border-radius:8px;background:#fff;box-shadow:0 12px 24px -14px rgb(0 60 120 / .3);
+  font-family:var(--mono);font-size:13px;line-height:20px;color:var(--fg2);white-space:pre-line;height:136px;overflow:hidden;transition:translate 300ms var(--ease)}
+#va .cover .doc::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;background:linear-gradient(rgb(255 255 255 / 0),#fff)}
+#va .card:hover .doc{translate:0 -6px}
+#va .cover .kind{position:absolute;right:12px;top:12px;width:24px;height:24px;display:grid;place-items:center;border-radius:6px;background:#fff;color:var(--blue);box-shadow:0 1px 2px rgb(0 0 0 / .08)}
+#va .card .body{padding:18px 14px 12px;display:flex;flex-direction:column;gap:6px}
+#va .card h3{font-size:18px;line-height:26px;font-weight:500;letter-spacing:-.01em;color:#0b1b2b}
+#va .card .one{font-size:14px;line-height:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#va .card .ft{margin-top:14px;padding-top:12px;border-top:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;gap:12px}
+#va .card .who{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;line-height:20px;color:var(--fg2);white-space:nowrap;overflow:hidden}
+#va .card .who em{font-style:normal;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+#va .card .who .av{width:24px;height:24px;border-radius:5px}
+#va .more{margin-top:32px;display:flex;align-items:center;justify-content:center;gap:16px}
+
+/* ---------- 4 刚刚被帮到：首页滚动带同款 ---------- */
+#va .strip{margin-top:88px;display:flex;flex-direction:column;align-items:center}
+#va .strip .lb{font-size:14px;line-height:20px;letter-spacing:-.14px;color:var(--muted)}
+#va .mq{position:relative;width:100%;margin-top:16px;overflow:hidden;mask-image:linear-gradient(to right,transparent,#000 10%,#000 90%,transparent)}
+#va .mq-t{display:flex;width:max-content;animation:mq 60s linear infinite}
+#va .mq-g{display:flex;flex:none;align-items:center;gap:40px;padding-right:40px;height:56px}
+#va .mq-i{display:inline-flex;align-items:center;gap:10px;white-space:nowrap;font-size:20px;line-height:28px;font-weight:500;letter-spacing:-.02em;color:var(--fg2)}
+#va .mq-i svg{flex:none;color:#52667a;opacity:.8}
+#va .mq-i em{font-style:normal;font-weight:400;color:var(--muted)}
+@keyframes mq{to{transform:translateX(-50%)}}
+
+/* ---------- 5 上传号召：整条蓝带 ---------- */
+#va .call{position:relative;overflow:hidden;isolation:isolate;margin-top:88px;background:var(--blue);color:#fff}
+#va .call canvas.px{inset:0;width:100%;height:100%;z-index:-1;opacity:.95;mask-image:linear-gradient(to right,transparent 30%,#000 70%)}
+#va .call .in{height:360px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
+#va .call h2{font-size:48px;line-height:56px;font-weight:300;letter-spacing:-.03em}
+#va .call p{margin-top:16px;font-size:20px;line-height:28px;letter-spacing:-.025em;color:var(--on-blue)}
+#va .call .acts{margin-top:36px;display:flex;gap:16px}
+#va .fo{height:88px;display:flex;align-items:center;justify-content:space-between}
+#va .fo .l{display:flex;align-items:center;gap:12px;font-size:14px;line-height:20px;color:var(--muted)}
+#va .fo .l i{width:16px;height:16px;border-radius:2px;background:var(--blue)}
+#va .fo nav{display:flex;gap:24px;font-size:14px;line-height:20px;color:var(--fg2)}
+
+@media (prefers-reduced-motion:reduce){
+  #va .cursor,#va .toast,#va .mq-t,#va .rank .tr i{animation:none}
+  #va .card,#va .cover .doc{transition:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>分享页：重做版</h1>
+    <p>三版都不合格，按「多一些形式、质感和品质」重做一版。沿用首页的令牌和组件，把首页值钱的三样搬进内页：会动的四色竖条点阵当主视觉、大块蓝色（2026-12-19 起随首页换成 #0070e0）、像真产品一样的局部（打字光标、方块图标、滚动带）。</p>
+    <div class="vsw" role="tablist" aria-label="切换方案">
+      <button role="tab" data-v="a" aria-selected="true"><b>重做版</b><small>改了什么：主视觉换成正在打字的 Prompt 卡片和动态点阵；加本周最受欢迎蓝色大板、分享者榜、卡片封面、被帮到滚动带、蓝色上传号召</small></button>
+    </div>
+  </header>
+
+  <section class="stage">
+    <div class="win">
+      <div class="bar"><i></i><i></i><i></i><span>TraineeOS 工作台 / v4 / 分享</span><button class="zoomb" id="zoom" type="button">按 100% 查看</button></div>
+      <div class="fit" id="fit">
+        <div class="board" id="va" data-v="a" data-h="2600">
+          <div class="top"><a class="logo" href="#a" aria-label="首页"></a><nav class="nav" aria-label="主导航"></nav><a class="cta" href="#a">上传分享<svg width="12" height="12" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7.5 4L13.5 10L7.5 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>
+
+          <section class="hero">
+            <div class="in">
+              <div>
+                <h1>拿走就能用的<br>Prompt 和 Skill。</h1>
+                <p class="sub">团队里每个人摸索出来的好东西，都放在这里。先看效果，再复制或下载。</p>
+                <div class="search" role="search"></div>
+                <div class="stats">
+                  <div><b class="num">48</b><span>个 Prompt 和 Skill</span></div>
+                  <div><b class="num">31</b><span>位同事本周被帮到</span></div>
+                  <div><b class="num">12</b><span>位分享者</span></div>
+                </div>
+              </div>
+              <div class="scene" aria-label="分享卡片示意">
+                <canvas class="px" data-pal="white" data-seed="5"></canvas>
+                <div class="sheet back">
+                  <div class="hdr"><span class="ico" data-icon="s"></span><div><b>门店经营数据透视</b><span>Skill · 周子航</span></div></div>
+                  <div class="tree">store-pivot/<br>&nbsp;&nbsp;SKILL.md<br>&nbsp;&nbsp;scripts/<em> pivot.py</em><br>&nbsp;&nbsp;examples/<em> 月报.xlsx</em></div>
+                </div>
+                <div class="sheet front">
+                  <div class="hdr"><span class="ico" data-icon="p"></span><div><b>周报三段式</b><span>Prompt · 林晓</span></div></div>
+                  <div class="out" id="typing"></div>
+                  <div class="foot"><span class="mini-btn">复制</span><span class="helped" data-h="23"></span></div>
+                </div>
+                <div class="toast"><svg class="av" data-av="3" viewBox="0 0 32 32" aria-hidden="true"></svg><span><b>周子航</b> 点了帮到我了</span></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="sec in">
+            <div class="sec-h"><h2>本周最受欢迎</h2><p>按「帮到我了」计，同一个人只算一次</p></div>
+            <div class="feat">
+              <article class="blue">
+                <canvas class="px" data-pal="onblue" data-seed="9"></canvas>
+                <div>
+                  <p class="lbl">Prompt · 写作与表达</p>
+                  <h3>周报三段式</h3>
+                  <p class="one">把一周的零散记录整理成三段，五分钟交差。</p>
+                  <div class="by"><svg class="av" data-av="1" viewBox="0 0 32 32" aria-hidden="true"></svg><b>林晓</b><span class="num">帮到 23 位同事</span></div>
+                  <p class="quote">「以前周报写半小时，现在贴进去改两句就行。」<small>周子航 · 12 月 17 日 · 另有 8 条心得</small></p>
+                  <div class="acts"><button class="btn btn-w" type="button"><i></i>复制 Prompt</button><button class="btn btn-o" type="button">看详情</button></div>
+                </div>
+                <div class="paper">
+                  <h4>Prompt 正文</h4>
+                  <div class="out">你是我的周报助手。把下面的工作记录整理成「本周完成 / 下周计划 / 需要支持」三段，每段不超过三条。
+岗位：<span class="var">&#123;&#123;岗位&#125;&#125;</span>
+工作记录：<span class="var">&#123;&#123;本周记录 | textarea&#125;&#125;</span></div>
+                </div>
+              </article>
+              <aside class="board-c">
+                <h3>这周的分享者</h3>
+                <p class="d">谁的分享帮到了最多同事</p>
+                <ul class="rank" id="rank"></ul>
+              </aside>
+            </div>
+          </section>
+
+          <section class="sec in" style="padding-top:88px">
+            <div class="sec-h"><h2>全部分享</h2><p class="num">共 48 个 · 示例数据，人名和数字为预览编写</p></div>
+            <div class="tools">
+              <div style="display:flex;align-items:center;gap:20px;min-width:0">
+                <div class="seg" role="tablist" aria-label="类型"><button class="on" type="button">全部 <span class="n">48</span></button><button type="button">Prompt <span class="n">31</span></button><button type="button">Skill <span class="n">17</span></button></div>
+                <div class="uses" id="uses"></div>
+              </div>
+              <button class="sort" type="button">最多人用<svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 4.5L6 8.5L10 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
+            <div class="grid" id="grid"></div>
+            <div class="more"><button class="btn btn-s" type="button">再看 12 个</button></div>
+          </section>
+
+          <section class="strip">
+            <p class="lb">刚刚被帮到</p>
+            <div class="mq"><div class="mq-t" id="mq"></div></div>
+          </section>
+
+          <section class="call">
+            <canvas class="px" data-pal="onblue" data-seed="21"></canvas>
+            <div class="in">
+              <h2>你摸索出来的好东西，<br>也值得被更多人用上。</h2>
+              <p>Prompt 直接粘贴，Skill 拖进来就能上架，不用审。</p>
+              <div class="acts"><button class="btn btn-w" type="button"><i></i>上传分享</button><button class="btn btn-o" type="button">看看怎么写效果样例</button></div>
+            </div>
+          </section>
+
+          <footer class="in fo">
+            <div class="l"><i></i>TraineeOS 工作台 · 团队 AI 资源分享</div>
+            <nav aria-label="页脚"><a href="#a">分享</a><a href="#a">知识</a><a href="#a">发现</a></nav>
+          </footer>
+        </div>
+      </div>
+    </div>
+    <p class="cap">按 1440 宽设计的电脑版界面，窗口窄时整体等比缩小；点「按 100% 查看」看原尺寸。点阵、打字、滚动带都是动的。</p>
+  </section>
+
+  <section class="notes">
+    <h2>这一版的取舍</h2>
+    <div class="nt">
+      <article class="rec"><h3>重做版</h3><p>得到：首屏右边是「正在被用」的产品画面（Prompt 卡片在打字、点阵在动、同事点了帮到我了），中段一整块蓝把本周最受欢迎的那条和它的正文摆出来，分享者榜用蓝色进度条排名，卡片按类型配淡蓝或淡紫封面和像素纹，底部接首页同款滚动带和蓝色上传号召。放弃：页面变长，筛选退到第三段；标题和号召文案是新写的，调性等你定。</p></article>
+    </div>
+  </section>
+</div>
+<script>
+{
+  const R = [
+    {t:'周报三段式', type:'p', tag:'写作与表达', by:'林晓', h:23, one:'把一周的零散记录整理成三段，五分钟交差。', eff:'本周完成：华东区 3 家门店月度经营复盘，徐汇店坪效环比 +6.2%。\n下周计划：补齐苏州两家店的客流数据。\n需要支持：请区域经理确认新品陈列方案。'},
+    {t:'门店经营数据透视', type:'s', tag:'数据处理', by:'周子航', h:18, one:'丢进门店月报表格，自动出坪效、客单和环比。', eff:'门店　　坪效　　环比\n徐汇店　4,820　+6.2%\n静安店　4,310　−1.8%\n苏州店　3,955　+3.4%'},
+    {t:'PRD 起草助手', type:'p', tag:'产品与设计', by:'陈一鸣', h:15, one:'一句需求扩成带目标、范围和验收标准的 PRD 初稿。', eff:'目标：会员下单后 30 秒内收到积分到账提醒。\n范围：小程序、门店收银两个入口。\n验收：提醒送达率 ≥ 98%。'},
+    {t:'英文邮件润色', type:'p', tag:'写作与表达', by:'王思琪', h:12, one:'中文要点进去，出来一封语气得体的英文邮件。', eff:'Hi Daniel,\nThanks for the quick turnaround on the Q4 forecast. Could we align on the store list by Friday?'},
+    {t:'SQL 生成器', type:'s', tag:'编程与开发', by:'刘洋', h:9, one:'用中文描述要查什么，按我们的表结构写出 SQL。', eff:'select store_name,\n  sum(amount) as gmv\nfrom orders\ngroup by store_name;'},
+    {t:'会议纪要整理', type:'s', tag:'办公与自动化', by:'何俊', h:7, one:'飞书妙记文字稿进去，出结论、待办和负责人。', eff:'结论：新品陈列方案下周三前定稿。\n待办：苏州店补客流数据\n—— 刘洋，12 月 23 日'}
+  ];
+  const TAGS = ['写作与表达','调研与分析','数据处理','产品与设计','编程与开发','办公与自动化'];
+  const COLS = ['#ebba00','#a7e66b','#cd99fd','#0070e0'];
+  const ICON = {
+    p:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    s:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8l8-4 8 4-8 4-8-4zM4 8v8l8 4 8-4V8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+  };
+  const small = k => ICON[k].replace('width="20" height="20"', 'width="14" height="14"');
+  const CHECK = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5L8.5 14.5L15.5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CHEV = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 4.5L6 8.5L10 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const SEARCH = '<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="18" cy="18" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M23.5 23.5L30 30" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const avatar = seed => { const r = rng(seed * 7919 + 13); let o = ''; for (let i = 0; i < 9; i++) if (r() > .42 || i === 4) o += `<rect x="${5 + (i%3)*8}" y="${5 + Math.floor(i/3)*8}" width="6" height="6" rx="1" fill="${COLS[Math.floor(r()*4)]}"/>`; return o; };
+  const glyph = i => { const r = rng(i * 31 + 7); let o = ''; for (let k = 0; k < 9; k++) if (r() > .45 || k === 4) o += `<rect x="${(k%3)*5}" y="${Math.floor(k/3)*5}" width="4" height="4" rx=".6" fill="${COLS[i%4]}"/>`; return `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">${o}</svg>`; };
+  const helped = h => `${CHECK}<span class="num">帮到 ${h} 位</span>`;
+
+  const va = document.getElementById('va');
+  va.querySelector('.nav').innerHTML = '<a href="#a">首页</a>' + ['分享','知识','发现'].map(l => `<a href="#a"${l==='分享'?' class="cur" aria-current="page"':''}>${l}${CHEV}</a>`).join('');
+  va.querySelector('.search').innerHTML = `${SEARCH}<span class="car">›</span><span class="ph">搜索 Prompt 或 Skill，试试「周报」<span class="cursor"></span></span>`;
+  va.querySelectorAll('[data-icon]').forEach(e => e.innerHTML = ICON[e.dataset.icon]);
+  va.querySelectorAll('[data-av]').forEach(e => e.innerHTML = avatar(+e.dataset.av));
+  va.querySelectorAll('.helped[data-h]').forEach(e => e.innerHTML = helped(e.dataset.h));
+
+  const people = [['林晓','3 个分享',31],['周子航','2 个分享',18],['陈一鸣','2 个分享',17],['王思琪','1 个分享',12],['赵可','1 个分享',11],['刘洋','2 个分享',9]];
+  document.getElementById('rank').innerHTML = people.map(([n,w,h],i) => `<li><svg class="av" viewBox="0 0 32 32" aria-hidden="true">${avatar(i+1)}</svg><div><div class="nm">${n}<em>${w}</em></div><div class="tr"><i style="width:${Math.round(h/31*100)}%;animation-delay:${i*80}ms"></i></div></div><span class="n">${h}</span></li>`).join('');
+  document.getElementById('uses').innerHTML = TAGS.slice(0,4).map((t,i) => `<button class="chip" type="button">${glyph(i)}${t}</button>`).join('') + `<button class="chip" type="button">更多${CHEV}</button>`;
+
+  const cover = (r, i) => {
+    const g = rng(i * 97 + 3); let o = '';
+    for (let y = 0; y < 26; y++) for (let x = 0; x < 52; x++) {
+      const v = Math.sin(x * .21 + i) * Math.cos(y * .29 - i) + (g() - .5) * .9 + (x / 52) * .9 - .45;
+      if (v < .55) continue;
+      const t = v < .8 ? 0 : v < 1.05 ? 1 : v < 1.3 ? 2 : 3, w = [.6,2.4,3.5,4.7][t];
+      o += `<rect x="${(x*7.14 + 3.57 - w/2).toFixed(1)}" y="${(y*7.14 + .3).toFixed(1)}" width="${w}" height="6.5" rx="${t ? (w*.44).toFixed(1) : 0}" fill="${COLS[t]}" opacity="${t === 3 ? .9 : .55}"/>`;
+    }
+    return `<svg class="pc" viewBox="0 0 372 186" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${o}</svg>`;
+  };
+  document.getElementById('grid').innerHTML = R.map((r,i) => `
+    <a class="card" href="#a">
+      <div class="cover ${r.type}">${cover(r,i)}<div class="doc">${r.eff}</div><span class="kind">${small(r.type)}</span></div>
+      <div class="body">
+        <h3>${r.t}</h3><p class="one">${r.one}</p>
+        <div class="ft"><span class="who"><svg class="av" viewBox="0 0 32 32" aria-hidden="true">${avatar((people.findIndex(p => p[0]===r.by) + 1) || i + 3)}</svg>${r.by}<em>· ${r.type==='p'?'Prompt':'Skill'} · ${r.tag}</em></span><span class="helped">${helped(r.h)}</span></div>
+      </div>
+    </a>`).join('');
+  const feed = [['周子航','周报三段式'],['孙悦','PRD 起草助手'],['何俊','门店经营数据透视'],['许诺','英文邮件润色'],['赵可','SQL 生成器'],['王思琪','会议纪要整理'],['刘洋','周报三段式'],['陈一鸣','用户访谈提纲']];
+  // 图标路径取自 Lucide 1.59.0（ISC License，Copyright (c) 2026 Lucide Icons and Contributors，许可证原文见 web/src/v4/resourceIcons.tsx）
+  const RES_ICON = {"周报三段式": "M8 2v3M16 2v3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 9h18M9 15l2 2 4-4", "PRD 起草助手": "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 9H8M16 13H8M16 17H8", "门店经营数据透视": "M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3", "英文邮件润色": "M22 7l-8.991 5.727a2 2 0 0 1-2.009 0L2 7M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "SQL 生成器": "M3 5a9 3 0 1 0 18 0a9 3 0 1 0-18 0M3 5V19A9 3 0 0 0 21 19V5M3 12A9 3 0 0 0 21 12", "会议纪要整理": "M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4M2 6h4M2 10h4M2 14h4M2 18h4M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z", "用户访谈提纲": "M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"};
+  const resIcon = n => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${RES_ICON[n]}"/></svg>`;
+  const grp = '<div class="mq-g">' + feed.map(([a,b]) => `<span class="mq-i">${resIcon(b)}${a}<em>用上了</em>${b}</span>`).join('') + '</div>';
+  document.getElementById('mq').innerHTML = grp + grp.replace('class="mq-g"', 'class="mq-g" aria-hidden="true"');
+
+  // 主视觉 Prompt 卡片：逐字打出效果样例，打完停一会儿再来
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const typing = document.getElementById('typing');
+  const full = R[0].eff;
+  if (reduce) typing.innerHTML = full.replace(/\n/g, '<br>');
+  else {
+    let n = 0;
+    const tick = () => {
+      n = n > full.length + 40 ? 0 : n + 1;
+      typing.innerHTML = full.slice(0, Math.min(n, full.length)).replace(/\n/g, '<br>') + '<span class="cursor"></span>';
+      setTimeout(tick, n === 0 ? 400 : 45);
+    };
+    tick();
+  }
+
+  // 点阵：照首页的四档竖条，几团光斑缓慢漂移
+  const PAL = { white: ['#ebba00','#a7e66b','#cd99fd','#0070e0'], onblue: ['#6cbcff','#a7e66b','#cd99fd','#ffffff'] };
+  const WID = [.0825,.33,.495,.66], C = 1 / .14;
+  va.querySelectorAll('canvas.px').forEach(cv => {
+    const ctx = cv.getContext('2d'); if (!ctx) return;
+    const pal = PAL[cv.dataset.pal], r = rng(+cv.dataset.seed);
+    let W = 0, H = 0;
+    let lastT = 0;
+    const size = () => { const d = devicePixelRatio || 1; W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; ctx.setTransform(d,0,0,d,0,0); draw(lastT); };
+    const blobs = Array.from({length: 5}, () => ({x: r(), y: r(), rx: 50 + r()*70, ry: 22 + r()*30, sx: (r()-.5)*.00004, ph: r()*6}));
+    const draw = t => {
+      lastT = t;
+      ctx.clearRect(0,0,W,H);
+      for (let cx = 0; cx < W / C; cx++) for (let cy = 0; cy < H / C; cy++) {
+        const px = cx * C + C/2, py = cy * C + C/2;
+        let v = 0;
+        for (const b of blobs) {
+          const bx = ((b.x + t*b.sx) % 1 + 1) % 1 * W, by = (b.y + Math.sin(t*.0004 + b.ph)*.08) * H;
+          const k = Math.exp(-(((px-bx)/b.rx)**2 + ((py-by)/b.ry)**2)) * (.8 + .35*Math.sin(t*.0012 + b.ph + cx*.15));
+          if (k > v) v = k;
+        }
+        if (v < .2) continue;
+        const ti = v < .4 ? 0 : v < .6 ? 1 : v < .8 ? 2 : 3, w = Math.max(.7, WID[ti]*C);
+        ctx.globalAlpha = cv.dataset.pal === 'white' && ti < 3 ? .7 : 1;
+        ctx.fillStyle = pal[ti];
+        ctx.beginPath(); ctx.roundRect(px - w/2, cy*C + C*.045, w, C*.91, ti ? w*.44 : 0); ctx.fill();
+      }
+    };
+    size(); addEventListener('resize', size);
+    if (reduce) draw(0);
+    else { let last = 0; const loop = t => { if (t - last > 33) { draw(t); last = t; } requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+  });
+
+  // 画板高度按内容量
+  const measure = () => { va.style.height = 'auto'; const h = va.scrollHeight; va.style.height = ''; va.setAttribute('data-h', Math.ceil(h)); dispatchEvent(new Event('resize')); };
+  measure();
+  document.fonts?.ready.then(measure);
+}
+(function(){
+  var root=document.documentElement, fit=document.getElementById("fit"), zoom=document.getElementById("zoom");
+  var tabs=[].slice.call(document.querySelectorAll(".vsw [data-v]")), boards=[].slice.call(document.querySelectorAll(".board"));
+  var full=false, cur="a";
+  function boardH(b){ return parseInt(b.getAttribute("data-h")||"900",10); }
+  function scale(){
+    var b=document.getElementById("v"+cur);
+    fit.style.setProperty("--h",boardH(b)+"px");
+    var s=(full||root.classList.contains("bare"))?1:Math.min(1,fit.clientWidth/1440);
+    root.style.setProperty("--s",s.toFixed(4));
+  }
+  function show(v){
+    if(!document.getElementById("v"+v)) return;
+    cur=v;
+    tabs.forEach(function(t){t.setAttribute("aria-selected",String(t.dataset.v===v));});
+    boards.forEach(function(b){b.hidden=b.dataset.v!==v;});
+    scale();
+  }
+  function fromHash(){
+    var h=location.hash.replace("#","");
+    var m=/^bare-([abc])$/.exec(h);
+    root.classList.toggle("bare",!!m);
+    show(m?m[1]:(/^[abc]$/.test(h)?h:cur));
+  }
+  tabs.forEach(function(t){t.addEventListener("click",function(){ show(t.dataset.v); try{history.replaceState(null,"","#"+t.dataset.v);}catch(e){} });});
+  zoom.addEventListener("click",function(){ full=!full; fit.classList.toggle("full",full); zoom.textContent=full?"适应窗口":"按 100% 查看"; scale(); });
+  window.addEventListener("resize",scale);
+  window.addEventListener("hashchange",fromHash);
+  fromHash();
+})();
+</script>
+</body>
+</html>
