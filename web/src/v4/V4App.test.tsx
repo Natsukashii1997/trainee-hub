@@ -155,7 +155,7 @@ describe('分享列表', () => {
     await screen.findByRole('link', { name: '周报助手' });
     click('Skill');
     expect(await screen.findByText('没有符合条件的资源。')).toBeTruthy();
-    click('数据处理');
+    fireEvent.click(await screen.findByRole('button', { name: '数据处理' }));
     type('搜索资源', ' 周报 ');
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(decodeURIComponent(calls.at(-1)!.path)).toBe('/resources?type=skill&tag=数据处理&q=周报'));
@@ -216,7 +216,7 @@ describe('上传', () => {
     await screen.findByRole('heading', { name: '上传分享' });
     fill();
     type('效果样例：输出', '结论在前');
-    click('调研与分析');
+    fireEvent.click(await screen.findByRole('button', { name: '调研与分析' }));
     click('上传并发布');
     expect(await screen.findByText('已发布，全员可见')).toBeTruthy();
     expect(sent('POST', '/resources')[0].body).toEqual({
