@@ -1,13 +1,14 @@
 // 飞书网页登录（PRD v4.0 第 6 节；issue #106）：OAuth 授权码 + PKCE。
 // 接口依据飞书开放平台文档（2026-12-18 读取）：
 //   授权页  GET  https://accounts.feishu.cn/open-apis/authen/v1/authorize（client_id、response_type=code、redirect_uri、state、code_challenge）
-//   换令牌  POST https://accounts.feishu.cn/oauth/v3/token（grant_type=authorization_code、client_id、client_secret、code、redirect_uri、code_verifier；响应字段在顶层）
+//   换令牌  POST https://open.feishu.cn/open-apis/authen/v2/oauth/token（grant_type=authorization_code、client_id、client_secret、code、redirect_uri、code_verifier；响应字段在顶层）
 //   用户信息 GET https://open.feishu.cn/open-apis/authen/v1/user_info（Bearer user_access_token；字段在 data 里）
 // 凭据只从环境变量读，不进仓库；令牌只在内存里用一次，不存库、不写日志。
 import { createHash, randomBytes } from 'node:crypto';
 
 export const AUTHORIZE_URL = 'https://accounts.feishu.cn/open-apis/authen/v1/authorize';
-export const TOKEN_URL = 'https://accounts.feishu.cn/oauth/v3/token';
+// 授权页带 PKCE 时，飞书文档要求换令牌暂时搭配 v2；用 v3 会报 20049（PKCE 校验失败，2026-12-21 真实登录实测，docs/飞书登录.md）
+export const TOKEN_URL = 'https://open.feishu.cn/open-apis/authen/v2/oauth/token';
 export const USER_INFO_URL = 'https://open.feishu.cn/open-apis/authen/v1/user_info';
 
 export interface FeishuConfig {

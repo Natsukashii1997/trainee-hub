@@ -8,7 +8,7 @@ import { EditInfo, NewResource, NewVersion } from './Editor';
 import { V4Soon } from './HomeV4';
 import Login from './Login';
 import Mine from './Mine';
-import { rememberReturn, useV4, V4Provider } from './session';
+import { forgetReturn, rememberReturn, useV4, V4Provider } from './session';
 import Share from './Share';
 import { TopNav } from './TopNav';
 import './v4.css';
@@ -33,12 +33,13 @@ export default function V4App() {
   );
 }
 
-/** 门口：没登录先记下要去哪，再转去登录页 */
+/** 门口：没登录（或登录过期）先记下要去哪，再转去登录页；自己退出的不记 */
 function Gate() {
-  const { status, error, refresh } = useV4();
+  const { status, error, left, refresh } = useV4();
   const { pathname, search } = useLocation();
   if (status === 'anon') {
-    rememberReturn(pathname + search);
+    if (left) forgetReturn();
+    else rememberReturn(pathname + search);
     return <Navigate to="/v4/login" replace />;
   }
   return (

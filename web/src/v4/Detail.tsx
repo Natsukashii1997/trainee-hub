@@ -9,7 +9,7 @@ import { useAct, useLoad } from './session';
 export default function Detail() {
   const { id = '' } = useParams();
   const load = useLoad(() => fetchResource(id), [id]);
-  return <Loaded load={load}>{r => <DetailBody resource={r} onChange={load.setData} />}</Loaded>;
+  return <Loaded load={load} back>{r => <DetailBody resource={r} onChange={load.setData} />}</Loaded>;
 }
 
 function DetailBody({ resource: r, onChange }: { resource: ResourceDetail; onChange: (change: (old: ResourceDetail) => ResourceDetail) => void }) {

@@ -2,7 +2,8 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { fetchMe, logout, type Me, messageOf, V4Error } from './api';
 
-type Session = { status: 'loading' | 'in' | 'anon' | 'error'; me: Me | null; error: string };
+/** left：自己点的退出。下一个登录的可能是别人，不送回上一个人的页面 */
+type Session = { status: 'loading' | 'in' | 'anon' | 'error'; me: Me | null; error: string; left?: boolean };
 interface Ctx extends Session {
   refresh: () => Promise<void>;
   /** 取数时发现登录过期：转成未登录，由门口送去登录页 */
@@ -17,6 +18,7 @@ export const useV4 = () => useContext(SessionContext)!;
 /** 登录后要回到的页面；只认站内 v4 地址 */
 const RETURN_KEY = 'v4.return';
 export const rememberReturn = (path: string) => sessionStorage.setItem(RETURN_KEY, path);
+export const forgetReturn = () => sessionStorage.removeItem(RETURN_KEY);
 export function returnPath(): string {
   const p = sessionStorage.getItem(RETURN_KEY) ?? '';
   return p.startsWith('/v4/') && !p.startsWith('/v4/login') ? p : '/v4/share';
@@ -48,7 +50,7 @@ export function V4Provider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     try {
       await logout();
-      setSession(ANON);
+      setSession({ ...ANON, left: true });
     } catch (e) {
       say(`没退出成功：${messageOf(e)}`);
     }

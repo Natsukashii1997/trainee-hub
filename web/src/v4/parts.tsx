@@ -4,13 +4,16 @@ import { Link } from 'react-router-dom';
 import { type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
 import { useAct } from './session';
 
-/** 取数的三种样子：加载中、出错可重试、有数据 */
-export function Loaded<T>({ load, children }: { load: { data: T | null; error: string; reload: () => Promise<void> }; children: (data: T) => ReactNode }) {
+/** 取数的三种样子：加载中、出错可重试（back：再给一个回分享页的出口）、有数据 */
+export function Loaded<T>({ load, children, back }: { load: { data: T | null; error: string; reload: () => Promise<void> }; children: (data: T) => ReactNode; back?: boolean }) {
   if (load.error) {
     return (
       <div className="v4-state" role="alert">
         <p>{load.error}</p>
-        <button type="button" className="v4-btn-s" onClick={() => void load.reload()}>重试</button>
+        <div className="v4-row">
+          <button type="button" className="v4-btn-s" onClick={() => void load.reload()}>重试</button>
+          {back && <Link className="v4-btn-s" to="/v4/share">去分享页</Link>}
+        </div>
       </div>
     );
   }

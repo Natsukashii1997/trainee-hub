@@ -111,6 +111,16 @@ describe('登录', () => {
     expect(me).toBeNull();
     view.unmount();
 
+    // 自己退出的，下一个登录的人不被送到上一个人的页面；登录过期的才送回原处（上一条测过）
+    me = LIN;
+    const again = open('/v4/share/gone');
+    expect((await screen.findByRole('link', { name: '去分享页' })).getAttribute('href')).toBe('/v4/share');
+    click('账号：林夏');
+    click('退出登录');
+    fireEvent.click(await screen.findByRole('button', { name: '周颖（管理者）' }));
+    await waitFor(() => expect(where()).toBe('/v4/share'));
+    again.unmount();
+
     let down = true;
     override = () => (down ? { status: 502, body: {} } : undefined);
     me = LIN;
