@@ -1,0 +1,56 @@
+# 服务器上的反向代理，装到 /etc/caddy/Caddyfile（docs/部署.md）。
+# 平时只有本机预览口和 80 端口的 404；对外开放时把 public.caddy 放进 /etc/caddy/sites/。
+(trainee_hub) {
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+		-Server
+	}
+	request_body {
+		max_size 16MB
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:5325
+	}
+	handle /assets/* {
+		root * /srv/trainee-hub/current/dist
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	# v4 是现在的产品；根地址和 v3 的旧页面都送到 v4 首页
+	@v4 path /v4 /v4/*
+	handle @v4 {
+		root * /srv/trainee-hub/current/dist
+		header Cache-Control no-cache
+		rewrite * /index.html
+		file_server
+	}
+	handle {
+		root * /srv/trainee-hub/current/dist
+		@file {
+			file
+			not path / /index.html
+		}
+		handle @file {
+			file_server
+		}
+		handle {
+			redir * /v4 302
+		}
+	}
+}
+
+# 本机预览：ssh -L 5330:127.0.0.1:5330 后在自己电脑上打开 http://127.0.0.1:5330/v4
+http://127.0.0.1:5330 {
+	bind 127.0.0.1
+	import trainee_hub
+}
+
+:80 {
+	respond 404
+}
+
+import /etc/caddy/sites/*.caddy

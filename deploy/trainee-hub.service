@@ -1,0 +1,24 @@
+# 后端服务（docs/部署.md）。只监听 127.0.0.1:5325，由 Caddy 转发；系统账号 trainee_hub 对代码目录只读。
+[Unit]
+Description=管培生工作台后端
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+User=trainee_hub
+Group=trainee_hub
+WorkingDirectory=/srv/trainee-hub/current
+Environment=NODE_ENV=production PORT=5325
+EnvironmentFile=/etc/trainee-hub/env
+ExecStart=/opt/node24/bin/node server/src/index.ts
+Restart=on-failure
+RestartSec=5
+MemoryMax=700M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+# 对外开放（ICP 备案通过后才放到 /etc/caddy/sites/）：Caddy 自动申请、续期证书，http 自动跳 https。
+natsukashii.cn {
+	import trainee_hub
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+www.natsukashii.cn {
+	redir https://natsukashii.cn{uri} 301
+}
