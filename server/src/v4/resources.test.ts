@@ -8,7 +8,8 @@ import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
-import { createSession, SESSION_COOKIE, upsertMember } from './session.ts';
+import { changeStatus, createResource, getResource, listCommon, listMine, listPublished, listUnpublished, setFavorite, setHelp } from './resources.ts';
+import { createSession, type Member, SESSION_COOKIE, upsertMember } from './session.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const refused = checkTestUrl(url);
@@ -407,4 +408,51 @@ describe('帮到我了（PRD 5.4，issue #116）', () => {
 test('发现页的 AI 资讯（issue #117）：要登录才给', async () => {
   assert.equal((await call(null, '/api/v4/discover/news')).status, 401);
   assert.equal((await call('bob', '/api/v4/discover/news', 'POST', {})).status, 405);
+});
+
+describe('resources.ts 的现有行为（直接调用，不经路由）', () => {
+  const as = (key: string): Member => ({ id: ids[key], name: `成员${key}`, avatarUrl: null, isAdmin: key === 'admin' }) as Member;
+  const info = (title: string, tags: string[] = []) => ({ title, summary: '基准', tags, original: false });
+  const version = { content: '正文', exampleInput: '', exampleOutput: '样例', changelog: '', package: null };
+  const fails = (p: Promise<unknown>, status: number) => assert.rejects(p, (e: { status?: number }) => e.status === status);
+  const make = (title: string) => createResource(pool, as('alice'), 'prompt', info(title), version);
+
+  test('新建：署名是建的人，第 1 版，记一条 create；标签不对就什么都不留', async () => {
+    const r = await make('基准-新建');
+    assert.deepEqual([r.authorName, r.status, r.version.no, r.isOwner, r.canManage], ['成员alice', 'draft', 1, true, true]);
+    const events = await pool.query('select action, actor_id from resource_event where resource_id = $1', [r.id]);
+    assert.deepEqual(events.rows, [{ action: 'create', actor_id: ids.alice }]);
+    await assert.rejects(createResource(pool, as('alice'), 'prompt', info('基准-坏标签', ['没有这个标签']), version));
+    assert.equal((await pool.query(`select 1 from resource where title = '基准-坏标签'`)).rowCount, 0);
+  });
+
+  test('草稿：所有者和管理者看得到，别人当不存在，也不能收藏', async () => {
+    const { id } = await make('基准-草稿');
+    const seen = await getResource(pool, as('admin'), id);
+    assert.deepEqual([seen.isOwner, seen.canManage], [false, true]);
+    await fails(getResource(pool, as('bob'), id), 404);
+    await fails(setFavorite(pool, as('bob'), id, true), 404);
+  });
+
+  test('下架和恢复：别人不行，所有者能恢复管理者下架的；下架后从收藏里消失，恢复后回来', async () => {
+    const { id } = await make('基准-下架');
+    await changeStatus(pool, as('alice'), id, 'publish');
+    await fails(setHelp(pool, as('alice'), id, ''), 403);
+    await setFavorite(pool, as('bob'), id, true);
+    await setFavorite(pool, as('bob'), id, true);
+    const common = async () => (await listCommon(pool, as('bob'))).filter(r => r.id === id).map(r => r.favorited);
+    assert.deepEqual(await common(), [true]);
+    const listed = async (who: string) => (await listPublished(pool, as(who), { words: ['基准-下架'], limit: 10 })).resources.map(r => [r.favorited, r.canManage]);
+    assert.deepEqual([await listed('bob'), await listed('alice')], [[[true, false]], [[false, true]]]);
+    await fails(changeStatus(pool, as('bob'), id, 'unpublish'), 403);
+    const off = await changeStatus(pool, as('admin'), id, 'unpublish', '过期');
+    assert.deepEqual([off.unpublished?.by, off.unpublished?.reason], ['成员admin', '过期']);
+    assert.deepEqual(await common(), []);
+    assert.ok((await listUnpublished(pool, as('admin'))).some(r => r.id === id));
+    assert.equal((await listMine(pool, as('alice'))).find(r => r.id === id)?.status, 'unpublished');
+    await fails(changeStatus(pool, as('bob'), id, 'restore'), 404);
+    const on = await changeStatus(pool, as('alice'), id, 'restore');
+    assert.deepEqual([on.status, on.unpublished], ['published', null]);
+    assert.deepEqual(await common(), [true]);
+  });
 });
