@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import serverResources from '../../../server/src/v4/resources.ts?raw';
-import { fileNameOf, packageProblem, type ResourceDetail, TAGS } from './api';
+import { fileNameOf, packageProblem, type QaEntry, type ResourceDetail, TAGS } from './api';
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
@@ -140,7 +140,7 @@ describe('登录', () => {
   test('知识、发现页还没做，不登录也能看到占位', async () => {
     me = null;
     open('/v4/knowledge');
-    expect(await screen.findByRole('heading', { name: '知识页还在做' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '知识库页还在做' })).toBeTruthy();
   });
 });
 
@@ -396,6 +396,55 @@ describe('发现（issue #117）', () => {
     open('/v4/discover');
     expect(await screen.findByText('暂时取不到 AIHOT 的内容。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+  });
+});
+
+describe('问答、搜索、管理（issue #119）', () => {
+  const at = '2026-12-21T02:30:00Z';
+  const qa: QaEntry = { id: 'q1', agent: '亚古兽', model: 'gpt', question: '退费流程怎么走', answer: '先提审批', sources: [{ title: '退费手册', url: 'https://example.com/a' }], feedback: 'useless', askedAt: at, resolution: null };
+
+  test('问答记录：筛选进请求；普通成员没有处理结果输入框，管理者能写', async () => {
+    override = c => (c.path.startsWith('/qa?') || c.path === '/qa' ? { body: { entries: [qa] } }
+      : c.path === '/qa/q1/resolution' ? { body: { entry: { ...qa, resolution: { text: c.body.text, by: '周颖', at } } } } : undefined);
+    const member = open('/v4/knowledge/qa');
+    expect((await screen.findByRole('link', { name: '退费手册' })).getAttribute('href')).toBe('https://example.com/a');
+    expect(screen.getByText('AI 回答：亚古兽 · gpt · 12.21 10:30')).toBeTruthy();
+    expect(screen.queryByLabelText('处理结果', { selector: 'input' })).toBeNull();
+    click('答得没用');
+    await waitFor(() => expect(calls.at(-1)!.path).toBe('/qa?filter=useless'));
+    member.unmount();
+    me = ZHOU;
+    open('/v4/knowledge/qa');
+    fireEvent.change(await screen.findByLabelText('处理结果', { selector: 'input' }), { target: { value: '已补进手册' } });
+    click('保存');
+    expect(await screen.findByText('已处理')).toBeTruthy();
+  });
+
+  test('搜索分三组；一组没有也说明', async () => {
+    override = c => (c.path.startsWith('/search') ? { body: { tools: [make()], qa: [] } } : undefined);
+    open('/v4/search?q=周报');
+    expect(within(await screen.findByRole('region', { name: '团队工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: '历史问答' })).getByText('没有相关的问答。')).toBeTruthy();
+    expect(screen.getByRole('region', { name: '企业知识' })).toBeTruthy();
+  });
+
+  test('管理页：普通成员进不去；密钥只显示一次', async () => {
+    const member = open('/v4/admin');
+    expect(await screen.findByText('只有管理者能看这一页。')).toBeTruthy();
+    expect(calls.some(c => c.path.startsWith('/admin'))).toBe(false);
+    member.unmount();
+    me = ZHOU;
+    const key = { id: 'k1', name: '亚古兽', createdBy: '周颖', createdAt: at, lastUsedAt: null, revokedAt: null };
+    override = c => (c.path === '/admin/usage' ? { body: { members: 4, weeks: [{ week: '2026-12-21', opened: 1, uses: 2, helps: 3, published: 4, publishers: 5, asked: 0, useless: 0 }] } }
+      : c.path === '/admin/agent-keys' ? { body: c.method === 'POST' ? { token: 'th_agent_once', keys: [key] } : { keys: [] } } : undefined);
+    open('/v4/admin');
+    expect(await screen.findByText('1（25%）')).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Agent 名字'), { target: { value: '亚古兽' } });
+    click('生成密钥');
+    expect(await screen.findByText('th_agent_once')).toBeTruthy();
+    click('我已保存');
+    expect(screen.queryByText('th_agent_once')).toBeNull();
+    expect(screen.getByRole('button', { name: '停用「亚古兽」的密钥' })).toBeTruthy();
   });
 });
 

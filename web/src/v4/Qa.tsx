@@ -1,0 +1,78 @@
+// v4 问答记录（PRD v4.0 第 5.3 节）：Agent 在飞书里答过的问题，能搜、能只看没用和没答上来的；管理者写处理结果。
+import { type FormEvent, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { fmtDateTime } from '../lib/time';
+import { fetchQa, type QaEntry, resolveQa } from './api';
+import { Empty, Loaded } from './parts';
+import { useAct, useLoad, useV4 } from './session';
+
+const FILTERS = [['', '全部'], ['useless', '答得没用'], ['unanswered', '没答上来']] as const;
+
+export default function Qa() {
+  const [params, setParams] = useSearchParams();
+  const q = params.get('q') ?? '';
+  const filter = params.get('filter') ?? '';
+  const [text, setText] = useState(q);
+  useEffect(() => setText(q), [q]);
+  const load = useLoad(() => fetchQa(q, filter), [q, filter]);
+  const go = (next: { q: string; filter: string }) => setParams({ ...(next.q && { q: next.q }), ...(next.filter && { filter: next.filter }) });
+
+  return (
+    <>
+      <h1 className="v4-h1">问答记录</h1>
+      <form className="v4-find" role="search" onSubmit={(e: FormEvent) => { e.preventDefault(); go({ q: text.trim(), filter }); }}>
+        <input className="v4-input" type="search" aria-label="搜索问题和答案" placeholder="搜索问题和答案" maxLength={100} value={text} onChange={e => setText(e.target.value)} />
+        <button type="submit" className="v4-btn-s primary">搜索</button>
+      </form>
+      <div className="v4-filter" role="group" aria-label="筛选">
+        {FILTERS.map(([value, label]) => <button key={value} type="button" className="v4-chip" aria-pressed={filter === value} onClick={() => go({ q, filter: value })}>{label}</button>)}
+      </div>
+      <Loaded load={load}>
+        {rows => rows.length === 0
+          ? q || filter
+            ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => setParams({})}>清空条件</button>}>没有符合条件的问答。</Empty>
+            : <Empty>还没有问答记录。Agent 在飞书里答过的问题会出现在这里。</Empty>
+          : <QaList entries={rows} onChange={e => load.setData(old => old.map(x => (x.id === e.id ? e : x)))} />}
+      </Loaded>
+    </>
+  );
+}
+
+export function QaList({ entries, onChange }: { entries: QaEntry[]; onChange?: (e: QaEntry) => void }) {
+  const { me } = useV4();
+  return (
+    <ul className="v4-qa">
+      {entries.map(e => (
+        <li key={e.id}>
+          <details>
+            <summary>
+              <span className="v4-qa-q">{e.question}</span>
+              {!e.answer && <span className="v4-badge draft">没答上来</span>}
+              {e.feedback && <span className={`v4-badge${e.feedback === 'useless' ? ' draft' : ''}`}>{e.feedback === 'useful' ? '有用' : '没用'}</span>}
+              {e.resolution && <span className="v4-badge">已处理</span>}
+            </summary>
+            {e.answer && <pre className="v4-pre">{e.answer}</pre>}
+            {e.sources.length > 0 && (
+              <p className="v4-qa-line">来源：{e.sources.map((s, i) => <a key={i} className="v4-link" href={s.url} target="_blank" rel="noreferrer">{s.title}</a>)}</p>
+            )}
+            {e.resolution && <p className="v4-alert">{e.resolution.text}<br /><span className="v4-hint">{e.resolution.by} 处理 · {fmtDateTime(e.resolution.at)}</span></p>}
+            {me?.isAdmin && onChange && <Resolve entry={e} onChange={onChange} />}
+          </details>
+          <p className="v4-hint">{[`${e.answer ? 'AI 回答' : '提问给'}：${e.agent}`, e.model, fmtDateTime(e.askedAt)].filter(Boolean).join(' · ')}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Resolve({ entry, onChange }: { entry: QaEntry; onChange: (e: QaEntry) => void }) {
+  const { busy, act } = useAct();
+  const saved = entry.resolution?.text ?? '';
+  const [text, setText] = useState(saved);
+  return (
+    <form className="v4-help-note" aria-label="处理结果" onSubmit={e => { e.preventDefault(); void act(async () => { onChange(await resolveQa(entry.id, text.trim())); return '处理结果已保存'; }); }}>
+      <input className="v4-input" aria-label="处理结果" placeholder="处理结果，比如已补进哪篇文档" maxLength={2000} value={text} onChange={e => setText(e.target.value)} />
+      <button type="submit" className="v4-btn-s" disabled={busy || text.trim() === saved}>保存</button>
+    </form>
+  );
+}

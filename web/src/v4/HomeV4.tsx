@@ -48,7 +48,7 @@ export default function HomeV4() {
 /** 分享、知识、发现还没做：用同一个顶栏，写明在做 */
 export function V4Soon() {
   const { pathname } = useLocation();
-  const name = pathname.startsWith('/v4/knowledge') ? '知识' : pathname.startsWith('/v4/discover') ? ' GitHub Tidings ' : '分享';
+  const name = pathname.startsWith('/v4/knowledge') ? '知识库' : pathname.startsWith('/v4/discover') ? ' GitHub Tidings ' : '分享';
   return (
     <div className="v4-root v4-screen">
       <div className="v4-stage">

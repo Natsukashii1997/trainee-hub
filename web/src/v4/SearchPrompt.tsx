@@ -1,5 +1,5 @@
 // v4 首页搜索框（#112）：样子照原站「复制指令」那一框——等宽字、蓝色 ›、逐字打出来的提示、蓝色细光标。
-// 没输入、没点进去时显示打字动画：方块光标停在下一个要出现的字上，打完后在末尾闪 8 下；点进去就是普通输入框，回车去分享页搜索。
+// 没输入、没点进去时显示打字动画：方块光标停在下一个要出现的字上，打完后在末尾闪 8 下；点进去就是普通输入框，回车去搜索结果页。
 import { type CSSProperties, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -24,7 +24,7 @@ export function SearchPrompt() {
       onSubmit={e => {
         e.preventDefault();
         const q = value.trim();
-        if (q) navigate(`/v4/share?q=${encodeURIComponent(q)}`);
+        if (q) navigate(`/v4/search?q=${encodeURIComponent(q)}`);
       }}
     >
       {/* 尺寸和线宽照原站那一框的图标：1.6em（27.2px）、40 格画布上 2 格粗 */}
