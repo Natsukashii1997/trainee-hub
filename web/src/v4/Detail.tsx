@@ -2,17 +2,20 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fmtCn, fmtFull } from '../lib/time';
-import { changeStatus, copyText, fetchResource, fetchVersion, type ResourceDetail, type ResourceVersion, sizeText } from './api';
-import { FavoriteButton, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
+import { changeStatus, copyText, fetchResource, fetchVersion, removeHelp, type ResourceDetail, type ResourceVersion, setHelp, sizeText } from './api';
+import FillForm from './FillForm';
+import { FavoriteButton, helpText, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
 import { useAct, useLoad } from './session';
 
 export default function Detail() {
   const { id = '' } = useParams();
   const load = useLoad(() => fetchResource(id), [id]);
-  return <Loaded load={load} back>{r => <DetailBody resource={r} onChange={load.setData} />}</Loaded>;
+  return <Loaded load={load} back>{r => <DetailBody resource={r} onChange={load.setData} reload={load.reload} />}</Loaded>;
 }
 
-function DetailBody({ resource: r, onChange }: { resource: ResourceDetail; onChange: (change: (old: ResourceDetail) => ResourceDetail) => void }) {
+type Change = (change: (old: ResourceDetail) => ResourceDetail) => void;
+
+function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetail; onChange: Change; reload: () => Promise<void> }) {
   const { busy, act } = useAct();
   /** 正在看的旧版本；null = 当前版本 */
   const [old, setOld] = useState<ResourceVersion | null>(null);
@@ -40,12 +43,15 @@ function DetailBody({ resource: r, onChange }: { resource: ResourceDetail; onCha
       {r.status === 'draft' && <p className="v4-alert">这是草稿，其他成员看不到。</p>}
 
       <div className="v4-row">
-        <TakeButton resource={r} primary />
+        <TakeButton resource={r} primary={!r.fillable} />
+        {r.status === 'published' && !r.isOwner && <HelpButton resource={r} onChange={onChange} />}
         <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={on => onChange(old => ({ ...old, favorited: on }))} />
         {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/edit`}>改信息</Link>}
         {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/version`}>发新版本</Link>}
         <StatusActions resource={r} onChange={onChange} />
       </div>
+
+      {r.help.mine && r.status === 'published' && <HelpNote resource={r} onChange={onChange} />}
 
       {old && (
         <p className="v4-alert">
@@ -53,6 +59,9 @@ function DetailBody({ resource: r, onChange }: { resource: ResourceDetail; onCha
           <button type="button" className="v4-link" onClick={() => setOld(null)}>回到当前版本</button>
         </p>
       )}
+
+      {/* 只给当前版本填表；换了版本表单重来 */}
+      {r.fillable && !old && <FillForm key={r.version.no} resource={r} onOutdated={reload} />}
 
       {(v.exampleInput || v.exampleOutput) && (
         <section className="v4-section" aria-label="效果样例">
@@ -82,6 +91,16 @@ function DetailBody({ resource: r, onChange }: { resource: ResourceDetail; onCha
         </section>
       )}
 
+      {(r.help.people > 0 || r.isOwner) && (
+        <section className="v4-section" aria-label="帮到了谁">
+          <h2 className="v4-h2">帮到了谁</h2>
+          <p>{r.help.people === 0 ? '还没有人点「帮到我了」。' : `${r.help.week.people ? helpText(r.help.week) : '本周还没有人点'}，累计 ${r.help.people} 位。`}</p>
+          <ul className="v4-notes">
+            {r.help.notes.map((n, i) => <li key={i}><p>{n.note}</p><p className="v4-hint">{n.name} · {fmtCn(n.at)}</p></li>)}
+          </ul>
+        </section>
+      )}
+
       <section className="v4-section" aria-label="版本记录">
         <h2 className="v4-h2">版本记录</h2>
         <ul className="v4-versions">
@@ -98,8 +117,37 @@ function DetailBody({ resource: r, onChange }: { resource: ResourceDetail; onCha
   );
 }
 
+/** 「帮到我了」（PRD v4.0 第 5.4 节）：点一下算一次，再点撤回 */
+function HelpButton({ resource: r, onChange }: { resource: ResourceDetail; onChange: Change }) {
+  const { busy, act } = useAct();
+  const on = r.help.mine !== null;
+  return (
+    <button type="button" className={`v4-btn-s v4-fav${on ? ' on' : ''}`} disabled={busy} aria-pressed={on}
+      onClick={() => void act(async () => {
+        const next = on ? await removeHelp(r.id) : await setHelp(r.id, '');
+        onChange(() => next);
+        return on ? '已撤回' : '已记下，分享的人能看到';
+      })}>帮到我了</button>
+  );
+}
+
+function HelpNote({ resource: r, onChange }: { resource: ResourceDetail; onChange: Change }) {
+  const { busy, act } = useAct();
+  const saved = r.help.mine?.note ?? '';
+  const [note, setNote] = useState(saved);
+  return (
+    <form className="v4-help-note" aria-label="留一句心得" onSubmit={e => {
+      e.preventDefault();
+      void act(async () => { const next = await setHelp(r.id, note.trim()); onChange(() => next); return '心得已保存'; });
+    }}>
+      <input className="v4-input" aria-label="心得（可不填）" placeholder="留一句心得（可不填），比如用在哪、省了多久" maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
+      <button type="submit" className="v4-btn-s" disabled={busy || note.trim() === saved}>保存心得</button>
+    </form>
+  );
+}
+
 /** 上架（所有者）、下架和恢复（所有者或管理者）；下架先展开一行，写原因再确认 */
-function StatusActions({ resource: r, onChange }: { resource: ResourceDetail; onChange: (change: (old: ResourceDetail) => ResourceDetail) => void }) {
+function StatusActions({ resource: r, onChange }: { resource: ResourceDetail; onChange: Change }) {
   const { busy, act } = useAct();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');

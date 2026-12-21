@@ -1,13 +1,15 @@
 // v4 我的资源（issue #114）：我上传的（含草稿和已下架）、我的常用（收藏在前，其次最近取用）；管理者多一栏全部已下架。
 import { Link, useSearchParams } from 'react-router-dom';
-import { changeStatus, fetchCommon, fetchMine, fetchUnpublished } from './api';
-import { Empty, Loaded, ResourceCard } from './parts';
+import { changeStatus, fetchCommon, fetchMine, fetchUnpublished, type Help, type ResourceSummary } from './api';
+import { Empty, helpText, Loaded, ResourceCard } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
+type Rows = { resources: ResourceSummary[]; helped?: Help['week'] };
+const rowsOf = (load: () => Promise<ResourceSummary[]>) => async (): Promise<Rows> => ({ resources: await load() });
 const TABS = {
-  mine: { label: '我上传的', load: fetchMine, empty: '你还没有上传过资源。' },
-  common: { label: '我的常用', load: fetchCommon, empty: '收藏或取用过的资源会出现在这里。' },
-  unpublished: { label: '全部已下架', load: fetchUnpublished, empty: '没有已下架的资源。' },
+  mine: { label: '我上传的', load: fetchMine as () => Promise<Rows>, empty: '你还没有上传过资源。' },
+  common: { label: '我的常用', load: rowsOf(fetchCommon), empty: '收藏或取用过的资源会出现在这里。' },
+  unpublished: { label: '全部已下架', load: rowsOf(fetchUnpublished), empty: '没有已下架的资源。' },
 } as const;
 type Tab = keyof typeof TABS;
 
@@ -31,27 +33,31 @@ export default function Mine() {
 function TabList({ tab }: { tab: Tab }) {
   const load = useLoad(TABS[tab].load, [tab]);
   const { busy, act } = useAct();
+  const change = (next: (old: ResourceSummary[]) => ResourceSummary[]) => load.setData(old => ({ ...old, resources: next(old.resources) }));
   return (
     <Loaded load={load}>
-      {rows => rows.length === 0 ? (
+      {({ resources: rows, helped }) => rows.length === 0 ? (
         <Empty action={tab === 'mine'
           ? <Link className="v4-btn-s primary" to="/v4/share/new">上传一个</Link>
           : tab === 'common' ? <Link className="v4-btn-s primary" to="/v4/share">逛逛分享</Link> : undefined}>{TABS[tab].empty}</Empty>
       ) : (
+        <>
+        {helped && helped.people > 0 && <p className="v4-lead">你分享的资源{helpText(helped)}</p>}
         <div className="v4-grid">
           {rows.map(r => (
             <ResourceCard key={r.id} resource={r} showStatus={tab === 'mine' || r.status !== 'published'}
-              onFavorite={on => load.setData(old => old.map(x => (x.id === r.id ? { ...x, favorited: on } : x)))}
+              onFavorite={on => change(old => old.map(x => (x.id === r.id ? { ...x, favorited: on } : x)))}
               extra={tab === 'unpublished' && (
                 <button type="button" className="v4-btn-s" disabled={busy} aria-label={`恢复上架「${r.title}」`}
                   onClick={() => void act(async () => {
                     await changeStatus(r.id, 'restore');
-                    load.setData(old => old.filter(x => x.id !== r.id));
+                    change(old => old.filter(x => x.id !== r.id));
                     return `「${r.title}」已恢复上架`;
                   })}>恢复上架</button>
               )} />
           ))}
         </div>
+        </>
       )}
     </Loaded>
   );

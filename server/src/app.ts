@@ -8,6 +8,7 @@ import { DEMO_COOKIE } from './demo.ts';
 import { currentMigration } from './migrate.ts';
 import { runView } from './views/index.ts';
 import { type FeishuClient, type FeishuConfig, httpFeishuClient, readFeishuConfig } from './v4/feishu.ts';
+import { createNews, type News } from './v4/news.ts';
 import { handleV4 } from './v4/router.ts';
 import { calculateWorkday, createWorkdayCalendarEntry, deleteWorkdayCalendarEntry, listWorkdayCalendar, updateWorkdayCalendarEntry } from './workdayCalendar.ts';
 
@@ -105,6 +106,8 @@ export interface AppOptions {
   demo?: boolean;
   /** v4.0 飞书登录：默认读环境变量、用真实飞书接口；测试里换替身 */
   feishu?: { client?: FeishuClient; config?: FeishuConfig | null };
+  /** v4.0 发现页的 AI 资讯：默认取 aihot.news；测试里换替身 */
+  news?: News;
 }
 
 export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server {
@@ -112,6 +115,7 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
   const v4 = {
     demo,
     feishu: options.feishu?.client ?? httpFeishuClient,
+    news: options.news ?? createNews(),
     config: options.feishu && 'config' in options.feishu ? options.feishu.config ?? null : readFeishuConfig(process.env),
   };
   return http.createServer(async (req, res) => {

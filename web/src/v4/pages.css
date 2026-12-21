@@ -97,3 +97,24 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-drop:hover, .v4-drop.over { background: var(--v4-hover); border-color: var(--v4-sky); }
 .v4-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .v4-form > .v4-row { margin-top: 28px; }
+
+/* 填表、帮到我了、Skill 包信息（issue #116） */
+.v4-fill-actions { margin-top: 20px; }
+.v4-result { margin-top: 24px; }
+.v4-vars { margin-top: 8px; }
+.v4-help-note { margin-top: 12px; display: flex; gap: 8px; max-width: 560px; }
+.v4-notes { margin: 8px 0 0; padding: 0; list-style: none; }
+.v4-notes li { padding: 12px 0; border-bottom: 1px solid var(--v4-line); font-size: 15px; line-height: 23px; overflow-wrap: anywhere; }
+.v4-package { margin-top: 10px; font-size: 14px; line-height: 22px; color: var(--v4-fg-2); overflow-wrap: anywhere; }
+.v4-package summary { cursor: pointer; }
+.v4-package ul { margin: 6px 0 0; padding-left: 20px; max-height: 220px; overflow-y: auto; }
+
+/* 发现（issue #117） */
+.v4-news { max-width: 840px; margin: 8px 0 0; padding: 0; list-style: none; }
+.v4-news li { padding: 18px 0; border-bottom: 1px solid var(--v4-line); font-size: 15px; line-height: 24px; color: var(--v4-fg-2); overflow-wrap: anywhere; }
+.v4-news-title { margin-bottom: 4px; font-size: 17px; line-height: 26px; font-weight: 500; color: var(--v4-title); }
+.v4-news-title a:hover, .v4-news-date a:hover { color: var(--v4-blue); }
+.v4-news li .v4-hint { margin-top: 6px; }
+.v4-news-original { margin-left: 12px; }
+.v4-news-date { margin-top: 24px; }
+.v4-news-lead { font-weight: 500; color: var(--v4-title); }

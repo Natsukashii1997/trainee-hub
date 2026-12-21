@@ -3,8 +3,8 @@ import type http from 'node:http';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
 import {
-  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getResource, getVersion, listCommon, listMine, listPublished, listUnpublished,
-  type ResourceInput, setFavorite, TAGS, useResource, type VersionInput,
+  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getResource, getVersion, helpedThisWeek, listCommon, listMine, listPublished,
+  listUnpublished, removeHelp, type ResourceInput, setFavorite, setHelp, TAGS, useResource, type VersionInput,
 } from './resources.ts';
 import type { Member } from './session.ts';
 import { downloadHeaders, parsePackage } from './skillPackage.ts';
@@ -81,6 +81,7 @@ const ROUTES: [string, RegExp][] = [
   ['one', new RegExp(`^/api/v4/resources/${ID}$`)],
   ['action', new RegExp(`^/api/v4/resources/${ID}/(publish|unpublish|restore|edit|versions|use|download)$`)],
   ['version', new RegExp(`^/api/v4/resources/${ID}/versions/(\\d{1,6})$`)],
+  ['help', new RegExp(`^/api/v4/resources/${ID}/help$`)],
   ['favorite', new RegExp(`^/api/v4/favorites/${ID}$`)],
 ];
 
@@ -129,7 +130,7 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
         break;
       case 'mine':
         allow('GET');
-        send(res, 200, { resources: await listMine(pool, member) });
+        send(res, 200, { resources: await listMine(pool, member), helped: await helpedThisWeek(pool, member) });
         break;
       case 'latest':
         allow('GET');
@@ -150,6 +151,10 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
       case 'version':
         allow('GET');
         send(res, 200, { version: await getVersion(pool, member, id, Number(match[2])) });
+        break;
+      case 'help':
+        allow('PUT', 'DELETE');
+        send(res, 200, { resource: method === 'PUT' ? await setHelp(pool, member, id, text(await bodyOf(req), 'note', '心得', 500, false)) : await removeHelp(pool, member, id) });
         break;
       case 'favorite':
         allow('PUT', 'DELETE');

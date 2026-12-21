@@ -1,7 +1,7 @@
 // v4 页面共用的小件（issue #114）：加载与空状态、标签、收藏、取用、资源卡片。
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
+import { type Help, type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
 import { useAct } from './session';
 
 /** 取数的三种样子：加载中、出错可重试（back：再给一个回分享页的出口）、有数据 */
@@ -24,6 +24,8 @@ export function Loaded<T>({ load, children, back }: { load: { data: T | null; er
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return <div className="v4-state"><p>{children}</p>{action}</div>;
 }
+
+export const helpText = (week: Help['week']) => `本周帮助了 ${week.people} 位同事${week.noted ? `，其中 ${week.noted} 位留了心得` : ''}`;
 
 export const TypeBadge = ({ type }: { type: ResourceType }) => <span className="v4-badge">{TYPE_TEXT[type]}</span>;
 export const StatusBadge = ({ status }: { status: ResourceStatus }) => <span className={`v4-badge ${status}`}>{STATUS_TEXT[status]}</span>;
@@ -66,9 +68,10 @@ export function ResourceCard({ resource: r, onFavorite, showStatus, extra }: {
       <h2 className="v4-card-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
       <p className="v4-card-sum">{r.summary}</p>
       {r.example && <div className="v4-card-example"><p className="v4-card-label">效果样例</p><p className="v4-card-text">{r.example}</p></div>}
-      <p className="v4-card-meta">{[r.authorName, ...r.tags].join(' · ')}</p>
+      <p className="v4-card-meta">{[r.authorName, ...r.tags, r.helpCount > 0 && `帮到 ${r.helpCount} 人`].filter(Boolean).join(' · ')}</p>
       <div className="v4-row">
         <TakeButton resource={r} />
+        {r.fillable && <Link className="v4-btn-s" to={`/v4/share/${r.id}`} aria-label={`填表使用「${r.title}」`}>填表</Link>}
         <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={onFavorite} />
         {extra}
       </div>

@@ -28,6 +28,10 @@ export interface ResourceSummary {
   favorited: boolean;
   /** 当前版本效果样例（输出）的开头一段，可能为空 */
   example: string;
+  /** Prompt 正文里有变量，能填表生成 */
+  fillable: boolean;
+  /** 点过「帮到我了」的人数 */
+  helpCount: number;
   isOwner: boolean;
   canManage: boolean;
 }
@@ -40,9 +44,18 @@ export interface ResourceVersion {
   createdAt: string;
   package: { name: string; size: number; sha256: string } | null;
 }
+export interface Help {
+  people: number;
+  /** 北京时间周一以来：多少人点过、其中多少人留了心得 */
+  week: { people: number; noted: number };
+  /** 我点过没有；null = 没点过 */
+  mine: { note: string } | null;
+  notes: { name: string; note: string; at: string }[];
+}
 export interface ResourceDetail extends ResourceSummary {
   version: ResourceVersion;
   versions: { no: number; changelog: string; createdAt: string }[];
+  help: Help;
   /** 已下架时：谁、什么时候、为什么 */
   unpublished: { by: string; reason: string; at: string } | null;
 }
@@ -96,7 +109,8 @@ export function fetchResources(filter: { type?: string; tag?: string; q?: string
   for (const [k, v] of Object.entries(filter)) if (v) qs.set(k, v);
   return list(`/resources${qs.size ? `?${qs}` : ''}`);
 }
-export const fetchMine = () => list('/resources/mine');
+/** 我上传的，外加它们本周帮到几位同事 */
+export const fetchMine = () => json<{ resources: ResourceSummary[]; helped: Help['week'] }>('/resources/mine');
 export const fetchCommon = () => list('/me/common');
 export const fetchUnpublished = () => list('/admin/unpublished');
 export const fetchResource = (id: string) => one(`/resources/${id}`);
@@ -106,7 +120,15 @@ export const createResource = (type: ResourceType, info: InfoInput, version: Ver
 export const editResource = (id: string, info: InfoInput) => one(`/resources/${id}/edit`, 'POST', info);
 export const addVersion = (id: string, version: VersionInput) => json<{ version: { no: number } }>(`/resources/${id}/versions`, 'POST', version);
 export const changeStatus = (id: string, action: 'publish' | 'unpublish' | 'restore', reason = '') => one(`/resources/${id}/${action}`, 'POST', { reason });
+export const setHelp = (id: string, note: string) => one(`/resources/${id}/help`, 'PUT', { note });
+export const removeHelp = (id: string) => one(`/resources/${id}/help`, 'DELETE');
 export const setFavorite = (id: string, on: boolean) => json(`/favorites/${id}`, on ? 'PUT' : 'DELETE');
+
+export interface NewsItem { id: string; title: string; summary: string; source: string; aihot: string; original: string; publishedAt: string | null }
+export interface Daily { date: string; aihot: string; lead: { title: string; text: string } | null; sections: { label: string; items: NewsItem[] }[] }
+/** 后端缓存的一份：failed = 最近一次没更新成功，data 是上次的内容（一次都没成功过就是 null） */
+export interface Feed<T> { data: T | null; checkedAt: string | null; failed: boolean }
+export const fetchNews = () => json<{ selected: Feed<NewsItem[]>; daily: Feed<Daily> }>('/discover/news');
 
 /** 从下载响应头取文件名：优先 UTF-8 那份 */
 export function fileNameOf(disposition: string | null): string {
@@ -137,6 +159,9 @@ export async function takeResource(r: { id: string; type: ResourceType }): Promi
   return `已下载 ${name}`;
 }
 
+/** 填表取用：拿当前版本的正文回来填，并记一次取用 */
+export const takeForForm = (id: string) => json<{ content: string; versionNo: number }>(`/resources/${id}/use`, 'POST', { method: 'form' });
+
 export async function copyText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
@@ -158,7 +183,7 @@ export async function readPackage(file: File): Promise<{ name: string; data: str
   return { name: file.name, data: url.slice(url.indexOf(',') + 1) };
 }
 export function packageProblem(file: File): string | null {
-  if (!/\.zip$/i.test(file.name)) return '只收 ZIP：先把 Skill 文件夹压缩成 .zip 再传';
+  if (!/\.zip$/i.test(file.name)) return '只收 ZIP：把 Skill 文件夹直接拖进来，或先压缩成 .zip';
   if (file.size === 0) return '这个文件是空的';
   if (file.size > MAX_PACKAGE_MB * 1024 * 1024) return `文件最大 ${MAX_PACKAGE_MB} MB，这个有 ${sizeText(file.size)}`;
   return null;

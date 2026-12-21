@@ -32,17 +32,23 @@ export interface VersionInput {
 
 type ResourceRow = {
   id: string; type: string; title: string; summary: string; tags: string[]; author_name: string; original: boolean;
-  status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean; example?: string;
+  status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean;
+  example?: string; fillable?: boolean; help_count?: number;
 };
 const COLS = 'r.id, r.type, r.title, r.summary, r.tags, r.author_name, r.original, r.status, r.owner_id, r.current_version_id, r.published_at, r.updated_at';
 
-/** 列表卡片用的效果样例：当前版本输出的开头一段 */
-const EXAMPLE = '(select left(v.example_output, 200) from resource_version v where v.id = r.current_version_id) as example';
+/**
+ * 卡片要的三样：当前版本样例输出的开头一段；正文里有没有 {{变量}}（有就能填表，写法见 web/src/v4/variables.ts）；帮到了几个人
+ */
+const CARD = String.raw`(select left(v.example_output, 200) from resource_version v where v.id = r.current_version_id) as example,
+  (r.type = 'prompt' and (select v.content ~ '\{\{\s*[^{}|\s][^{}]*\}\}' from resource_version v where v.id = r.current_version_id)) as fillable,
+  (select count(*)::int from resource_help h where h.resource_id = r.id) as help_count`;
 
 function toSummary(r: ResourceRow, member: Member) {
   return {
     id: r.id, type: r.type, title: r.title, summary: r.summary, tags: r.tags, authorName: r.author_name, original: r.original,
     status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '',
+    fillable: r.fillable ?? false, helpCount: r.help_count ?? 0,
     isOwner: r.owner_id === member.id, canManage: r.owner_id === member.id || member.isAdmin,
   };
 }
@@ -125,7 +131,7 @@ const toVersion = (v: VersionRow) => ({
 
 export async function getResource(pool: pg.Pool, m: Member, id: string) {
   const { rows } = await pool.query<ResourceRow>(
-    `select ${COLS}, exists (select 1 from resource_favorite f where f.member_id = $2 and f.resource_id = r.id) as favorited
+    `select ${COLS}, exists (select 1 from resource_favorite f where f.member_id = $2 and f.resource_id = r.id) as favorited, ${CARD}
        from resource r where r.id = $1`,
     [id, m.id],
   );
@@ -135,6 +141,7 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
   return {
     ...toSummary(rows[0], m),
     unpublished: rows[0].status === 'unpublished' ? await lastUnpublish(pool, id) : null,
+    help: await helpOf(pool, m, id),
     version: toVersion(cur),
     versions: versions.rows.map(v => ({ no: v.no, changelog: v.changelog, createdAt: v.created_at })),
   };
@@ -148,6 +155,56 @@ async function lastUnpublish(pool: pg.Pool, id: string) {
     [id],
   );
   return rows[0] ?? null;
+}
+
+/** 本周：北京时间周一零点起 */
+const THIS_WEEK = `h.created_at >= date_trunc('week', now() at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai'`;
+
+/** 「帮到我了」（PRD 5.4）：总人数、本周人数和留了心得的人数、我点过没有、最近的心得 */
+async function helpOf(pool: pg.Pool, m: Member, id: string) {
+  const { rows } = await pool.query<{ people: number; week_people: number; week_noted: number; mine: string | null }>(
+    `select count(*)::int as people, count(*) filter (where ${THIS_WEEK})::int as week_people,
+            count(*) filter (where ${THIS_WEEK} and h.note <> '')::int as week_noted, max(h.note) filter (where h.member_id = $2) as mine
+       from resource_help h where h.resource_id = $1`,
+    [id, m.id],
+  );
+  const notes = await pool.query<{ name: string; note: string; at: Date }>(
+    `select a.name, h.note, h.updated_at as at from resource_help h join member a on a.id = h.member_id
+      where h.resource_id = $1 and h.note <> '' order by h.updated_at desc, h.member_id limit 50`,
+    [id],
+  );
+  const h = rows[0];
+  return { people: h.people, week: { people: h.week_people, noted: h.week_noted }, mine: h.mine === null ? null : { note: h.mine }, notes: notes.rows };
+}
+
+/** 点「帮到我了」或改心得；再点只更新心得，不多算一次。作者给自己点不算，所以直接不收 */
+export async function setHelp(pool: pg.Pool, m: Member, id: string, note: string) {
+  await tx(pool, async c => {
+    const r = await lockVisible(c, id, m, 'share');
+    if (r.owner_id === m.id) throw new ApiError(403, '自己分享的不能给自己点');
+    if (r.status !== 'published') throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
+    await c.query(
+      `insert into resource_help (member_id, resource_id, note) values ($1, $2, $3)
+       on conflict (member_id, resource_id) do update set note = excluded.note, updated_at = now()`,
+      [m.id, id, note],
+    );
+  });
+  return getResource(pool, m, id);
+}
+
+export async function removeHelp(pool: pg.Pool, m: Member, id: string) {
+  await pool.query('delete from resource_help where member_id = $1 and resource_id = $2', [m.id, id]);
+  return getResource(pool, m, id);
+}
+
+/** 我分享的东西本周帮到几位同事（同一个人只算一次）、其中几位留了心得 */
+export async function helpedThisWeek(pool: pg.Pool, m: Member) {
+  const { rows } = await pool.query<{ people: number; noted: number }>(
+    `select count(distinct h.member_id)::int as people, count(distinct h.member_id) filter (where h.note <> '')::int as noted
+       from resource_help h join resource r on r.id = h.resource_id where r.owner_id = $1 and ${THIS_WEEK}`,
+    [m.id],
+  );
+  return rows[0];
 }
 
 export async function getVersion(pool: pg.Pool, m: Member, id: string, no: number) {
@@ -252,7 +309,7 @@ export interface ListFilter {
 /** 已上架的列表（浏览、搜索、最近上新），按上架时间倒序 */
 export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
   const { rows } = await pool.query<ResourceRow>(
-    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited, ${EXAMPLE}
+    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited, ${CARD}
        from resource r
       where r.status = 'published'
         and ($2::text is null or r.type = $2)
@@ -267,7 +324,7 @@ export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
 
 export async function listMine(pool: pg.Pool, m: Member) {
   const { rows } = await pool.query<ResourceRow>(
-    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited, ${EXAMPLE}
+    `select ${COLS}, exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited, ${CARD}
        from resource r where r.owner_id = $1 order by r.updated_at desc, r.id limit 200`,
     [m.id],
   );
@@ -279,7 +336,7 @@ export async function listCommon(pool: pg.Pool, m: Member) {
   const { rows } = await pool.query<ResourceRow>(
     `with fav as (select resource_id, created_at from resource_favorite where member_id = $1),
           used as (select resource_id, max(created_at) as last_used from resource_use where member_id = $1 group by resource_id)
-     select ${COLS}, (f.resource_id is not null) as favorited, ${EXAMPLE}
+     select ${COLS}, (f.resource_id is not null) as favorited, ${CARD}
        from resource r
        left join fav f on f.resource_id = r.id
        left join used u on u.resource_id = r.id
@@ -296,7 +353,7 @@ export async function listCommon(pool: pg.Pool, m: Member) {
 export async function listUnpublished(pool: pg.Pool, m: Member) {
   if (!m.isAdmin) throw new ApiError(403, '只有管理者能看全部已下架的资源');
   const { rows } = await pool.query<ResourceRow>(
-    `select ${COLS}, ${EXAMPLE},
+    `select ${COLS}, ${CARD},
             exists (select 1 from resource_favorite fv where fv.member_id = $1 and fv.resource_id = r.id) as favorited
        from resource r where r.status = 'unpublished' order by r.unpublished_at desc, r.id limit 200`,
     [m.id],

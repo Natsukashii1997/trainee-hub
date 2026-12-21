@@ -338,3 +338,73 @@ describe('数据库约束：版本只能属于自己的资源（审查 TH109-P2-
     );
   });
 });
+
+describe('帮到我了（PRD 5.4，issue #116）', () => {
+  type Help = { people: number; week: { people: number; noted: number }; mine: { note: string } | null; notes: { name: string; note: string }[] };
+  const help = (id: string, who: string, note = '') => call(who, `/api/v4/resources/${id}/help`, 'PUT', { note });
+  const seen = async (id: string, who: string) => ((await call(who, `/api/v4/resources/${id}`)).body.resource as Body).help as Help;
+
+  test('同一个人点几次只算一次，后写的心得生效；能撤回；列表上有人数', async () => {
+    const id = await create('alice');
+    await publish('alice', id);
+    assert.deepEqual(await seen(id, 'bob'), { people: 0, week: { people: 0, noted: 0 }, mine: null, notes: [] });
+    assert.equal((await help(id, 'bob')).status, 200);
+    assert.deepEqual((await seen(id, 'bob')).mine, { note: '' });
+    await help(id, 'bob', ' 省了半天 ');
+    await help(id, 'admin');
+    const h = await seen(id, 'alice');
+    assert.equal(h.people, 2);
+    assert.deepEqual(h.week, { people: 2, noted: 1 });
+    assert.equal(h.mine, null);
+    assert.deepEqual(h.notes.map(n => [n.name, n.note]), [['成员bob', '省了半天']]);
+    const card = ((await call('bob', '/api/v4/resources')).body.resources as Body[]).find(r => r.id === id)!;
+    assert.equal(card.helpCount, 2);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/help`, 'DELETE')).status, 200);
+    assert.equal((await seen(id, 'alice')).people, 1);
+  });
+
+  test('作者不能给自己点；草稿对别人 404；下架后不能再点；心得超长 400', async () => {
+    const id = await create('alice');
+    assert.equal((await help(id, 'bob')).status, 404);
+    await publish('alice', id);
+    assert.equal((await help(id, 'alice')).status, 403);
+    assert.equal((await help(id, 'bob', 'x'.repeat(501))).status, 400);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/help`, 'POST', {})).status, 405);
+    await call('alice', `/api/v4/resources/${id}/unpublish`, 'POST', {});
+    assert.equal((await help(id, 'admin')).status, 409);
+    assert.equal((await pool.query('select count(*)::int as n from resource_help where resource_id = $1', [id])).rows[0].n, 0);
+  });
+
+  test('本周只算北京时间周一以来的；同一个人帮到两个资源，作者那里只算一位', async () => {
+    await pool.query('delete from resource_help');
+    const a = await create('alice');
+    const b = await create('alice');
+    for (const id of [a, b]) {
+      await publish('alice', id);
+      await help(id, 'bob', id === a ? '好用' : '');
+    }
+    await help(a, 'admin');
+    await pool.query(
+      `update resource_help set created_at = (date_trunc('week', now() at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai') - interval '1 second' where member_id = $1`,
+      [ids.admin],
+    );
+    assert.deepEqual((await call('alice', '/api/v4/resources/mine')).body.helped, { people: 1, noted: 1 });
+    const h = await seen(a, 'alice');
+    assert.equal(h.people, 2);
+    assert.equal(h.week.people, 1);
+  });
+
+  test('能不能填表：看当前版本正文里有没有 {{变量}}', async () => {
+    for (const [content, expected] of [
+      ['分析{{对象}}', true], ['写{{ 内容 | textarea:required }}', true], ['没有变量', false], ['空的{{ }}不算', false], ['{单括号}不算', false],
+    ] as const) {
+      const id = await create('alice', prompt({ content }));
+      assert.equal(((await call('alice', `/api/v4/resources/${id}`)).body.resource as Body).fillable, expected, content);
+    }
+  });
+});
+
+test('发现页的 AI 资讯（issue #117）：要登录才给', async () => {
+  assert.equal((await call(null, '/api/v4/discover/news')).status, 401);
+  assert.equal((await call('bob', '/api/v4/discover/news', 'POST', {})).status, 405);
+});
