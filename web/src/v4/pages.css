@@ -174,28 +174,28 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-ai-table tr > :nth-child(4) { width: 110px; }
 
 /* 分享页：工具栏、时间分组、交错瀑布流（issue #140，结构照 Dotway「全部帖子」页） */
-.v4-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
-.v4-bar > :first-child { margin-right: auto; }
-.v4-bar-title { font-size: 22px; line-height: 30px; font-weight: 500; color: var(--v4-title); }
-.v4-seg, .v4-bar-find { height: 44px; display: flex; align-items: center; border-radius: 999px; background: var(--v4-surface); box-shadow: inset 0 0 0 1px var(--v4-line), 0 4px 16px -8px rgb(0 80 150 / 0.18); }
-.v4-seg { padding: 4px; }
-.v4-seg button { height: 36px; padding: 0 16px; border-radius: 999px; font-size: 14px; color: var(--v4-fg-2); transition: background-color 150ms ease; }
-.v4-seg button[aria-pressed="false"]:hover { background: var(--v4-hover); }
-.v4-seg button[aria-pressed="true"] { background: var(--v4-pill-bg); color: var(--v4-blue-press); font-weight: 500; }
-.v4-bar-find { width: 280px; padding: 0 16px 0 6px; }
-.v4-bar-find:focus-within { box-shadow: inset 0 0 0 1.5px var(--v4-focus); }
+.v4-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.v4-bar { display: flex; align-items: baseline; gap: 20px; }
+.v4-kinds { display: flex; gap: 24px; }
+.v4-kinds button { font-size: 28px; line-height: 40px; letter-spacing: -0.02em; color: #7b8b9b; transition: color 150ms ease; }
+.v4-kinds button:hover { color: var(--v4-fg-2); }
+.v4-kinds button[aria-pressed="true"] { color: var(--v4-title); }
+.v4-bar-count { font-size: 14px; line-height: 20px; color: var(--v4-muted); }
+.v4-bar-find { align-self: center; width: 260px; height: 40px; margin-left: auto; padding: 0 14px 0 4px; display: flex; align-items: center; border-radius: 999px; background: rgb(11 27 43 / 0.04); transition: background-color 150ms ease; }
+.v4-bar-find:hover { background: rgb(11 27 43 / 0.06); }
+.v4-bar-find:focus-within { background: var(--v4-surface); box-shadow: inset 0 0 0 1.5px var(--v4-focus); }
 .v4-bar-find button { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--v4-muted); }
 .v4-bar-find button:hover { color: var(--v4-blue); }
-.v4-page .v4-bar-find input { flex: 1; min-width: 0; height: 36px; font: inherit; font-size: 15px; color: var(--v4-fg); background: none; border: 0; outline: none; }
+.v4-page .v4-bar-find input { flex: 1; min-width: 0; height: 36px; font: inherit; font-size: 14px; color: var(--v4-fg); background: none; border: 0; outline: none; }
 .v4-bar-find input::placeholder { color: var(--v4-muted); }
+.v4-uses { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.v4-uses button { font-size: 14px; line-height: 28px; color: var(--v4-muted); transition: color 150ms ease; }
+.v4-uses button:hover { color: var(--v4-blue); }
+.v4-uses button[aria-pressed="true"] { color: var(--v4-blue); font-weight: 600; }
 
-.v4-group { margin-top: 20px; }
-.v4-group + .v4-group { margin-top: 40px; }
-/* 组名滚动时停在顶上，压在卡片上面；自己不挡点击 */
-.v4-group-head { position: sticky; top: 16px; z-index: 2; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
-.v4-group-name, .v4-group-count { border-radius: 999px; background: rgb(253 253 254 / 0.78); backdrop-filter: blur(16px) saturate(1.6); box-shadow: inset 0 0 0 1px var(--v4-edge); }
-.v4-group-name { padding: 6px 18px; font-size: 18px; line-height: 26px; font-weight: 500; color: var(--v4-title); }
-.v4-group-count { padding: 5px 14px; font-size: 14px; line-height: 20px; color: var(--v4-muted); }
+.v4-group { margin-top: 24px; }
+.v4-group + .v4-group { margin-top: 44px; }
+.v4-group-name { margin-bottom: 12px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--v4-title); }
 
 .v4-masonry { position: relative; }
 .v4-masonry > * { position: absolute; left: 0; top: 0; width: calc((100% - 48px) / 4); }

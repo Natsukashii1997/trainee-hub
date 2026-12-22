@@ -64,15 +64,14 @@ export default function Share() {
   return (
     <>
       <div className="v4-bar">
-        <div>
-          <h1 className="v4-bar-title">分享</h1>
-          <p className="v4-hint">{load.data ? `共 ${load.data.total} 个` : '\u00a0'}</p>
-        </div>
-        <div className="v4-seg" role="group" aria-label="类型">
+        {/* 顶栏已经标着在「分享」，页面上不再重复；类型直接当大标题 */}
+        <h1 className="v4-hidden">分享</h1>
+        <div className="v4-kinds" role="group" aria-label="类型">
           {TYPES.map(([value, label]) => (
             <button key={value} type="button" aria-pressed={type === value} onClick={() => set('type', value)}>{label}</button>
           ))}
         </div>
+        <p className="v4-bar-count">{load.data && `共 ${load.data.total} 个`}</p>
         <form className="v4-bar-find" role="search" onSubmit={search}>
           <button type="submit" aria-label="搜索">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4.5 4.5" /></svg>
@@ -80,10 +79,10 @@ export default function Share() {
           <input type="search" aria-label="搜索资源" placeholder="搜标题、正文、作者" maxLength={100} value={text} onChange={e => setText(e.target.value)} />
         </form>
       </div>
-      <div className="v4-filter" role="group" aria-label="用途标签">
-        <button type="button" className="v4-chip" aria-pressed={!tag} onClick={() => set('tag', '')}>全部用途</button>
+      <div className="v4-uses" role="group" aria-label="用途标签">
+        <button type="button" aria-pressed={!tag} onClick={() => set('tag', '')}>全部用途</button>
         {tags.map(t => (
-          <button key={t} type="button" className="v4-chip" aria-pressed={tag === t} onClick={() => set('tag', t)}>{t}</button>
+          <button key={t} type="button" aria-pressed={tag === t} onClick={() => set('tag', t)}>{t}</button>
         ))}
       </div>
       <Loaded load={load}>
@@ -93,15 +92,9 @@ export default function Share() {
             : <Empty action={<Link className="v4-btn-s primary" to="/v4/share/new">上传第一个</Link>}>还没有人分享。</Empty>
         ) : (
           <div aria-busy={load.loading}>
-            {(q ? [{ name: '', rows }] : groupsOf(rows, new Date().toISOString())).map((g, i, all) => (
+            {(q ? [{ name: '', rows }] : groupsOf(rows, new Date().toISOString())).map(g => (
               <section key={g.rows[0].id} className="v4-group" aria-label={g.name || '搜索结果'}>
-                {g.name && (
-                  <div className="v4-group-head">
-                    <p className="v4-group-name">{g.name}</p>
-                    {/* 最后一组后面可能还有没加载的，数不准就不写 */}
-                    {(i < all.length - 1 || rows.length >= total) && <p className="v4-group-count">{g.rows.length} 个</p>}
-                  </div>
-                )}
+                {g.name && <h2 className="v4-group-name">{g.name}</h2>}
                 <Masonry>
                   {g.rows.map(r => <ShareCard key={r.id} resource={r} paint={paints.get(r.id)!} onFavorite={on => load.setRow(r.id, { favorited: on })} />)}
                 </Masonry>
