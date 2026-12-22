@@ -172,3 +172,72 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-ai-table .v4-input { height: 36px; padding: 0 8px; font-size: 14px; }
 .v4-ai-table tr > :nth-child(2), .v4-ai-table tr > :nth-child(3) { width: 128px; }
 .v4-ai-table tr > :nth-child(4) { width: 110px; }
+
+/* 分享页：工具栏、时间分组、交错瀑布流（issue #140，结构照 Dotway「全部帖子」页） */
+.v4-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.v4-bar > :first-child { margin-right: auto; }
+.v4-bar-title { font-size: 22px; line-height: 30px; font-weight: 500; color: var(--v4-title); }
+.v4-seg, .v4-bar-find { height: 44px; display: flex; align-items: center; border-radius: 999px; background: var(--v4-surface); box-shadow: inset 0 0 0 1px var(--v4-line), 0 4px 16px -8px rgb(0 80 150 / 0.18); }
+.v4-seg { padding: 4px; }
+.v4-seg button { height: 36px; padding: 0 16px; border-radius: 999px; font-size: 14px; color: var(--v4-fg-2); transition: background-color 150ms ease; }
+.v4-seg button[aria-pressed="false"]:hover { background: var(--v4-hover); }
+.v4-seg button[aria-pressed="true"] { background: var(--v4-pill-bg); color: var(--v4-blue-press); font-weight: 500; }
+.v4-bar-find { width: 280px; padding: 0 16px 0 6px; }
+.v4-bar-find:focus-within { box-shadow: inset 0 0 0 1.5px var(--v4-focus); }
+.v4-bar-find button { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--v4-muted); }
+.v4-bar-find button:hover { color: var(--v4-blue); }
+.v4-page .v4-bar-find input { flex: 1; min-width: 0; height: 36px; font: inherit; font-size: 15px; color: var(--v4-fg); background: none; border: 0; outline: none; }
+.v4-bar-find input::placeholder { color: var(--v4-muted); }
+
+.v4-group { margin-top: 20px; }
+.v4-group + .v4-group { margin-top: 40px; }
+/* 组名滚动时停在顶上，压在卡片上面；自己不挡点击 */
+.v4-group-head { position: sticky; top: 16px; z-index: 2; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.v4-group-name, .v4-group-count { border-radius: 999px; background: rgb(253 253 254 / 0.78); backdrop-filter: blur(16px) saturate(1.6); box-shadow: inset 0 0 0 1px var(--v4-edge); }
+.v4-group-name { padding: 6px 18px; font-size: 18px; line-height: 26px; font-weight: 500; color: var(--v4-title); }
+.v4-group-count { padding: 5px 14px; font-size: 14px; line-height: 20px; color: var(--v4-muted); }
+
+.v4-masonry { position: relative; }
+.v4-masonry > * { position: absolute; left: 0; top: 0; width: calc((100% - 48px) / 4); }
+
+/* 一张卡片。--cover 封面底色，--ink 字色，--cap 标题那一层的颜色（rgb 三个数） */
+.v4-tile { --cover: #e9eff5; --ink: #fff; --cap: 11 27 43; overflow: hidden; isolation: isolate; border-radius: 20px; background: var(--cover); color: var(--ink);
+  box-shadow: 0 10px 28px -18px rgb(0 60 120 / 0.35); transition: box-shadow 200ms ease; }
+.v4-tile::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(11 27 43 / 0.07); pointer-events: none; }
+.v4-tile:hover { box-shadow: 0 18px 36px -18px rgb(0 60 120 / 0.5); }
+.v4-tile:has(.v4-tile-title a:focus-visible) { outline: 2px solid var(--v4-focus); outline-offset: 2px; }
+.v4-tile[data-tone="light"] { --ink: #0b1b2b; }
+.v4-tile[data-paint="blue"] { --cover: #0070e0; --cap: 0 112 224; }
+.v4-tile[data-paint="ink"] { --cover: #0b1b2b; --cap: 11 27 43; }
+.v4-tile[data-paint="sky"] { --cover: #dff0ff; --cap: 223 240 255; --ink: #0b1b2b; }
+.v4-tile[data-paint="violet"] { --cover: #efe0ff; --cap: 239 224 255; --ink: #0b1b2b; }
+.v4-tile[data-paint="green"] { --cover: #e2f6cd; --cap: 226 246 205; --ink: #0b1b2b; }
+.v4-tile[data-paint="yellow"] { --cover: #fbeeb8; --cap: 251 238 184; --ink: #0b1b2b; }
+
+.v4-tile-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+/* 高度跟着字走，最高到 4:3 竖幅，再长的被标题那一层盖住 */
+.v4-tile-text { min-height: 158px; max-height: 362px; padding: 22px 20px 84px; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
+.v4-tile-text.xl { padding-top: 32px; font-size: 32px; line-height: 43px; letter-spacing: -0.02em; }
+.v4-tile-text.l { padding-top: 26px; font-size: 23px; line-height: 34px; letter-spacing: -0.01em; }
+.v4-tile-text.m { font-size: 17px; line-height: 27px; }
+.v4-tile-text.s { font-size: 14px; line-height: 23px; }
+
+.v4-tile-cap { position: absolute; inset: auto 0 0; isolation: isolate; padding: 44px 18px 16px; pointer-events: none; }
+.v4-tile-cap::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(var(--cap) / 0.96), rgb(var(--cap) / 0.86) 55%, transparent); }
+.v4-tile:not([data-paint]) .v4-tile-cap::before { background: linear-gradient(to top, rgb(var(--cap) / 0.9), rgb(var(--cap) / 0.74) 65%, transparent); backdrop-filter: blur(14px); mask-image: linear-gradient(to top, #000 62%, transparent); }
+.v4-tile-title { font-size: 16px; line-height: 23px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.v4-tile-title a:focus-visible { outline: none; }
+.v4-tile-hit { position: absolute; inset: 0; }
+.v4-tile-type { font-family: var(--v4-mono); font-size: 13px; font-weight: 700; letter-spacing: -0.02em; margin-right: 2px; }
+.v4-tile-more { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 200ms var(--v4-ease), opacity 150ms ease; }
+.v4-tile-more p { min-height: 0; overflow: hidden; font-size: 13px; line-height: 20px; }
+.v4-tile:is(:hover, :focus-within) .v4-tile-more { grid-template-rows: 1fr; opacity: 1; }
+
+.v4-tile-acts { position: absolute; top: 12px; right: 12px; z-index: 1; display: flex; gap: 6px; }
+.v4-round { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: rgb(255 255 255 / 0.94); color: #0b1b2b; box-shadow: 0 2px 10px rgb(11 27 43 / 0.18);
+  opacity: 0; transition: opacity 150ms ease, color 150ms ease; }
+.v4-round:hover { color: var(--v4-blue); }
+.v4-round.on { color: var(--v4-blue); }
+.v4-tile:is(:hover, :focus-within) .v4-round, .v4-tile.kept .v4-fav { opacity: 1; }
+.v4-round:disabled { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .v4-tile, .v4-tile-more, .v4-round { transition: none; } }

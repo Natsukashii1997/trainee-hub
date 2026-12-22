@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysSince, fmtCountdown, fmtDate, fmtDateTime, fmtDue, fmtFull, isoWeek } from './time';
+import { daysSince, fmtCountdown, fmtDate, fmtDateTime, fmtDue, fmtFull, fmtSince, isoWeek } from './time';
 
 const NOW = '2026-11-05T02:24:00Z'; // 北京时间 11.05 周四 10:24
 
@@ -11,6 +11,10 @@ describe('北京时间格式化', () => {
   });
   it('完整日期带星期', () => {
     expect(fmtFull(NOW)).toBe('2026.11.05 周四');
+  });
+  it('分组用的时间名：一周从周一算，跨年带年份', () => {
+    const names = ['2026-11-04T16:00:00Z', '2026-11-04T15:59:00Z', '2026-11-01T16:00:00Z', '2026-11-01T15:59:00Z', '2026-10-31T15:59:00Z', '2025-11-05T02:00:00Z', '2026-11-06T02:00:00Z'].map(t => fmtSince(t, NOW));
+    expect(names).toEqual(['今天', '本周', '本周', '本月', '10 月', '2025 年 11 月', '今天']);
   });
   it('截止时间的口语说法', () => {
     expect(fmtDue('2026-11-05T12:00:00Z', NOW)).toBe('今天 20:00');

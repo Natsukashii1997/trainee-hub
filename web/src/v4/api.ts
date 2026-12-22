@@ -28,6 +28,8 @@ export interface ResourceSummary {
   example: string;
   /** 效果样例截图的地址 */
   exampleImage?: string | null;
+  /** 截图的高 ÷ 宽；以前传的、读不出来的为空 */
+  imageRatio?: number | null;
   /** Prompt 正文里有变量，能填表生成 */
   fillable: boolean;
   /** 点过「帮到我了」的人数 */

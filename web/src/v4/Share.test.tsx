@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ResourceSummary } from './api';
 import { FavoriteButton, TakeButton } from './parts';
 import { V4Provider } from './session';
-import Share from './Share';
+import Share, { groupsOf } from './Share';
 
 const make = (over: Partial<ResourceSummary> = {}): ResourceSummary => ({
   id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
@@ -50,7 +50,7 @@ describe('分享页', () => {
     expect(within(prompt).getByRole('button', { name: '复制「周报助手」' })).toBeTruthy();
     expect(within(prompt).getByRole('link', { name: '填表使用「周报助手」' })).toBeTruthy();
     expect(prompt.textContent).toContain('样例开头');
-    expect(prompt.textContent).toContain('林夏 · 写作与表达 · 帮到 3 人');
+    expect(prompt.textContent).toContain('林夏 · 原创 · 写作与表达 · 帮到 3 人');
     expect(within(skill).getByRole('button', { name: '下载「数据清洗包」' })).toBeTruthy();
     expect(skill.textContent).toContain('一句话介绍');
     fireEvent.click(within(prompt).getByRole('button', { name: '收藏「周报助手」' }));
@@ -62,6 +62,40 @@ describe('分享页', () => {
     store = [make({ exampleImage: '/api/v4/resources/r1/versions/1/image' })];
     open();
     expect((await screen.findByRole('img', { name: '「周报助手」的效果样例' })).getAttribute('src')).toBe('/api/v4/resources/r1/versions/1/image');
+  });
+});
+
+describe('瀑布流卡片（issue #140）', () => {
+  test('截图加载失败换成文字封面；读不到颜色时用默认的深色标题层', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    store = [make({ exampleImage: '/img', imageRatio: 3 })];
+    open();
+    const img = await screen.findByRole('img', { name: '「周报助手」的效果样例' });
+    const card = screen.getByRole('article');
+    expect(card.style.aspectRatio).toBe('0.75 / 1');
+    fireEvent.load(img);
+    expect(card.dataset.tone).toBeUndefined();
+    fireEvent.error(img);
+    expect(screen.queryByRole('img', { name: '「周报助手」的效果样例' })).toBeNull();
+    expect(card.textContent).toContain('样例开头');
+    expect(card.dataset.paint).toBeTruthy();
+  });
+
+  test('分组：满 8 个另起一组，不满就把后面的并进来、名字变宽；搜索结果不分组', async () => {
+    const now = '2026-12-22T04:00:00Z'; // 周二
+    const at = (iso: string, n: number) => Array.from({ length: n }, (_, i) => make({ id: `${iso}-${i}`, publishedAt: iso }));
+    const names = (rows: ResourceSummary[]) => groupsOf(rows, now).map(g => `${g.name} ${g.rows.length}`);
+    const today = '2026-12-22T01:00:00Z';
+    const monday = '2026-12-21T01:00:00Z';
+    const early = '2026-12-02T01:00:00Z';
+    const november = '2026-11-20T01:00:00Z';
+    expect(names([...at(today, 8), ...at(monday, 2), ...at(early, 1)])).toEqual(['今天 8', '本月 3']);
+    expect(names([...at(today, 2), ...at(monday, 6), ...at(november, 1)])).toEqual(['本周 8', '11 月 1']);
+    expect(names([...at(today, 2), ...at(november, 3)])).toEqual(['最近 5']);
+    store = [make()];
+    open('/v4/share?q=周报');
+    await screen.findByRole('article');
+    expect(screen.getByRole('region', { name: '搜索结果' }).textContent).not.toMatch(/最近|今天|本月/);
   });
 });
 

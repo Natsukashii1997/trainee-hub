@@ -40,7 +40,7 @@ export interface VersionInput {
 type ResourceRow = {
   id: string; type: string; title: string; summary: string; tags: string[]; author_name: string; original: boolean;
   status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean;
-  example?: string; image_no?: number | null; fillable?: boolean; help_count?: number;
+  example?: string; image_no?: number | null; image_ratio?: number | null; fillable?: boolean; help_count?: number;
   withdrawn_by_author: boolean; by_me: boolean;
 };
 /** 当前成员是不是这个飞书编号的人（参数是成员编号） */
@@ -55,6 +55,7 @@ const cols = (member: string) => `r.id, r.type, r.title, r.summary, r.tags, r.au
 const CARD = String.raw`(select left(v.example_output, 200) from resource_version v where v.id = r.current_version_id) as example,
   (r.type = 'prompt' and (select v.content ~ '\{\{\s*[^{}|\s][^{}]*\}\}' from resource_version v where v.id = r.current_version_id)) as fillable,
   (select v.no from resource_version v where v.id = r.current_version_id and (v.example_image is not null or v.image_from is not null)) as image_no,
+  (select s.example_image_height::float8 / s.example_image_width from resource_version v join resource_version s on s.id = coalesce(v.image_from, v.id) where v.id = r.current_version_id) as image_ratio,
   (select count(*)::int from resource_help h where h.resource_id = r.id) as help_count`;
 
 const imagePath = (id: string, no: number) => `/api/v4/resources/${id}/versions/${no}/image`;
@@ -62,7 +63,7 @@ const imagePath = (id: string, no: number) => `/api/v4/resources/${id}/versions/
 function toSummary(r: ResourceRow, member: Member) {
   return {
     id: r.id, type: r.type, title: r.title, summary: r.summary, tags: r.tags, authorName: r.author_name, original: r.original,
-    status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '', exampleImage: r.image_no ? imagePath(r.id, r.image_no) : null,
+    status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '', exampleImage: r.image_no ? imagePath(r.id, r.image_no) : null, imageRatio: r.image_ratio ?? null,
     fillable: r.fillable ?? false, helpCount: r.help_count ?? 0,
     isOwner: r.owner_id === member.id, byMe: r.by_me, canManage: canManage(r, member),
   };
@@ -136,10 +137,10 @@ async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v:
   const image = v.exampleImage === 'keep' ? null : v.exampleImage ?? null;
   await checkStored(c, m, (p?.data.length ?? 0) + (image?.data.length ?? 0));
   const { rows } = await c.query<{ id: string; no: number }>(
-    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id, image_from)
-     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id, image_from, example_image_width, example_image_height)
+     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
      returning id, no`,
-    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null, from],
+    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null, from, image?.size?.width ?? null, image?.size?.height ?? null],
   );
   await c.query('update resource set current_version_id = $2, updated_at = now() where id = $1', [resourceId, rows[0].id]);
   return rows[0];
@@ -286,7 +287,7 @@ export async function getVersion(pool: pg.Pool, m: Member, id: string, no: numbe
 }
 
 /** 效果样例的截图；看不到资源的人也看不到图 */
-export async function getExampleImage(pool: pg.Pool, m: Member, id: string, no: number): Promise<ExampleImage> {
+export async function getExampleImage(pool: pg.Pool, m: Member, id: string, no: number): Promise<Pick<ExampleImage, 'type' | 'data'>> {
   const { rows } = await pool.query<ResourceRow & { data: Buffer | null; type_: string }>(
     `select ${cols('$2')}, i.example_image as data, i.example_image_type as type_ from resource r join resource_version v on v.resource_id = r.id join resource_version i on i.id = coalesce(v.image_from, v.id) where r.id = $1 and v.no = $3`, [id, m.id, no]);
   if (!rows[0] || !canSee(rows[0], m) || !rows[0].data) throw new ApiError(404, '没有这张截图');
