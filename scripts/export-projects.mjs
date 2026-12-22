@@ -33,8 +33,9 @@ function fail(message) {
   process.exit(1);
 }
 const AI = { codex: 'Codex', claude: 'Claude' };
-/** 公司内的平台不放成人内容（#144）；榜单本身是客观排名，github-tidings 那边不动 */
-const ADULT = /成人|成年|色情|情色|hentai|porn|nsfw/i;
+/** 公司内的平台不放成人内容（#144）；榜单本身是客观排名，github-tidings 那边不动。没放进来的写进日志 */
+const ADULT = /成人|(?<!未)成年|色情|情色|hentai|porn|nsfw/i;
+const dropped = new Set();
 /** 要取头像的作者（小写）→ GitHub 上的编号，不知道的为空 */
 const owners = new Map();
 
@@ -44,7 +45,10 @@ function item(source, id, { description, ownerId, ...more } = {}) {
   const g = shownGenerated(profile);
   const own = profile?.description || description || '';
   const uses = g?.use ?? [];
-  if (ADULT.test([source, own, g?.line, g?.what, g?.tag, ...uses, ...(g?.scene ?? [])].join('\n'))) return [];
+  if (ADULT.test([source, own, g?.line, g?.what, g?.tag, ...uses, ...(g?.scene ?? [])].join('\n'))) {
+    dropped.add(source);
+    return [];
+  }
   const owner = source.split('/')[0].toLowerCase();
   if (id) owners.set(owner, ownerId ?? owners.get(owner));
   return [{
@@ -98,7 +102,7 @@ if (!boards.some(b => b.items.length)) fail('github-tidings 里没有榜单，�
 
 /**
  * 精选没有官方的每日新增，用每天存下的「全站 Star 前 100」相减：最多 30 天，从早到晚。
- * 中间缺几天的，把这几天的增量摊平；一直不在前 100 的没有走势
+ * 中间缺几天的，把这几天的增量摊平。最近一天不在前 100 的没有走势：停在以前某天的数不能当成最近的
  */
 function recentTotals() {
   const DAY = 864e5;
@@ -108,6 +112,7 @@ function recentTotals() {
   const days = files.filter(f => at(f) >= at(files.at(-1)) - 30 * DAY).map(f => ({ at: at(f), totals: new Map(readJson(join(dir, f)).entries.map(e => [e.id, e.total])) }));
   return id => {
     const known = days.filter(d => d.totals.has(id));
+    if (known.at(-1) !== days.at(-1)) return { daily: [], gain: null };
     const daily = known.slice(1).flatMap((d, i) => {
       const n = (d.at - known[i].at) / DAY;
       return Array(n).fill(Math.round((d.totals.get(id) - known[i].totals.get(id)) / n));
@@ -146,7 +151,7 @@ const content = { boards, avatars: await avatars() };
 mkdirSync(HOME, { recursive: true });
 writeFileSync(`${OUT}.part`, JSON.stringify(content));
 renameSync(`${OUT}.part`, OUT);
-log(`已导出 ${OUT}：${boards.map(b => `${b.id} ${b.day} ${b.items.length} 个`).join('，')}`);
+log(`已导出 ${OUT}：${boards.map(b => `${b.id} ${b.day} ${b.items.length} 个`).join('，')}${dropped.size ? `；没放成人内容 ${dropped.size} 个：${[...dropped].join('、')}` : ''}`);
 
 if (process.argv.includes('--server')) {
   const dest = '/srv/trainee-hub/shared/projects.json';

@@ -317,8 +317,9 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-flow-info h2 a:focus-visible::after { outline: 2px solid var(--v4-focus); outline-offset: -4px; }
 .v4-flow-by { font-size: 14px; line-height: 20px; color: var(--v4-fg-2); }
 .v4-flow-line { margin-top: 14px; font-size: 17px; line-height: 26px; font-weight: 500; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
-.v4-flow-info ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; line-height: 22px; }
-.v4-flow-info li { padding-left: 14px; position: relative; text-wrap: balance; }
+/* 放不下的那条整条换到右边看不见的一列，不切半行，也不顶到下面的图 */
+.v4-flow-info ul { margin: 10px 0 0; padding: 0; list-style: none; overflow: hidden; display: flex; flex-flow: column wrap; gap: 4px; font-size: 14px; line-height: 22px; }
+.v4-flow-info li { width: 100%; padding-left: 14px; position: relative; text-wrap: balance; }
 .v4-flow-info li::before { content: ""; position: absolute; left: 0; top: 9px; width: 5px; height: 5px; background: currentColor; opacity: 0.45; }
 .v4-flow-num { margin-top: auto; display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; line-height: 32px; }
 .v4-flow-num b { font-size: 26px; font-weight: 400; letter-spacing: -0.02em; }
@@ -336,8 +337,8 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-flow-dots circle + circle { stroke: var(--v4-blue); stroke-dasharray: 1; stroke-dashoffset: 1; }
 .v4-flow-dots .run circle + circle { animation: v4-flow-run 6s linear forwards; }
 @keyframes v4-flow-run { to { stroke-dashoffset: 0; } }
-/* 鼠标停在卡片上、焦点在卡片里时先不往下放 */
-.v4-flow-stage:is(:hover, :focus-within) + .v4-flow-ctl .run circle { animation-play-state: paused; }
+/* 鼠标停在卡片上、键盘焦点在卡片里时先不往下放；用鼠标点开过链接的不算，不然回来就一直停着 */
+.v4-flow-stage:is(:hover, :has(:focus-visible)) + .v4-flow-ctl .run circle { animation-play-state: paused; }
 .v4-flow-ctl > .v4-hint { grid-column: 3; justify-self: end; }
 
 .v4-ranks { margin-top: 64px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; align-items: start; }
@@ -359,4 +360,3 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-rank-num small { display: block; font-size: 13px; line-height: 20px; color: var(--v4-muted); }
 .v4-rank-more { margin: 8px 0 0 32px; font-size: 14px; line-height: 32px; color: var(--v4-blue); }
 .v4-rank-more:hover { text-decoration: underline; }
-@media (prefers-reduced-motion: reduce) { .v4-flow-card, .v4-flow-card::after, .v4-flow-card > *, .v4-flow-card.on > * { transition: none; } }

@@ -21,7 +21,7 @@ export interface Project {
   gain: number | null;
   /** 每天新增的星，从早到晚，最多 30 天；那天没有数据为空 */
   daily: (number | null)[];
-  /** 历史榜：这个 Skill 的累计安装次数；同一个来源一共有几个 Skill */
+  /** 历史榜：这个 Skill 的累计安装次数；同一个来源有几个 Skill 上了榜 */
   installs: number | null; skills: number | null;
   /** 简介由哪个 AI、什么时候写的；GitHub 上的原描述为 null */
   ai: { by: string; at: string } | null;

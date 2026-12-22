@@ -67,9 +67,10 @@ function setup(t) {
   return {
     write,
     async exportAll(env = {}) {
-      await run(process.execPath, ['--import', pathToFileURL(join(tidings, 'fetch.mjs')).href, SCRIPT], { env: { ...process.env, TIDINGS_DIR: tidings, TRAINEE_HUB_HOME: home, ...env } });
+      const { stdout } = await run(process.execPath, ['--import', pathToFileURL(join(tidings, 'fetch.mjs')).href, SCRIPT], { env: { ...process.env, TIDINGS_DIR: tidings, TRAINEE_HUB_HOME: home, ...env } });
       const { boards, avatars } = JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'));
       return {
+        log: stdout,
         boards: Object.fromEntries(boards.map(b => [b.id, b])),
         avatars: Object.fromEntries(Object.entries(avatars).map(([owner, image]) => [owner, Buffer.from(image, 'base64').toString()])),
       };
@@ -112,7 +113,11 @@ test('精选的每日新增：用每天的总 Star 相减，缺的几天摊平�
   // 17 日没存；18 日存了但这个项目不在前 100
   day('2026-12-18', null);
   day('2026-12-19', 1100);
-  assert.deepEqual((await exportAll()).boards.picks.items.map(i => [i.daily, i.gain]), [[[10, 30, 30, 30], 100]]);
+  const trend = async () => (await exportAll()).boards.picks.items.map(i => [i.daily, i.gain]);
+  assert.deepEqual(await trend(), [[[10, 30, 30, 30], 100]]);
+  // 最近一天掉出前 100：停在 19 日的数不当成最近的
+  day('2026-12-20', null);
+  assert.deepEqual(await trend(), [[[], null]]);
 });
 
 test('历史榜：带上 Skill 名和安装量；在 GitHub 上的才取头像，断网时用上一次的', async t => {
@@ -130,13 +135,14 @@ test('历史榜：带上 Skill 名和安装量；在 GitHub 上的才取头像�
   assert.deepEqual((await exportAll({ OFFLINE: '1' })).avatars, first.avatars);
 });
 
-test('成人内容不放进来，不管写在名字、描述还是中文简介里', async t => {
+test('成人内容不放进来，不管写在名字、描述还是中文简介里；没放哪几个写进日志，说到未成年人的不算', async t => {
   const { write, exportAll } = setup(t);
-  write('data/profiles/1.json', profile('正常工具'));
+  write('data/profiles/1.json', profile('未成年人上网保护'));
   write('data/profiles/2.json', profile('聚合客户端', { tag: '成人内容' }));
   write('data/profiles/3.json', { description: 'An NSFW gallery' });
   write('data/snapshots/d30/2026-12-18.json', { statDay: '2026-12-18', entries: [['a/ok', 1], ['b/x', 2], ['c/y', 3], ['d/Hentai-Park', 4]].map(([fullName, projectId]) => ({ fullName, projectId, gain: 1, total: 2 })) });
-  const { boards, avatars } = await exportAll();
+  const { boards, avatars, log } = await exportAll();
   assert.deepEqual(boards.d30.items.map(i => i.source), ['a/ok']);
+  assert.match(log, /没放成人内容 3 个：b\/x、c\/y、d\/Hentai-Park/);
   assert.ok(!('b' in avatars));
 });

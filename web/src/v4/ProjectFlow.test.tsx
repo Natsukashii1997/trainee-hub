@@ -33,6 +33,8 @@ describe('换卡片', () => {
     render(<Flow items={seven} />);
     expect(middle()).toBe('a');
     expect(document.querySelectorAll('.v4-flow-info:not([inert])')).toHaveLength(1);
+    // 读屏只读中间那张
+    expect(screen.getAllByRole('listitem')).toEqual([card()]);
     fireEvent.click(document.querySelectorAll('.v4-flow-card')[2]);
     expect(middle()).toBe('c');
     fireEvent.click(screen.getByRole('button', { name: '第 7 个：g' }));
@@ -44,6 +46,18 @@ describe('换卡片', () => {
     expect(middle()).toBe('g');
     fireEvent.click(card());
     expect(middle()).toBe('g');
+  });
+
+  test('焦点在中间那张的链接上时，按左右键换了还在链接上，能接着按回车；焦点在别处不抢', () => {
+    render(<Flow items={seven} />);
+    const link = (name: string) => screen.getByRole('link', { name });
+    link('a').focus();
+    press('ArrowRight', {}, link('a'));
+    expect(document.activeElement).toBe(link('b'));
+    const dot = screen.getByRole('button', { name: '第 5 个：e' });
+    dot.focus();
+    press('ArrowLeft', {}, dot);
+    expect([middle(), document.activeElement]).toEqual(['a', dot]);
   });
 
   test('正在打字、按着组合键时，左右键不换', () => {

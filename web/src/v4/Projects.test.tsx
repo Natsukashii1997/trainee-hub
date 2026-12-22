@@ -48,8 +48,11 @@ test('精选按分类看，一个分类一种颜色；换分类从第一张开�
   expect(screen.getByRole('button', { name: '自动播放' })).toBeTruthy();
 });
 
-test('系统设了减少动态效果，就不自动播放', async () => {
+test('系统设了减少动态效果，就不自动播放，也没有点了不动的播放按钮；圆点照样能换', async () => {
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
   open({ boards: [{ id: 'picks', day, items: [item, { ...item, source: 'b/more', name: 'more' }] }], failed: false });
-  expect(await screen.findByRole('button', { name: '自动播放' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: '第 2 个：more' }));
+  expect(document.querySelector('.v4-flow-card.on h2')!.textContent).toBe('more');
+  expect(screen.queryByRole('button', { name: /自动播放/ })).toBeNull();
+  expect(document.querySelector('.v4-flow-dots .run')).toBeNull();
 });

@@ -17,7 +17,9 @@ export default function Projects() {
   const groups = [...new Set(picks?.items.map(p => p.group))];
   const [chosen, setChosen] = useState('');
   const group = groups.includes(chosen) ? chosen : groups[0];
-  const [playing, setPlaying] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  // 系统设了减少动态效果时动画全关（app.css），外圈走不动，所以不自动往下放，也不给播放按钮
+  const [still] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+  const [playing, setPlaying] = useState(!still);
   return (
     <>
       <div className="v4-news-bar">
@@ -33,7 +35,7 @@ export default function Projects() {
         {({ boards, failed }) => boards.length === 0 ? <Empty>{failed ? '项目数据读不出来，请联系管理者。' : '还没有项目数据。'}</Empty> : (
           <>
             {failed && <p className="v4-alert">最新的数据没读出来，现在显示的是上一次的。</p>}
-            {picks && <ProjectFlow key={group} items={picks.items.filter(p => p.group === group)} paint={PAINTS[groups.indexOf(group) % PAINTS.length]} playing={playing} onPlaying={setPlaying} />}
+            {picks && <ProjectFlow key={group} items={picks.items.filter(p => p.group === group)} paint={PAINTS[groups.indexOf(group) % PAINTS.length]} playing={playing} onPlaying={still ? undefined : setPlaying} />}
             <ProjectBoards boards={boards} />
           </>
         )}

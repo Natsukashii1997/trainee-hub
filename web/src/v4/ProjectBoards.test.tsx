@@ -52,8 +52,8 @@ test('历史榜按 Skill 安装量，点进去是 skills.sh；悬停看来源、
   expect(first.textContent).toBe('1find-skills vercel-labs一句话490.1 万');
   expect(first.getAttribute('href')).toBe('https://www.skills.sh/vercel-labs/skills');
   expect(first.getAttribute('title')).toBe('find-skills · vercel-labs/skills\n完整介绍\n简介由 Codex 写于 12.18');
-  expect(second.textContent).toBe('2Olark-doc open.feishu.cn102.2 万另有 27 个');
-  expect(second.getAttribute('title')).toBe('lark-doc · open.feishu.cn');
+  expect(second.textContent).toBe('2Olark-doc open.feishu.cn102.2 万');
+  expect(second.getAttribute('title')).toBe('lark-doc · open.feishu.cn\n这个来源有 28 个 Skill 上榜，这里是装得最多的');
 });
 
 test('头像取不出来就换成首字母；少一个榜时说明没有数据', () => {

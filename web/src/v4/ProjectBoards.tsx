@@ -34,12 +34,19 @@ export function ProjectBoards({ boards }: { boards: Board[] }) {
         cells={p => (
           <>
             <span className="v4-rank-share" style={{ '--cells': Math.max(1, Math.round(((p.installs ?? 0) / most) * CELLS)) } as CSSProperties} aria-hidden="true" />
-            <span className="v4-rank-num"><b>{p.installs !== null && count(p.installs)}</b>{p.skills !== null && p.skills > 1 && <small>另有 {p.skills - 1} 个</small>}</span>
+            <span className="v4-rank-num"><b>{p.installs !== null && count(p.installs)}</b></span>
           </>
         )} />
     </div>
   );
 }
+
+/** 悬停时看的 */
+const about = (p: Project) => [
+  p.name === p.source.split('/').at(-1) ? p.source : `${p.name} · ${p.source}`,
+  p.skills !== null && p.skills > 1 && `这个来源有 ${p.skills} 个 Skill 上榜，这里是装得最多的`,
+  p.intro, byline(p),
+].filter(Boolean).join('\n');
 
 function Rank({ title, note, board, extra, cells }: { title: string; note: string; board?: Board; extra?: ReactNode; cells: (p: Project) => ReactNode }) {
   const [all, setAll] = useState(false);
@@ -55,7 +62,7 @@ function Rank({ title, note, board, extra, cells }: { title: string; note: strin
       <ol className="v4-rank-list">
         {(all ? items : items.slice(0, FIRST)).map((p, i) => (
           <li key={`${p.source}/${p.name}`}>
-            <a className="v4-rank" href={p.url} target="_blank" rel="noreferrer" title={[p.name === p.source.split('/').at(-1) ? p.source : `${p.name} · ${p.source}`, p.intro, byline(p)].filter(Boolean).join('\n')}>
+            <a className="v4-rank" href={p.url} target="_blank" rel="noreferrer" title={about(p)}>
               <span className="v4-rank-no">{i + 1}</span>
               <Avatar project={p} lazy />
               <span className="v4-rank-text">
