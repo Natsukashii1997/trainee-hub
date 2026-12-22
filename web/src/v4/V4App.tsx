@@ -87,8 +87,9 @@ function Account() {
   if (!me) return null;
   return (
     <div className="v4-account" ref={box}>
-      <button type="button" className="v4-account-btn" aria-expanded={open} aria-label={`账号：${me.name}`} title={me.name} onClick={() => setOpen(!open)}>
+      <button type="button" className="v4-account-btn" aria-expanded={open} aria-label={`账号：${me.name}`} onClick={() => setOpen(!open)}>
         {me.avatarUrl && !broken ? <img src={me.avatarUrl} alt="" onError={() => setBroken(true)} /> : <span className="v4-avatar" aria-hidden="true">{me.name.slice(0, 1)}</span>}
+        <span className="v4-account-name">{me.name}</span>
       </button>
       {open && (
         <div className="v4-account-menu">

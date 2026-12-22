@@ -13,7 +13,7 @@ const none = { data: null, checkedAt: null, failed: true };
 function open(...replies: object[]) {
   let asked = 0;
   vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/discover/news')
-    ? Response.json({ daily: none, ...replies[Math.min(asked++, replies.length - 1)] })
+    ? Response.json(replies[Math.min(asked++, replies.length - 1)])
     : Response.json({ error: '未登录' }, { status: 401 }))));
   render(<MemoryRouter initialEntries={['/v4/discover']}><V4Provider><Discover /></V4Provider></MemoryRouter>);
 }

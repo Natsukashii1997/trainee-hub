@@ -101,7 +101,7 @@
 
 ### 4.4 发现
 
-- AI News：取自 aihot.news 的精选和日报，显示标题、摘要、来源、时间，点进去跳 aihot.news 或原文。精选用「速读」呈现：按 AIHOT 的分数排，同一件事的几条报道并成一条，前 10 条左边一次看一条、右边是列表，看完有收尾；其余的一行一条，标签标明类别（常浩 2026-12-22 从三版里选定，#142）。
+- AI News：取自 aihot.news 的精选（不放日报，常浩 2026-12-22 定），显示标题、摘要、来源、时间，点进去跳 aihot.news 或原文。用「速读」呈现：按 AIHOT 的分数排，同一件事的几条报道并成一条，前 10 条左边一次看一条、右边是列表，看完有收尾；其余的一行一条，标签标明类别（常浩 2026-12-22 从三版里选定，#142）。
 - GitHub Tidings：取自 Tidings 的涨星榜、热点和精选，显示项目卡片和中文简介，点进去跳 Tidings。
 - 不设团队推荐模块。
 
@@ -188,7 +188,7 @@
   - **GitHub Tidings 取消登录**：常浩 2026-12-18 定为全员可访问。这是 github-tidings 项目的改动，要在那个仓库里单独做，本平台只是用方。要注意：Tidings 服务器上的账号、收藏、投票原来按登录用户写入，取消登录后这部分怎么处理，在那边定。
   - **aihot.news**：用它公开的只读 JSON 接口，匿名、不需要 Key。接口以它的 OpenAPI 定义（`https://aihot.news/openapi-v1.json`）为准：
     - 精选：`/api/v1/items?mode=selected`，可带 `window`、`category`、`limit`、`cursor`。
-    - 日报：最新一期用 `/api/v1/dailies/latest`，指定日期用 `/api/v1/dailies/{date}`。
+    - 日报（现在不用）：最新一期用 `/api/v1/dailies/latest`，指定日期用 `/api/v1/dailies/{date}`。
     - 热点：`/api/v1/hot-topics`。
     - 不用 `/api/v1/agent/*`：那一组返回的是给 AI 读的 Markdown（`text/markdown`），不是给程序同步用的 JSON；`/api/v1/agent` 本身是接入说明。
   - **aihot.news 的使用规则**：组织内部使用免费。同步和展示时保留接口返回的来源、canonical、原文链接和权利信息，不删、不改、不藏；内部使用不额外强制界面署名。

@@ -38,12 +38,13 @@
 .v4-notice.on { opacity: 1; translate: -50% 0; }
 
 /* 顶栏账号 */
-.v4-cta:has(+ .v4-header-account) { margin-left: auto; margin-right: 16px; }
+.v4-header-account { margin-left: auto; margin-right: 12px; }
 .v4-account { position: relative; }
-.v4-account-btn { display: block; border-radius: 50%; transition: box-shadow 150ms ease; }
-.v4-account-btn:hover, .v4-account-btn[aria-expanded="true"] { box-shadow: 0 0 0 3px var(--v4-pill-bg); }
-.v4-account-btn img, .v4-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
-.v4-avatar { font-size: 15px; background: var(--v4-pill-bg); color: var(--v4-blue-press); }
+.v4-account-btn { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-radius: 8px; }
+.v4-account-btn:hover { background: var(--v4-pill-bg); }
+.v4-account-btn img, .v4-avatar { width: 24px; height: 24px; border-radius: 50%; }
+.v4-avatar { display: grid; place-items: center; font-size: 13px; background: var(--v4-pill-bg); color: var(--v4-blue-press); }
+.v4-account-name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .v4-account-menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 140px; padding: 6px; display: flex; flex-direction: column; border-radius: 12px; background: var(--v4-surface); box-shadow: var(--v4-menu-shadow); }
 .v4-account-menu > * { padding: 8px 12px; border-radius: 8px; text-align: left; font-size: 14px; }
 .v4-account-menu > *:hover { background: var(--v4-hover); }
@@ -108,13 +109,9 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-package summary { cursor: pointer; }
 .v4-package ul { margin: 6px 0 0; padding-left: 20px; max-height: 220px; overflow-y: auto; }
 
-/* AI News（issue #117、#142）：上面一次看一条，下面按类别分颜色 */
+/* AI News（issue #117、#142）：上面一次看一条，其余的一行一条 */
 .v4-news-bar { display: flex; align-items: baseline; gap: 20px; }
-.v4-news-tabs { margin-left: auto; display: flex; gap: 24px; font-size: 16px; line-height: 24px; color: var(--v4-muted); }
-.v4-news-tabs [aria-pressed="false"]:hover { color: var(--v4-fg); }
-.v4-news-tabs [aria-pressed="true"] { font-weight: 600; color: var(--v4-blue); }
-.v4-news-original { margin-left: 12px; }
-.v4-deck .v4-news-original { text-decoration: underline; text-underline-offset: 3px; }
+.v4-news-original { margin-left: 12px; text-decoration: underline; text-underline-offset: 3px; }
 /* 类别颜色：--paint 小方块，--wash 速读卡片的浅底 */
 .v4-page [data-paint="blue"] { --paint: #0070e0; --wash: #e6f3ff; }
 .v4-page [data-paint="violet"] { --paint: #cd99fd; --wash: #efe0ff; }
@@ -159,14 +156,6 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-news-rest a { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v4-news-rest a:hover { color: var(--v4-blue); }
 .v4-news-rest span { font-size: 13px; line-height: 20px; color: var(--v4-muted); }
-/* 日报 */
-.v4-news { max-width: 840px; margin: 8px 0 0; padding: 0; list-style: none; }
-.v4-news li { padding: 18px 0; border-bottom: 1px solid var(--v4-line); font-size: 15px; line-height: 24px; color: var(--v4-fg-2); overflow-wrap: anywhere; }
-.v4-news-title { margin-bottom: 4px; font-size: 17px; line-height: 26px; font-weight: 500; color: var(--v4-title); }
-.v4-news-title a:hover, .v4-news-date a:hover { color: var(--v4-blue); }
-.v4-news li .v4-hint { margin-top: 6px; }
-.v4-news-date { margin-top: 24px; }
-.v4-news-lead { font-weight: 500; color: var(--v4-title); }
 
 /* 问答记录、搜索、管理（issue #119） */
 .v4-qa { max-width: 840px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -230,7 +219,7 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-kinds button:hover { color: var(--v4-fg-2); }
 .v4-kinds button[aria-pressed="true"] { color: var(--v4-title); }
 .v4-bar-count { font-size: 14px; line-height: 20px; color: var(--v4-muted); }
-/* 搜索平时只是一个图标，和头像上下对齐；点它或者已经在搜时往左展开 */
+/* 搜索平时只是一个图标；点它或者已经在搜时往左展开 */
 .v4-bar-find { align-self: center; width: 34px; height: 34px; margin-left: auto; display: flex; align-items: center; overflow: hidden; border-radius: 999px; transition: width 200ms ease, background-color 150ms ease; }
 .v4-bar-find.open, .v4-bar-find:focus-within { width: 260px; background: rgb(11 27 43 / 0.04); }
 .v4-bar-find:focus-within { background: var(--v4-surface); box-shadow: inset 0 0 0 1.5px var(--v4-focus); }
