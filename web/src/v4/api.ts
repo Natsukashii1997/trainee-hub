@@ -66,7 +66,7 @@ export interface ResourceDetail extends ResourceSummary {
   /** 已下架时：谁、什么时候、为什么 */
   unpublished: { by: string; reason: string; at: string; byAuthor: boolean } | null;
   /** 从飞书收录来的；ofOthers：署的是别人的名字 */
-  collected: { messageUrl: string; agent: string; model: string; by: string; at: string; ofOthers: boolean; notifiedAt: string | null } | null;
+  collected: { messageUrl: string; agent: string; model: string; by: string; at: string; ofOthers: boolean } | null;
 }
 export interface InfoInput { title: string; summary: string; tags: string[]; original: boolean }
 export interface VersionInput {

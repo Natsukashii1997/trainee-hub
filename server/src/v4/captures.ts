@@ -1,5 +1,5 @@
 // v4.0 从飞书收录（PRD v4.0 第 5.6 节，issue #128）：Agent 写候选，收录人在「我的资源」里改好、确认，才写成资源草稿、收藏或问答。
-// 平台不发飞书消息：上架后要通知原作者的，由 Agent 来取（/agent/notices），发完回报。
+// 收录别人的内容不通知原作者（常浩 2026-12-22 定）；上架后署他的名字，他在「我的资源 → 署我名字的」里能看到、能撤下。
 // 收录人和原作者用飞书编号认，open_id、union_id 都行：同一个人在不同应用里 open_id 不同，Agent 和平台不是同一个应用时要给 union_id。
 import type http from 'node:http';
 import type pg from 'pg';
@@ -54,30 +54,12 @@ async function addCapture(pool: pg.Pool, key: AgentKey, b: Body) {
   return { status: rows[0].created ? 201 : 200, body: { id: rows[0].id, path: '/v4/me?tab=captures' } };
 }
 
-/** 已上架、署了别人名字、还没通知过原作者的 */
-const NOTICES = `from resource r join member o on o.id = r.owner_id
-  where r.author_feishu_id is not null and r.status = 'published' and r.author_notified_at is null and o.tenant_key = $1`;
-
 /** 处理了返回 true；密钥已在 qa.ts 的 handleAgent 里认过 */
 export async function agentCaptures(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, key: AgentKey): Promise<boolean> {
-  if (url.pathname === '/api/v4/agent/captures') {
-    allow(req, 'POST');
-    const done = await addCapture(pool, key, await bodyOf(req));
-    send(res, done.status, done.body);
-  } else if (url.pathname === '/api/v4/agent/notices') {
-    if (req.method === 'POST') {
-      const done = await pool.query(`update resource set author_notified_at = now() where id in (select r.id ${NOTICES} and r.id = $2)`,
-        [key.tenant, text(await bodyOf(req), 'resourceId', '资源编号', 36, true)]);
-      if (!done.rowCount) throw new ApiError(404, '没有这条待通知，可能已经通知过或已下架');
-      send(res, 200, { ok: true });
-    } else {
-      allow(req, 'GET');
-      const { rows } = await pool.query(
-        `select r.id as "resourceId", r.title, r.author_feishu_id as "authorId", r.author_name as "authorName", o.name as "collectorName",
-                r.published_at as "publishedAt", '/v4/share/' || r.id as path ${NOTICES} order by r.published_at limit 50`, [key.tenant]);
-      send(res, 200, { notices: rows });
-    }
-  } else return false;
+  if (url.pathname !== '/api/v4/agent/captures') return false;
+  allow(req, 'POST');
+  const done = await addCapture(pool, key, await bodyOf(req));
+  send(res, done.status, done.body);
   return true;
 }
 

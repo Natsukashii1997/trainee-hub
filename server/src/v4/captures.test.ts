@@ -1,12 +1,15 @@
-// 从飞书收录（issue #128）：Agent 写候选、收录人确认、原作者撤下和恢复、待通知。连真测试库，写法同 resources.test.ts。
+// 从飞书收录（issue #128）：Agent 写候选、收录人确认、原作者撤下和恢复。连真测试库，写法同 resources.test.ts。
 import assert from 'node:assert/strict';
+import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type pg from 'pg';
 import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
+import { agentCaptures } from './captures.ts';
 import { createSession, SESSION_COOKIE, upsertMember } from './session.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -87,6 +90,16 @@ async function shared(): Promise<string> {
 }
 
 describe('Agent 写候选', () => {
+  test('密钥只能给自己企业的人写；只收 POST；不是收录的地址不处理，交给后面', async () => {
+    const run = (tenant: string, path: string, method = 'POST') => agentCaptures(
+      pool, Object.assign(Readable.from([Buffer.from(JSON.stringify(capture()))]), { method, headers: { 'content-type': 'application/json' } }) as unknown as http.IncomingMessage,
+      {} as http.ServerResponse, new URL(path, 'http://x'), { id: 'k', name: '亚古兽', tenant });
+    await assert.rejects(run('别的企业', '/api/v4/agent/captures'), (e: { status?: number }) => e.status === 404);
+    await assert.rejects(run('t', '/api/v4/agent/captures', 'GET'), (e: { status?: number }) => e.status === 405);
+    assert.equal(await run('t', '/api/v4/agent/ai/next'), false);
+    assert.equal((await pool.query('select 1 from capture')).rowCount, 0);
+  });
+
   test('只有收录人看得到；没处理前重写是更新；open_id 也认', async () => {
     const made = await write();
     assert.deepEqual([made.status, made.body.path], [201, '/v4/me?tab=captures']);
@@ -122,7 +135,7 @@ describe('确认', () => {
     const mine = (await detail('alice', id)).body.resource as Body;
     assert.deepEqual([mine.status, mine.authorName, mine.isOwner, mine.original, (mine.version as Body).content], ['draft', '成员bob', true, false, '改过的正文']);
     const from = mine.collected as Body;
-    assert.deepEqual([from.agent, from.model, from.by, from.messageUrl, from.ofOthers, from.notifiedAt], ['亚古兽', 'gpt', '成员alice', 'https://applink.feishu.cn/client/message/1', true, null]);
+    assert.deepEqual([from.agent, from.model, from.by, from.messageUrl, from.ofOthers], ['亚古兽', 'gpt', '成员alice', 'https://applink.feishu.cn/client/message/1', true]);
     assert.equal((await detail('bob', id)).status, 404);
     assert.deepEqual((await call('bob', '/api/v4/me/authored')).body.resources, []);
     assert.equal((await act('alice', id, 'publish')).status, 409);
@@ -194,22 +207,5 @@ describe('原作者', () => {
     assert.equal((await call('bob', `/api/v4/resources/${id}/versions`, 'POST', { content: 'x' })).status, 403);
     assert.equal((await call('bob', `/api/v4/resources/${id}/help`, 'PUT', { note: '' })).status, 403);
     assert.equal((await call('carol', `/api/v4/resources/${id}/help`, 'PUT', { note: '' })).status, 200);
-  });
-
-  test('上架后 Agent 能取到要通知谁，回报后不再出现；草稿、撤下的、自己写的不出现', async () => {
-    await pool.query('update resource set author_notified_at = now()');
-    const notices = async () => (await call(null, '/api/v4/agent/notices', 'GET', undefined, token)).body.notices as Body[];
-    await confirm((await write()).body.id);
-    assert.deepEqual(await notices(), []);
-    const id = await shared();
-    const gone = await shared();
-    await act('bob', gone, 'unpublish');
-    const [one, ...rest] = await notices();
-    assert.deepEqual([one.resourceId, one.authorId, one.collectorName, one.path, rest.length], [id, 'on_bob', '成员alice', `/v4/share/${id}`, 0]);
-    const tell = () => call(null, '/api/v4/agent/notices', 'POST', { resourceId: id }, token);
-    assert.equal((await tell()).status, 200);
-    assert.equal((await tell()).status, 404);
-    assert.deepEqual(await notices(), []);
-    assert.ok((((await detail('alice', id)).body.resource as Body).collected as Body).notifiedAt);
   });
 });

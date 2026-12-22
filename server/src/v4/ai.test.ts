@@ -260,10 +260,22 @@ describe('效果样例截图、包内文件', () => {
     assert.deepEqual([got.headers.get('content-type'), got.headers.get('x-content-type-options')], ['image/png', 'nosniff']);
     assert.ok(Buffer.from(await got.arrayBuffer()).equals(PNG));
     await call('alice', `/resources/${id}/versions`, 'POST', { content: '画二', exampleImage: 'keep' });
-    assert.equal((await image('bob', `/api/v4/resources/${id}/versions/2/image`)).status, 200);
+    const kept = await image('bob', `/api/v4/resources/${id}/versions/2/image`);
+    assert.ok(Buffer.from(await kept.arrayBuffer()).equals(PNG));
+    // 沿用的不再存一份；接着沿用，指向的还是真存着图的第 1 版
+    await call('alice', `/resources/${id}/versions`, 'POST', { content: '画二改', exampleImage: 'keep' });
+    assert.equal((await call('bob', `/resources/${id}`)).body.resource.version.exampleImage, `/api/v4/resources/${id}/versions/3/image`);
+    assert.equal((await call('bob', '/resources?q=海报')).body.resources[0].exampleImage, `/api/v4/resources/${id}/versions/3/image`);
+    assert.ok(Buffer.from(await (await image('bob', `/api/v4/resources/${id}/versions/3/image`)).arrayBuffer()).equals(PNG));
+    // 只有沿用来的截图，没有文字样例，也算有效果样例
+    const draft = (await call('alice', '/resources', 'POST', { ...input, title: '草稿图' })).body.resource.id;
+    await call('alice', `/resources/${draft}/versions`, 'POST', { content: '改一改', exampleImage: 'keep' });
+    assert.equal((await call('alice', `/resources/${draft}/publish`, 'POST', {})).status, 200);
+    const stored = await pool.query('select v.no, octet_length(v.example_image) as size, f.no as source from resource_version v left join resource_version f on f.id = v.image_from where v.resource_id = $1 order by v.no', [id]);
+    assert.deepEqual(stored.rows, [{ no: 1, size: PNG.length, source: null }, { no: 2, size: null, source: 1 }, { no: 3, size: null, source: 1 }]);
     await call('alice', `/resources/${id}/versions`, 'POST', { content: '画三', exampleOutput: '文字' });
     assert.equal((await call('bob', `/resources/${id}`)).body.resource.version.exampleImage, null);
-    assert.equal((await image('bob', `/api/v4/resources/${id}/versions/3/image`)).status, 404);
+    assert.equal((await image('bob', `/api/v4/resources/${id}/versions/4/image`)).status, 404);
   });
 
   test('不是图片的、太大的不收', async () => {

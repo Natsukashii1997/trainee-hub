@@ -1,12 +1,12 @@
 """管培生平台工具的放行和提问人（trainee-hub 仓库 integrations/hermes/，说明见 docs/亚古兽接入.md）。
 
-记问答、记反馈时，把飞书发送人、消息编号和当时用的模型写进参数 _caller，覆盖模型自己填的；
-平台据此记录提问人。拿不到会话信息、不在飞书里时拦下，搜索不受影响。
+记问答、记反馈、收录消息时，把飞书发送人、消息编号和当时用的模型写进参数 _caller，覆盖模型自己填的；
+平台据此记录提问人、收录人。拿不到会话信息、不在飞书里时拦下，搜索不受影响。
 """
 
 PREFIX = "mcp__traineehub__"
-WRITES = frozenset({PREFIX + "record_answer", PREFIX + "record_feedback"})
-BLOCKED = "拿不到提问人的飞书信息，这次没有记录。不要重试，也不要说已经记录。"
+WRITES = frozenset({PREFIX + "record_answer", PREFIX + "record_feedback", PREFIX + "capture"})
+BLOCKED = "拿不到提问人的飞书信息，这次没有写入。不要重试，也不要说已经记录或收录。"
 _models = {}  # 会话编号 → 最近一次请求用的模型；备用模型顶上时也准
 
 
@@ -26,8 +26,8 @@ def _gate(tool_name="", args=None, session_id="", **kwargs):
         def env(key):
             return get_session_env("HERMES_SESSION_" + key, "") or ""
 
-        caller = {"unionId": env("USER_ID_ALT"), "userId": env("USER_ID"), "chatId": env("CHAT_ID"),
-                  "messageId": env("MESSAGE_ID"), "model": _models.get(session_id, "")}
+        caller = {"unionId": env("USER_ID_ALT"), "userId": env("USER_ID"), "userName": env("USER_NAME"), "chatId": env("CHAT_ID"),
+                  "threadId": env("THREAD_ID"), "messageId": env("MESSAGE_ID"), "model": _models.get(session_id, "")}
         feishu = env("PLATFORM").strip().lower() == "feishu"
     except Exception:
         return {"action": "block", "message": BLOCKED}

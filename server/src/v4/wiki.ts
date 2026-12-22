@@ -1,14 +1,11 @@
 // 飞书知识库的只读接口（PRD v4.0 第 5.3 节，issue #127），用应用身份（tenant_access_token）。
 // 接口依据飞书开放平台文档（2026-12-21 读取）：
-//   应用令牌 POST /open-apis/auth/v3/tenant_access_token/internal
 //   空间信息 GET  /open-apis/wiki/v2/spaces/:space_id（应用没被加进这个空间返回 131006；100 次/分钟）
 //   子节点   GET  /open-apis/wiki/v2/spaces/:space_id/nodes（100 次/分钟，一页最多 50）
 //   纯文本   GET  /open-apis/docx/v1/documents/:document_id/raw_content（每秒 5 次）
-// 要的权限和怎么把应用加进空间：docs/飞书知识库.md。令牌只在内存里，不写日志。
-import type { FeishuConfig } from './feishu.ts';
+// 要的权限和怎么把应用加进空间：docs/飞书知识库.md。
+import { type AppCredentials, createFeishuApp, obj, str } from './feishuApp.ts';
 
-const BASE = 'https://open.feishu.cn/open-apis';
-const TIMEOUT_MS = 15_000;
 /** 两次请求至少隔这么久：知识库接口一分钟 100 次，读正文一秒 5 次 */
 const WIKI_GAP = 650;
 const TEXT_GAP = 220;
@@ -45,10 +42,6 @@ const DENIED = new Set([131006, 1770032]);
 /** 文档已删除；快捷方式的原文档删了，快捷方式还在 */
 const GONE = 1770003;
 
-type Obj = Record<string, unknown>;
-const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {});
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-
 function toNode(raw: unknown): WikiNode | null {
   const r = obj(raw);
   const token = str(r.node_token);
@@ -62,42 +55,20 @@ function toNode(raw: unknown): WikiNode | null {
 }
 
 export function createWikiClient(
-  config: Pick<FeishuConfig, 'appId' | 'appSecret'>, get: typeof fetch = fetch,
+  config: AppCredentials, get: typeof fetch = fetch,
   sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }), now: () => number = Date.now,
 ): WikiClient {
-  let token = '';
-  let tokenUntil = 0;
+  const app = createFeishuApp(config, message => new WikiError(message), get, now);
   let nextAt = 0;
 
-  async function call(path: string, init?: RequestInit): Promise<{ status: number; body: Obj }> {
-    let res: Response;
-    try {
-      res = await get(BASE + path, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    } catch {
-      throw new WikiError('连不上飞书');
-    }
-    return { status: res.status, body: obj(await res.json().catch(() => null)) };
-  }
-
-  async function tokenOf(): Promise<string> {
-    if (token && now() < tokenUntil) return token;
-    const { status, body } = await call('/auth/v3/tenant_access_token/internal', {
-      method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify({ app_id: config.appId, app_secret: config.appSecret }),
-    });
-    if (body.code !== 0 || !str(body.tenant_access_token)) throw new WikiError(`飞书没有给出应用令牌（${body.code ?? status}）`);
-    token = str(body.tenant_access_token);
-    // 提前五分钟换新的
-    tokenUntil = now() + (Number(body.expire) - 300) * 1000;
-    return token;
-  }
-
-  async function read(path: string, gap: number): Promise<Obj> {
+  async function read(path: string, gap: number): Promise<Record<string, unknown>> {
     for (let tried = 0; ; tried++) {
-      const authorization = `Bearer ${await tokenOf()}`;
+      // 先换好令牌再排间隔，换令牌的时间不占间隔
+      await app.authorization();
       const wait = nextAt - now();
       if (wait > 0) await sleep(wait);
       nextAt = now() + gap;
-      const { status, body } = await call(path, { headers: { authorization } });
+      const { status, body } = await app.request(path);
       if (body.code === 0) return obj(body.data);
       const code = Number(body.code ?? 0);
       if ((status === 429 || code === TOO_FAST) && tried < MAX_RETRY) {

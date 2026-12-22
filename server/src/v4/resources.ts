@@ -54,7 +54,7 @@ const cols = (member: string) => `r.id, r.type, r.title, r.summary, r.tags, r.au
  */
 const CARD = String.raw`(select left(v.example_output, 200) from resource_version v where v.id = r.current_version_id) as example,
   (r.type = 'prompt' and (select v.content ~ '\{\{\s*[^{}|\s][^{}]*\}\}' from resource_version v where v.id = r.current_version_id)) as fillable,
-  (select v.no from resource_version v where v.id = r.current_version_id and v.example_image is not null) as image_no,
+  (select v.no from resource_version v where v.id = r.current_version_id and (v.example_image is not null or v.image_from is not null)) as image_no,
   (select count(*)::int from resource_help h where h.resource_id = r.id) as help_count`;
 
 const imagePath = (id: string, no: number) => `/api/v4/resources/${id}/versions/${no}/image`;
@@ -112,11 +112,11 @@ function checkVersionFits(type: string, v: VersionInput) {
   if (type === 'skill' && !v.package) throw new ApiError(400, 'Skill 每个版本都要附文件包（ZIP）');
 }
 
-/** 当前版本的截图：发新版本时沿用 */
-async function currentImage(c: pg.PoolClient, resourceId: string): Promise<ExampleImage | null> {
-  const { rows } = await c.query<ExampleImage>(
-    'select v.example_image as data, v.example_image_type as type from resource_version v join resource r on r.current_version_id = v.id where r.id = $1 and v.example_image is not null', [resourceId]);
-  return rows[0] ?? null;
+/** 当前版本的截图存在哪一版：发新版本沿用时只记这个编号，不再存一份 */
+async function currentImage(c: pg.PoolClient, resourceId: string): Promise<string | null> {
+  const { rows } = await c.query<{ at: string | null }>(
+    'select coalesce(v.image_from, case when v.example_image is not null then v.id end) as at from resource_version v join resource r on r.current_version_id = v.id where r.id = $1', [resourceId]);
+  return rows[0]?.at ?? null;
 }
 
 /** 每人的文件包和截图加起来最多 100 MB：文件都存在库里，每天和每次发布的备份还要各留 14 份 */
@@ -132,13 +132,14 @@ async function checkStored(c: pg.PoolClient, m: Member, adding: number) {
 
 async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v: VersionInput) {
   const p = v.package;
-  const image = v.exampleImage === 'keep' ? await currentImage(c, resourceId) : v.exampleImage ?? null;
+  const from = v.exampleImage === 'keep' ? await currentImage(c, resourceId) : null;
+  const image = v.exampleImage === 'keep' ? null : v.exampleImage ?? null;
   await checkStored(c, m, (p?.data.length ?? 0) + (image?.data.length ?? 0));
   const { rows } = await c.query<{ id: string; no: number }>(
-    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id)
-     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id, image_from)
+     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      returning id, no`,
-    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null],
+    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null, from],
   );
   await c.query('update resource set current_version_id = $2, updated_at = now() where id = $1', [resourceId, rows[0].id]);
   return rows[0];
@@ -171,7 +172,7 @@ export const isAuthor = async (c: pg.PoolClient, m: Member, feishuId: string) =>
 export const TRACE = `json_build_object('executor', t.executor, 'model', t.model, 'at', t.finished_at, 'wanted', t.wanted, 'handover', t.handover)`;
 
 // 版本详情不带文件本身，只带包名、大小、指纹
-const VERSION_COLS = 'no, content, example_input, example_output, example_image is not null as has_image, changelog, created_at, package_name, package_size, package_sha256, package_files, (select ' + TRACE + ' from ai_task t where t.id = ai_task_id) as ai';
+const VERSION_COLS = 'no, content, example_input, example_output, (example_image is not null or image_from is not null) as has_image, changelog, created_at, package_name, package_size, package_sha256, package_files, (select ' + TRACE + ' from ai_task t where t.id = ai_task_id) as ai';
 type VersionRow = {
   no: number; content: string; example_input: string; example_output: string; changelog: string; created_at: Date;
   ai: { executor: string; model: string; at: string; wanted: string; handover: string } | null;
@@ -205,11 +206,11 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
   };
 }
 
-/** 从飞书收录来的：原消息、哪个 Agent 提取的、谁什么时候确认的、有没有通知原作者；不是收录来的给 null */
+/** 从飞书收录来的：原消息、哪个 Agent 提取的、谁什么时候确认的；不是收录来的给 null */
 async function collectedOf(pool: pg.Pool, id: string) {
   const { rows } = await pool.query(
     `select c.message_url as "messageUrl", c.agent_name as agent, c.model, m.name as by, c.decided_at as at,
-            r.author_feishu_id is not null as "ofOthers", r.author_notified_at as "notifiedAt"
+            r.author_feishu_id is not null as "ofOthers"
        from capture c join member m on m.id = c.collector_id join resource r on r.id = c.resource_id
       where c.resource_id = $1 and c.target_id is distinct from c.resource_id limit 1`,
     [id],
@@ -287,7 +288,7 @@ export async function getVersion(pool: pg.Pool, m: Member, id: string, no: numbe
 /** 效果样例的截图；看不到资源的人也看不到图 */
 export async function getExampleImage(pool: pg.Pool, m: Member, id: string, no: number): Promise<ExampleImage> {
   const { rows } = await pool.query<ResourceRow & { data: Buffer | null; type_: string }>(
-    `select ${cols('$2')}, v.example_image as data, v.example_image_type as type_ from resource r join resource_version v on v.resource_id = r.id where r.id = $1 and v.no = $3`, [id, m.id, no]);
+    `select ${cols('$2')}, i.example_image as data, i.example_image_type as type_ from resource r join resource_version v on v.resource_id = r.id join resource_version i on i.id = coalesce(v.image_from, v.id) where r.id = $1 and v.no = $3`, [id, m.id, no]);
   if (!rows[0] || !canSee(rows[0], m) || !rows[0].data) throw new ApiError(404, '没有这张截图');
   return { type: rows[0].type_, data: rows[0].data };
 }
@@ -330,7 +331,7 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
     if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
     if (action === 'publish') {
       // Prompt 上架要有效果样例；Skill 上传即用，不要求（PRD v4.0 2026-12-18 修订）
-      const { rows } = await c.query<{ example_output: string; has_image: boolean }>('select example_output, example_image is not null as has_image from resource_version where id = $1', [r.current_version_id]);
+      const { rows } = await c.query<{ example_output: string; has_image: boolean }>('select example_output, (example_image is not null or image_from is not null) as has_image from resource_version where id = $1', [r.current_version_id]);
       if (r.type === 'prompt' && !rows[0]?.example_output.trim() && !rows[0]?.has_image) throw new ApiError(409, '上架前要有效果样例（输出的文字或截图）');
       await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
     } else if (action === 'unpublish') {

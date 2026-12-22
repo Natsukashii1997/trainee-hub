@@ -43,8 +43,7 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
       )}
       {r.collected && (
         <p className="v4-hint v4-collected">
-          收录自<a className="v4-link" href={r.collected.messageUrl} target="_blank" rel="noreferrer">飞书原消息</a>，由 {[r.collected.agent, r.collected.model].filter(Boolean).join('、')} 提取，{r.collected.by} 确认于 {fmtFull(r.collected.at)}
-          {r.isOwner && r.collected.ofOthers && r.status === 'published' && (r.collected.notifiedAt ? `，${fmtFull(r.collected.notifiedAt)} 已通知原作者` : '，还没通知原作者')}。
+          收录自<a className="v4-link" href={r.collected.messageUrl} target="_blank" rel="noreferrer">飞书原消息</a>，由 {[r.collected.agent, r.collected.model].filter(Boolean).join('、')} 提取，{r.collected.by} 确认于 {fmtFull(r.collected.at)}。
         </p>
       )}
       {r.status === 'draft' && <p className="v4-alert">这是草稿，其他成员看不到。</p>}
