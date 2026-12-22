@@ -16,7 +16,8 @@ const TYPES = [['', '全部'], ['prompt', 'Prompt'], ['skill', 'Skill']] as cons
 const GROUP_MIN = 8;
 /**
  * 按上架时间分组（列表已经倒序）。前一组太少就把后面的并进来，名字跟着变宽：
- * 今天并进本周叫「本周」，再并进本月叫「本月」；跨了月的，第一组叫「最近」，后面的写起止（9 月 – 11 月），名字不会重复。
+ * 今天并进本周叫「本周」，再并进本月叫「本月」；跨了月的，第一组叫「最近」，后面的写起止（9 月 – 11 月），
+ * 从本周、本月起头的叫「更早」。名字不会重复。
  */
 export function groupsOf(rows: ResourceSummary[], now: string): { name: string; rows: ResourceSummary[] }[] {
   const groups: { name: string; rows: ResourceSummary[]; first: string; last: string }[] = [];
@@ -28,7 +29,8 @@ export function groupsOf(rows: ResourceSummary[], now: string): { name: string; 
       g.rows.push(r);
       g.last = since;
       if (since === '本周' || since === '本月') g.name = since;
-      else g.name = groups.length === 1 ? '最近' : `${since} – ${g.first}`;
+      else if (groups.length === 1) g.name = '最近';
+      else g.name = /^本/.test(g.first) ? '更早' : `${since} – ${g.first}`;
     } else groups.push({ name: since, rows: [r], first: since, last: since });
   }
   return groups;

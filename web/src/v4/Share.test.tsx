@@ -28,7 +28,7 @@ beforeEach(() => {
     return new Response(JSON.stringify({ ok: true }));
   }));
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const open = (path = '/v4/share') => render(<MemoryRouter initialEntries={[path]}><V4Provider><Share /></V4Provider></MemoryRouter>);
 
@@ -96,6 +96,7 @@ describe('瀑布流卡片（issue #140）', () => {
     const month = (m: number, n: number) => at(`2026-${String(m).padStart(2, '0')}-20T01:00:00Z`, n);
     expect(names([...at(today, 2), ...month(11, 6), ...month(10, 2), ...month(9, 1)])).toEqual(['最近 8', '9 月 – 10 月 3']);
     expect(names([...at(today, 8), ...month(11, 3), ...month(10, 6), ...month(9, 2), ...month(8, 1)])).toEqual(['今天 8', '10 月 – 11 月 9', '8 月 – 9 月 3']);
+    expect(names([...at(today, 8), ...at(monday, 2), ...month(11, 6), ...month(10, 1)])).toEqual(['今天 8', '更早 8', '10 月 1']);
     store = [make()];
     open('/v4/share?q=周报');
     await screen.findByRole('article');
@@ -116,7 +117,6 @@ test('加载更多让最后一组改了名，已经在页面上的卡片不重�
   fireEvent.click(screen.getByRole('button', { name: /加载更多/ }));
   expect(await screen.findByRole('region', { name: '本周' })).toBeTruthy();
   expect(screen.getAllByRole('article')[0]).toBe(card);
-  vi.useRealTimers();
 });
 
 describe('取用和收藏按钮', () => {
