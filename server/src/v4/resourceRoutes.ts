@@ -63,10 +63,10 @@ function versionInput(body: Body): VersionInput {
   };
 }
 
-/** 带文件包的请求（新建、发版本）最大 15 MB（10 MB 的 ZIP 转 base64 约 13.4 MB），其余 256 KB */
+/** 带文件包的请求（新建、发版本）最大 19 MB（10 MB 的 ZIP 加 3 MB 的截图，转 base64 约 17.4 MB；deploy/Caddyfile 的上限要比它大），其余 256 KB */
 async function bodyOf(req: http.IncomingMessage, big = false): Promise<Body> {
-  const body = await readJson(req, big ? 15 * 1024 * 1024 : 256 * 1024);
-  if (!body) throw bad(`请求体要是 JSON 对象，最大 ${big ? '15 MB' : '256 KB'}`);
+  const body = await readJson(req, big ? 19 * 1024 * 1024 : 256 * 1024);
+  if (!body) throw bad(`请求体要是 JSON 对象，最大 ${big ? '19 MB' : '256 KB'}`);
   return body;
 }
 

@@ -10,7 +10,7 @@
 		-Server
 	}
 	request_body {
-		max_size 16MB
+		max_size 20MB
 	}
 	handle /api/* {
 		reverse_proxy 127.0.0.1:5325

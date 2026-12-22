@@ -266,8 +266,16 @@ describe('Skill 上传即用', () => {
     assert.equal((await call('alice', `/api/v4/resources/${pid}/publish`, 'POST', {})).status, 409);
   });
 
-  test('请求体超过 15 MB 拒绝', async () => {
-    const r = await call('alice', '/api/v4/resources', 'POST', undefined, JSON.stringify({ ...skill(), pad: 'x'.repeat(15 * 1024 * 1024) }));
+  test('文件包和截图都传到顶格也收得下', async () => {
+    const image = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(3 * 1024 * 1024 - 3)]);
+    const full = zip('x'.repeat(10 * 1024 * 1024 - zip('').length));
+    assert.equal(full.length, 10 * 1024 * 1024);
+    const r = await call('alice', '/api/v4/resources', 'POST', skill({ package: pkg(full), exampleImage: image.toString('base64') }));
+    assert.equal(r.status, 201, JSON.stringify(r.body).slice(0, 200));
+  });
+
+  test('请求体超过 19 MB 拒绝', async () => {
+    const r = await call('alice', '/api/v4/resources', 'POST', undefined, JSON.stringify({ ...skill(), pad: 'x'.repeat(19 * 1024 * 1024) }));
     assert.equal(r.status, 400);
   });
   async function waitUntilBlockedBy(holderPid: number) {
