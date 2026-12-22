@@ -1,12 +1,15 @@
 // 从飞书收录（issue #128）：Agent 写候选、收录人确认、原作者撤下和恢复、待通知。连真测试库，写法同 resources.test.ts。
 import assert from 'node:assert/strict';
+import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type pg from 'pg';
 import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
+import { agentCaptures } from './captures.ts';
 import { createSession, SESSION_COOKIE, upsertMember } from './session.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -87,6 +90,16 @@ async function shared(): Promise<string> {
 }
 
 describe('Agent 写候选', () => {
+  test('密钥只能给自己企业的人写；只收 POST；不是收录的地址不处理，交给后面', async () => {
+    const run = (tenant: string, path: string, method = 'POST') => agentCaptures(
+      pool, Object.assign(Readable.from([Buffer.from(JSON.stringify(capture()))]), { method, headers: { 'content-type': 'application/json' } }) as unknown as http.IncomingMessage,
+      {} as http.ServerResponse, new URL(path, 'http://x'), { id: 'k', name: '亚古兽', tenant });
+    await assert.rejects(run('别的企业', '/api/v4/agent/captures'), (e: { status?: number }) => e.status === 404);
+    await assert.rejects(run('t', '/api/v4/agent/captures', 'GET'), (e: { status?: number }) => e.status === 405);
+    assert.equal(await run('t', '/api/v4/agent/ai/next'), false);
+    assert.equal((await pool.query('select 1 from capture')).rowCount, 0);
+  });
+
   test('只有收录人看得到；没处理前重写是更新；open_id 也认', async () => {
     const made = await write();
     assert.deepEqual([made.status, made.body.path], [201, '/v4/me?tab=captures']);
