@@ -41,7 +41,8 @@ for k in FEISHU_APP_ID FEISHU_APP_SECRET FEISHU_TENANT_KEY FEISHU_ADMIN_OPEN_IDS
 is "后端健康" 'curl -fs -m 5 http://127.0.0.1:5325/api/health | grep -q "\"ok\":true"'
 is "后端用的是现在的环境变量" '[ "$(stat -c %Y /etc/trainee-hub/env)" -le "$(date -d "$(systemctl show -p ActiveEnterTimestamp --value trainee-hub)" +%s)" ]' "改过 env 还没重启 trainee-hub"
 is "两天内有备份" '[ -n "$(find /var/backups/trainee-hub -name "*.dump" -mmin -2880 | head -1)" ]'
-is "页面里有备案号" 'grep -rqE "ICP备[0-9]+号" "$CURRENT/dist"' "备案通过后加"
+# 常浩 2026-12-22 定首页先不放备案号，所以只提醒、不拦
+grep -rqE "ICP备[0-9]+号" "$CURRENT/dist" && ok "页面里有备案号" || echo "⚠️ 页面里没有备案号（不拦，见 docs/部署.md）"
 is "代理配置是最新的" 'cmp -s "$CURRENT/deploy/Caddyfile" /etc/caddy/Caddyfile'
 # 拿一份副本连同对外的那份一起校验，不碰正在用的配置
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
