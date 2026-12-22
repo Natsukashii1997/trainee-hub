@@ -116,6 +116,6 @@
 
 - 现象：用 `https://avatars.githubusercontent.com/<用户名>` 取头像，microsoft、vercel-labs、stablyai 和一个不存在的用户拿到的是同一张 5065 字节的默认图，状态码都是 200，看不出错。
 - 根因：头像站只认数字编号，按名字取只对一部分用户有效；`https://github.com/<用户名>.png` 会跳到对的地址，但 `github.com` 在没有代理的环境里连不上（定时任务里没有代理，Node 的 fetch 也不走代理变量）。
-- 正确做法：按编号取 `https://avatars.githubusercontent.com/u/<编号>`；没有编号先问 `https://api.github.com/users/<用户名>`（不登录每小时 60 次）。取完比一下有没有几张一模一样的。
-- 证据：`scripts/export-projects.mjs` 的 `avatars()`；2026-12-22 直连实测，79 个头像没有重复的。
+- 正确做法：按编号取 `https://avatars.githubusercontent.com/u/<编号>`；没有编号先问 `https://api.github.com/users/<用户名>`（不登录每小时 60 次）。取完比一下有没有几张一模一样的。非要连 `github.com` 时（2026-12-23 取封面图，直连 31 个全失败，走代理全成功）：Mac 上从 `scutil --proxy` 读出系统代理，交给 Node 的 `http.setGlobalProxyFromEnv`，定时任务里也能用。
+- 证据：`scripts/export-projects.mjs` 的 `avatars()`、`followSystemProxy()`；2026-12-22 直连实测，79 个头像没有重复的。
 - 升级：〔提醒〕未升级。
