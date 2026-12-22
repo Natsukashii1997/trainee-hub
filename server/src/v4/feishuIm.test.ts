@@ -31,27 +31,29 @@ const PARENT = '/im/v1/messages/om_parent';
 describe('引用的是哪条', () => {
   test('先查提问那条引用了谁，再查原消息的发送人和群', async () => {
     const { im, hits } = fake({ [ASK]: [msg({ parent_id: 'om_parent' })], [LIST]: [alone()], [PARENT]: [msg({})] });
-    assert.deepEqual(await im.quoted('om_ask'), { chatId: 'oc_1', senderId: 'on_bob' });
+    assert.deepEqual(await im.quoted('om_ask', ''), { chatId: 'oc_1', senderId: 'on_bob' });
     assert.deepEqual(hits.map(h => h.url), [`${ASK}?user_id_type=union_id`, `${LIST}?container_id_type=chat&container_id=oc_1&sort_type=ByCreateTimeDesc&page_size=50`, `${PARENT}?user_id_type=union_id`]);
   });
 
   test('没引用、撤回了、合并转发、机器人发的、不在群里：说清原因', async () => {
-    await assert.rejects(fake({ [ASK]: [msg({})], [LIST]: [alone()] }).im.quoted('om_ask'), /没有引用消息/);
+    await assert.rejects(fake({ [ASK]: [msg({})], [LIST]: [alone()] }).im.quoted('om_ask', ''), /没有引用消息/);
     const cases: [Obj, RegExp][] = [
       [msg({ deleted: true }), /撤回/], [msg({ msg_type: 'merge_forward' }), /合并转发/], [msg({ sender: { id: 'cli_a', sender_type: 'app' } }), /机器人/],
       [msg({ sender: { sender_type: 'user' } }), /没有给出/], [{ code: 230002, msg: 'out' }, /不在这个群里/], [{ code: 12345 }, /12345/],
     ];
-    for (const [parent, why] of cases) await assert.rejects(fake({ [ASK]: [msg({ parent_id: 'om_parent' })], [LIST]: [alone()], [PARENT]: [parent] }).im.quoted('om_ask'), why);
+    for (const [parent, why] of cases) await assert.rejects(fake({ [ASK]: [msg({ parent_id: 'om_parent' })], [LIST]: [alone()], [PARENT]: [parent] }).im.quoted('om_ask', ''), why);
   });
 });
 
 test('处理时又来了新消息就不写：他自己又发、别人又 @、话题里有人说、早被刷过去；别人闲聊和机器人的不算', async () => {
   const ask = said('om_ask', 'ou_a');
-  const check = (items: Obj[], over: Obj = {}) => fake({ [ASK]: [msg(over)], [LIST]: [history(...items)] }).im.assertLatest('om_ask');
+  const check = (items: Obj[], over: Obj = {}) => fake({ [ASK]: [msg(over)], [LIST]: [history(...items)] }).im.assertLatest('om_ask', '');
   await check([said('om_2', 'ou_b'), said('om_3', 'cli_x', { sender: { id: 'cli_x', sender_type: 'app' }, mentions: [{ id: 'ou_a' }] }), ask, said('om_0', 'ou_a')]);
   for (const items of [[said('om_2', 'ou_a'), ask], [said('om_2', 'ou_b', { mentions: [{ id: 'ou_bot' }] }), ask], [said('om_2', 'ou_b')]]) await assert.rejects(check(items), /又来了新消息/);
+  // 在主会话里问的，事后被人开了话题：仍然查主会话
+  await assert.rejects(check([said('om_2', 'ou_a'), ask], { thread_id: 'omt_9' }), /又来了新消息/);
   const { im, hits } = fake({ [ASK]: [msg({ thread_id: 'omt_1' })], [LIST]: [history(said('om_2', 'ou_b'), ask)] });
-  await assert.rejects(im.assertLatest('om_ask'), /又来了新消息/);
+  await assert.rejects(im.assertLatest('om_ask', 'omt_1'), /又来了新消息/);
   assert.match(hits[1].url, /container_id_type=thread&container_id=omt_1/);
 });
 
@@ -70,7 +72,7 @@ describe('通知原作者', () => {
   const notice: PendingNotice = { resourceId: 'r1', title: '<at user_id="all">标题</at>', authorId: 'on_bob', collectorName: '小爱', url: 'https://x/v4/share/r1' };
 
   test('按飞书编号的类型发富文本，带去重编号；发不到的说明原因并标成别急着重试', async () => {
-    const { im, hits } = fake({ '/im/v1/messages': [{ code: 0, data: {} }, { code: 0, data: {} }, { code: 230013 }, { code: 99999 }, { code: 99991400 }] });
+    const { im, hits } = fake({ '/im/v1/messages': [{ code: 0, data: {} }, { code: 0, data: {} }, { code: 230013 }, { code: 99999 }, { code: 99991400 }, { code: 230020 }, { code: 230049 }] });
     await im.notify('on_bob', 'r1', notice);
     await im.notify('ou_bob', 'r1', notice);
     assert.deepEqual(hits.map(h => [h.method, h.url]), [['POST', '/im/v1/messages?receive_id_type=union_id'], ['POST', '/im/v1/messages?receive_id_type=open_id']]);
@@ -81,7 +83,7 @@ describe('通知原作者', () => {
     assert.deepEqual(lines[1], [{ tag: 'a', text: notice.title, href: notice.url }]);
     await assert.rejects(im.notify('on_bob', 'r1', notice), (e: ImError) => e.lasting && /可用范围/.test(e.message));
     await assert.rejects(im.notify('on_bob', 'r1', notice), (e: ImError) => e.lasting && /99999/.test(e.message));
-    await assert.rejects(im.notify('on_bob', 'r1', notice), (e: ImError) => !e.lasting);
+    for (let i = 0; i < 3; i++) await assert.rejects(im.notify('on_bob', 'r1', notice), (e: ImError) => !e.lasting);
   });
 
   /** 一轮一轮地跑，记下发了谁、回报了谁；平台那边通知过的、发不到的都不再给 */

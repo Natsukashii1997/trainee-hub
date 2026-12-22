@@ -27,7 +27,7 @@ def _gate(tool_name="", args=None, session_id="", **kwargs):
             return get_session_env("HERMES_SESSION_" + key, "") or ""
 
         caller = {"unionId": env("USER_ID_ALT"), "userId": env("USER_ID"), "userName": env("USER_NAME"), "chatId": env("CHAT_ID"),
-                  "messageId": env("MESSAGE_ID"), "model": _models.get(session_id, "")}
+                  "threadId": env("THREAD_ID"), "messageId": env("MESSAGE_ID"), "model": _models.get(session_id, "")}
         feishu = env("PLATFORM").strip().lower() == "feishu"
     except Exception:
         return {"action": "block", "message": BLOCKED}

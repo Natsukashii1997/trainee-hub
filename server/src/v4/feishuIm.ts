@@ -21,16 +21,17 @@ const REASONS: Record<number, string> = {
 };
 /** 群成员最多翻这么多页（一万人），免得翻页标记出错时停不下来 */
 const MAX_PAGES = 100;
-const TOO_FAST = 99991400;
+/** 过一会儿就好，不算发不到：接口太快、触发限频、同一条正在发送中（消息发送文档的错误码） */
+const PASSING = new Set([99991400, 230020, 230049]);
 
 /** 被引用的那条消息；senderId 是 union_id */
 export interface Quoted { chatId: string; senderId: string }
 export interface Notice { title: string; collectorName: string; url: string }
 export interface ImClient {
-  /** 确认 messageId 就是提问人正在说的那条：之后他又发过、或别人又找过亚古兽，就抛错 */
-  assertLatest(messageId: string): Promise<void>;
+  /** 确认 messageId 就是提问人正在说的那条：之后他又发过、或别人又找过亚古兽，就抛错。threadId 是提问时所在的话题，不在话题里就留空 */
+  assertLatest(messageId: string, threadId: string): Promise<void>;
   /** messageId 引用的是哪条；同时做上面的确认 */
-  quoted(messageId: string): Promise<Quoted>;
+  quoted(messageId: string, threadId: string): Promise<Quoted>;
   /** 群里某个人的名字；不在群里返回空 */
   memberName(chatId: string, unionId: string): Promise<string>;
   /** 告诉原作者；key 相同的一小时内只会发出一条 */
@@ -46,7 +47,7 @@ export function createImClient(config: AppCredentials, get: typeof fetch = fetch
     const { status, body } = await app.request(path, json);
     if (body.code === 0) return obj(body.data);
     const code = Number(body.code ?? 0);
-    throw new ImError(REASONS[code] ?? `飞书返回错误（${code || `HTTP ${status}`}）`, code in REASONS || (status >= 400 && status < 500 && status !== 429 && code !== TOO_FAST));
+    throw new ImError(REASONS[code] ?? `飞书返回错误（${code || `HTTP ${status}`}）`, code in REASONS || (status >= 400 && status < 500 && status !== 429 && !PASSING.has(code)));
   }
   async function message(id: string) {
     const { items } = await data(`/im/v1/messages/${encodeURIComponent(id)}?user_id_type=union_id`);
@@ -57,9 +58,9 @@ export function createImClient(config: AppCredentials, get: typeof fetch = fetch
    * 但会话信息（发送人、消息编号）还是上一条的（#136 审查跑出来的）；照着写就会记到别人头上、盖掉上一条。
    * Hermes 那边没有可靠的信号，所以直接问飞书：后面有新消息就不写。宁可多问一次，不写错。
    */
-  async function latest(id: string) {
+  async function latest(id: string, thread: string) {
     const m = await message(id);
-    const thread = str(m.thread_id);
+    // 用提问当时的话题，不看这条现在有没有话题：事后有人在它下面开话题，它的 thread_id 会变
     const query = new URLSearchParams({ container_id_type: thread ? 'thread' : 'chat', container_id: thread || str(m.chat_id), sort_type: 'ByCreateTimeDesc', page_size: '50' });
     const got = await data(`/im/v1/messages?${query}`);
     const items = (Array.isArray(got.items) ? got.items : []).map(obj);
@@ -70,16 +71,16 @@ export function createImClient(config: AppCredentials, get: typeof fetch = fetch
       const sender = obj(i.sender);
       return sender.sender_type === 'user' && (!!thread || sender.id === mine || (Array.isArray(i.mentions) && i.mentions.length > 0));
     });
-    if (newer) throw new ImError('处理的时候这里又来了新消息，分不清说的是哪一条，没有写入。请提问人等我答完，再单独发一次');
+    if (newer) throw new ImError('处理的时候这里又来了新消息，分不清说的是哪一条，这次没有写入');
     return m;
   }
 
   return {
-    async assertLatest(messageId) {
-      await latest(messageId);
+    async assertLatest(messageId, threadId) {
+      await latest(messageId, threadId);
     },
-    async quoted(messageId) {
-      const parent = str((await latest(messageId)).parent_id);
+    async quoted(messageId, threadId) {
+      const parent = str((await latest(messageId, threadId)).parent_id);
       if (!parent) throw new ImError('没有引用消息：要在飞书里回复（引用）想收录的那条，再让我收');
       const m = await message(parent);
       const sender = obj(m.sender);

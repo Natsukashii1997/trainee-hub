@@ -63,11 +63,11 @@ const quotes: Record<string, string> = { om_c1: 'on_bob', om_c2: 'on_boss', om_c
 /** 处理时又来了新消息的 */
 const stale = new Set(['om_stale']);
 const im: ImClient = {
-  assertLatest: async id => {
+  assertLatest: async (id, _thread) => {
     if (stale.has(id)) throw new ImError('处理的时候这里又来了新消息');
   },
-  quoted: async id => {
-    await im.assertLatest(id);
+  quoted: async (id, thread) => {
+    await im.assertLatest(id, thread);
     if (!quotes[id]) throw new ImError('没有引用消息');
     return { chatId: 'oc_team', senderId: quotes[id] };
   },
@@ -118,6 +118,15 @@ describe('工具', () => {
     assert.ok(!JSON.stringify(found).includes('on_xu'));
     assert.equal((await use(mcp, 'search', { query: ' ' })).error, true);
   });
+});
+
+test('新的一条没记上：随后的「没用」不能算到上一条头上', async () => {
+  const mcp = createMcp({ base, key, im });
+  const who = { unionId: 'on_twice' };
+  await use(mcp, 'record_answer', { question: '第一问', answer: '答', _caller: caller('om_t1', who) });
+  assert.equal((await use(mcp, 'record_answer', { question: '第二问', answer: '答', _caller: caller('om_stale', who) })).error, true);
+  assert.equal((await use(mcp, 'record_feedback', { useful: false, _caller: caller('om_t3', who) })).text, '找不到他最近记录的问答，没有记');
+  assert.equal((await pool.query(`select feedback from qa_entry where external_id = 'om_t1'`)).rows[0].feedback, null);
 });
 
 describe('收录', () => {

@@ -19,7 +19,7 @@ const TOOLS = [
   },
   {
     name: 'record_answer',
-    description: '把刚回答的一个问题记进平台的问答记录，全公司登录的人都能看到。同事问的公司业务、流程、工具类问题，答完就记；没答上来的也记，answer 留空。在常浩的私聊里，他明确说要记才记。不要记：闲聊、私人问题、涉及个人评价或薪酬绩效、客户或同事的隐私。question 用一句话写清问题，去掉人名和联系方式。同一条消息再记一次是更新。',
+    description: '把刚回答的一个问题记进平台的问答记录，全公司登录的人都能看到。同事问的公司业务、流程、工具类问题，答完就记；没答上来的也记，answer 留空。在常浩的私聊里，他明确说要记才记。没记上就算了，不要让提问人为了记录再问一遍。不要记：闲聊、私人问题、涉及个人评价或薪酬绩效、客户或同事的隐私。question 用一句话写清问题，去掉人名和联系方式。同一条消息再记一次是更新。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -37,7 +37,7 @@ const TOOLS = [
   },
   {
     name: 'capture',
-    description: '把提问人引用（回复）的那条飞书消息收进平台的「待确认」，他到网站上改好、确认后才会保存。只在他明确说要收录、收藏、分享这条消息时用；没有引用消息就先请他引用那一条再说。原作者和原消息由程序核对，不用你填。私聊里引用的消息会算成他自己写的，别人的内容请他到原来的群里引用。正文忠于原消息，只整理格式，不加原文没有的内容；去掉客户和同事的隐私、联系方式。收好后把返回的网址和原作者名字发给他，请他核对，说明要打开确认才算数。',
+    description: '把提问人引用（回复）的那条飞书消息收进平台的「待确认」，他到网站上改好、确认后才会保存。只在他明确说要收录、收藏、分享这条消息时用；没有引用消息就先请他引用那一条再说；不要停下来反问去向。返回说又来了新消息时，请他等你答完再单独引用一次。原作者和原消息由程序核对，不用你填。私聊里引用的消息会算成他自己写的，别人的内容请他到原来的群里引用。正文忠于原消息，只整理格式，不加原文没有的内容；去掉客户和同事的隐私、联系方式。收好后把返回的网址和原作者名字发给他，请他核对，说明要打开确认才算数。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -103,7 +103,7 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
     const who = str(c.unionId) || str(c.userId);
     const message = str(c.messageId);
     if (!who || !message) throw new Error('拿不到提问人或飞书消息编号，没有记录');
-    return { who, message, model: str(c.model), name: str(c.userName), unionId: str(c.unionId), slot: `${str(c.chatId)}/${who}` };
+    return { who, message, model: str(c.model), name: str(c.userName), unionId: str(c.unionId), thread: str(c.threadId), slot: `${str(c.chatId)}/${who}` };
   }
 
   const run: Record<string, (args: Obj) => Promise<unknown>> = {
@@ -114,7 +114,9 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
     },
     async record_answer(args) {
       const c = callerOf(args);
-      await im.assertLatest(c.message);
+      // 先忘掉上一条：这条没记上时，后面的「没用」不能算到上一条头上
+      lastOf.delete(c.slot);
+      await im.assertLatest(c.message, c.thread);
       await api('POST', '/qa', { externalId: c.message, question: args.question, answer: args.answer, sources: args.sources, askerOpenId: c.who, model: c.model, askedAt: now().toISOString() });
       lastOf.set(c.slot, c.message);
       return { ok: true };
@@ -124,14 +126,14 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
       if (typeof args.useful !== 'boolean') throw new Error('useful 要是 true 或 false');
       const last = lastOf.get(c.slot);
       if (!last) throw new Error('找不到他最近记录的问答，没有记');
-      await im.assertLatest(c.message);
+      await im.assertLatest(c.message, c.thread);
       await api('POST', '/qa/feedback', { externalId: last, feedback: args.useful ? 'useful' : 'useless' });
       return { ok: true };
     },
     async capture(args) {
       const c = callerOf(args);
       if (!c.unionId) throw new Error('拿不到收录人的飞书编号，没有收录');
-      const { chatId, senderId } = await im.quoted(c.message);
+      const { chatId, senderId } = await im.quoted(c.message, c.thread);
       const authorName = (senderId === c.unionId && c.name) || (await im.memberName(chatId, senderId));
       if (!authorName) throw new Error('查不到原作者的名字（可能已经不在这个群里），没有收录');
       const saved = await api('POST', '/captures', {

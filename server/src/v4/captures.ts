@@ -54,10 +54,9 @@ async function addCapture(pool: pg.Pool, key: AgentKey, b: Body) {
   return { status: rows[0].created ? 201 : 200, body: { id: rows[0].id, path: '/v4/me?tab=captures' } };
 }
 
-/** 已上架、署了别人名字、还没通知过原作者的；Agent 说发不到的隔一天再给，免得占满一次取的 50 条 */
+/** 已上架、署了别人名字、还没通知过原作者的 */
 const NOTICES = `from resource r join member o on o.id = r.owner_id
-  where r.author_feishu_id is not null and r.status = 'published' and r.author_notified_at is null and o.tenant_key = $1
-    and (r.author_notify_failed_at is null or r.author_notify_failed_at < now() - interval '1 day')`;
+  where r.author_feishu_id is not null and r.status = 'published' and r.author_notified_at is null and o.tenant_key = $1`;
 
 /** 处理了返回 true；密钥已在 qa.ts 的 handleAgent 里认过 */
 export async function agentCaptures(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, key: AgentKey): Promise<boolean> {
@@ -74,9 +73,11 @@ export async function agentCaptures(pool: pg.Pool, req: http.IncomingMessage, re
       send(res, 200, { ok: true });
     } else {
       allow(req, 'GET');
+      // Agent 说发不到的隔一天再给，免得占满这 50 条；回报「已通知」不受这个限制
       const { rows } = await pool.query(
         `select r.id as "resourceId", r.title, r.author_feishu_id as "authorId", r.author_name as "authorName", o.name as "collectorName",
-                r.published_at as "publishedAt", '/v4/share/' || r.id as path ${NOTICES} order by r.published_at limit 50`, [key.tenant]);
+                r.published_at as "publishedAt", '/v4/share/' || r.id as path ${NOTICES}
+            and (r.author_notify_failed_at is null or r.author_notify_failed_at < now() - interval '1 day') order by r.published_at limit 50`, [key.tenant]);
       send(res, 200, { notices: rows });
     }
   } else return false;

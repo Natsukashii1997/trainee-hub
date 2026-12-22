@@ -226,6 +226,8 @@ describe('原作者', () => {
     assert.equal((((await detail('alice', id)).body.resource as Body).collected as Body).notifiedAt, null);
     await pool.query(`update resource set author_notify_failed_at = now() - interval '25 hours' where id = $1`, [id]);
     assert.equal((await notices()).length, 1);
+    // 两个进程一起发，一个说发不到、一个发成了：算已通知
+    assert.equal((await tell({ failed: true })).status, 200);
     assert.equal((await tell()).status, 200);
     assert.equal((await tell()).status, 404);
     assert.deepEqual(await notices(), []);
