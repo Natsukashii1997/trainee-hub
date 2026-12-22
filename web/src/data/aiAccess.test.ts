@@ -2,9 +2,11 @@
 import { test, expect } from 'vitest';
 import prd from '../../../docs/PRD.md?raw';
 import agents from '../../../AGENTS.md?raw';
+import detail from '../../../docs/AI接入.md?raw';
 import { AI_DEFAULT_EXECUTOR, AI_EXECUTORS, AI_FEATURES, AI_OPEN_APIS, BOT_SCOPE_ITEMS } from './aiAccess';
 
-// 设置页、PRD 第 15 节、AGENTS.md「AI 接入」三处要一致（P-13）：这里查功能名和「不调用 AI」的结论
+// 设置页、PRD 第 15 节、docs/AI接入.md 三处要一致（P-13）：这里查功能名和「不调用 AI」的结论。
+// AGENTS.md「AI 接入」一节只留结论和链接（#146）
 const section = (text: string, head: string) => {
   const i = text.indexOf(head);
   expect(i, `找不到「${head}」`).toBeGreaterThan(-1);
@@ -13,12 +15,16 @@ const section = (text: string, head: string) => {
   return next < 0 ? rest : rest.slice(0, next);
 };
 
-test('功能清单与 PRD 第 15 节、AGENTS「AI 接入」一致，且阶段标注符合总纲 9、12.3', () => {
+test('AGENTS.md「AI 接入」一节留着明细的链接', () => {
+  expect(section(agents, '## AI 接入')).toContain('](docs/AI接入.md)');
+});
+
+test('功能清单与 PRD 第 15 节、docs/AI接入.md 一致，且阶段标注符合总纲 9、12.3', () => {
   const p = section(prd, '## 15. AI 接入');
-  const a = section(agents, '## AI 接入');
+  const a = section(detail, '# AI 接入');
   for (const f of AI_FEATURES) {
     expect(p, `PRD 第 15 节缺「${f.name}」`).toContain(f.name);
-    expect(a, `AGENTS「AI 接入」缺「${f.name}」`).toContain(f.name);
+    expect(a, `docs/AI接入.md 缺「${f.name}」`).toContain(f.name);
   }
   // 总纲第 9 节：第一阶段无 AI 写入；所有 AI 产出功能均标为二期
   for (const f of AI_FEATURES.filter(x => x.aiOutput)) {
@@ -35,7 +41,7 @@ test('不调用 AI：没有默认执行方，执行方都是未启用，三处�
   expect(AI_DEFAULT_EXECUTOR).toBeNull();
   expect(AI_EXECUTORS.map(e => e.status)).toEqual(['未启用', '未启用']);
   expect(section(prd, '## 15. AI 接入')).toContain('工作台自己不调用任何 AI');
-  expect(section(agents, '## AI 接入')).toContain('本应用当前不调用 AI');
+  expect(section(detail, '# AI 接入')).toContain('本应用当前不调用 AI');
 });
 
 test('AI 产出必须留痕；接口密钥只给状态，最小版权限清单与 PRD 第 14 节一致', () => {
