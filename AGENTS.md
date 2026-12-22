@@ -91,7 +91,7 @@ single-context：根目录 `GLOSSARY.md` 与 `docs/adr/`，用到时再建。见
 
 以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 11 节为准，这里只列名字：Skill 上架信息补全、Prompt 变量建议、飞书收录内容提取、飞书答疑。执行方在设置里可切换 Claude / Codex（飞书两项由企业 Agent 负责），所有 AI 产出要有人确认才生效。
 
-前两项已做（#132）：设置在管理页「AI 接入」（`/v4/admin`，代码 `web/src/v4/AiAccess.tsx`、`server/src/v4/ai.ts`），经 Mac 上的 AI 助手用本机 CLI 执行，默认 Codex，怎么跑见 [docs/AI助手.md](docs/AI助手.md)。加 AI 功能时，设置页的功能清单和 PRD 第 11 节一起改。下面的「现状」只描述 v3.0 页面，退役 v3.0 时一起删。
+前两项已做（#132）：设置在管理页「AI 接入」（`/v4/admin`，代码 `web/src/v4/AiAccess.tsx`、`server/src/v4/ai.ts`），经 Mac 上的 AI 助手用本机 CLI 执行，默认 Claude，怎么跑见 [docs/AI助手.md](docs/AI助手.md)。加 AI 功能时，设置页的功能清单和 PRD 第 11 节一起改。下面的「现状」只描述 v3.0 页面，退役 v3.0 时一起删。
 
 ### 现有代码（v3.0）的 AI 接入现状（只描述 v3.0 页面，不是 v4.0 需求）
 

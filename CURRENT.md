@@ -41,10 +41,11 @@
 ## v4 · 补完剩下的页面内容、平台里的 AI 辅助（2026-12-22，Claude，常浩「把页面内容啥的都开发完」；已提交、等合并，#132）
 
 - 时间：开工 `2026-12-22 12:09`。来由：对照 PRD v4.0 盘点，阶段 0–4 里平台自己能做的还差六块。
-- 改了哪些文件：迁移 `0017`、`0018`；`server/src/v4/` 新增 `exampleImage.ts`、`ai.ts`、`aiWorker.ts`，改 `resources.ts`、`resourceRoutes.ts`、`skillPackage.ts`、`qa.ts`、`router.ts`；`web/src/v4/` 新增 `AiAssist.tsx`、`AiAccess.tsx`，改上传、详情、填表、管理、滚动带等；`docs/AI助手.md`（新）、PRD 第 5.2 和 11 节、AGENTS.md「AI 接入」。
-- 测试：后端 `ℹ pass 335` / `ℹ fail 0`；前端 `Tests  260 passed (260)`；`node --test tests/*.test.mjs` 通过；`npm run typecheck`、通用规则检查通过。改旧测试 2 处：Skill 包信息多了文件清单；请求体上限从 15 MB 放宽到 19 MB。发布时要同步 `deploy/Caddyfile`。
+- 改了哪些文件：迁移 `0017`–`0019`；`server/src/v4/` 新增 `exampleImage.ts`、`ai.ts`、`aiWorker.ts`，改 `resources.ts`、`resourceRoutes.ts`、`skillPackage.ts`、`qa.ts`、`router.ts`；`web/src/v4/` 新增 `AiAssist.tsx`、`AiAccess.tsx`，改上传、详情、填表、管理、滚动带等；`docs/AI助手.md`（新）、PRD 第 5.2 和 11 节、AGENTS.md「AI 接入」。
+- 测试：后端 `ℹ pass 336` / `ℹ fail 0`；前端 `Tests  260 passed (260)`；`node --test tests/*.test.mjs` 通过；`npm run typecheck`、通用规则检查通过。改旧测试 2 处：Skill 包信息多了文件清单；请求体上限从 15 MB 放宽到 19 MB。发布时要同步 `deploy/Caddyfile`。
 - 实操：本机演示模式，真 Codex 各跑通一次（起草使用说明、建议变量），用建议、发布、填表、管理页都点过；Codex 读仓库里的图片被沙箱拦下。布局自查 1280、1440 共 14 个画面，首页滚动带边缘那条是误报，其余全过；WKWebView 未验。
-- 没验的：Claude 真跑（本机 Claude 命令行没登录，只有替身测试）；线上用 AI（要等开公网，AI 助手还没接线上）。
+- 默认执行方：Claude（常浩 2026-12-22「默认claude，合并」）。真 Claude 走通两个功能；提示里夹带「读本机文件」没有照做。
+- 没验的：线上用 AI（要等开公网，AI 助手还没接线上）。
 - 与授权不一致之处：无。遗留：首页要不要加「我的常用」、分享页重做版的样子，等常浩定。
 - 本轮新坑：无
 
