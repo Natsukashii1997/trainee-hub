@@ -7,9 +7,9 @@ import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
-import { createKnowledge, type Knowledge, summaryOf } from './knowledge.ts';
+import { createKnowledge, type Knowledge, summaryOf, type WikiSource } from './knowledge.ts';
 import { createSession, SESSION_COOKIE, upsertMember } from './session.ts';
-import { createWikiClient, type WikiClient, WikiError, type WikiNode, type WikiSpace } from './wiki.ts';
+import { createWikiClient, type WikiClient, WikiError, type WikiNode } from './wiki.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const refused = checkTestUrl(url);
@@ -51,12 +51,16 @@ const node = (token: string, title: string, over: Partial<WikiNode> = {}): WikiN
   ({ token, docToken: `d_${token}`, kind: 'docx', title, url: `https://x.feishu.cn/wiki/${token}`, hasChild: false, editedAt: DAY, isShortcut: false, ...over });
 
 /** 替身知识库：tree 的键是「空间/上级节点」 */
-let spaces: WikiSpace[];
+let names: Record<string, string | Error>;
 let tree: Record<string, WikiNode[] | Error>;
 let texts: Record<string, string | Error>;
 let reads: string[];
 const wiki: WikiClient = {
-  spaces: async () => spaces,
+  spaceName: async id => {
+    const v = names[id];
+    if (v instanceof Error) throw v;
+    return v;
+  },
   children: async (space, parent) => {
     const v = tree[`${space}/${parent}`] ?? [];
     if (v instanceof Error) throw v;
@@ -69,18 +73,19 @@ const wiki: WikiClient = {
     return v;
   },
 };
+const from = (spaceId: string, skip: string[] = []): WikiSource => ({ wiki, spaceId, skip: new Set(skip) });
 let knowledge: Knowledge;
 beforeEach(async () => {
   await pool.query('delete from knowledge_card; delete from knowledge_sync');
-  spaces = [{ id: 's1', name: '员工手册', isPublic: true }, { id: 's2', name: '财务内部', isPublic: false }];
+  names = { s1: '员工手册', s2: '财务内部' };
   tree = {
     's1/': [node('a', '入职', { hasChild: true }), node('b', '请假流程')],
-    's1/a': [node('c', '电脑申领'), node('d', '私有文档的快捷方式', { isShortcut: true })],
+    's1/a': [node('c', '电脑申领'), node('d', '别处文档的快捷方式', { isShortcut: true })],
     's2/': [node('z', '工资表')],
   };
   texts = {};
   reads = [];
-  knowledge = createKnowledge(pool, wiki);
+  knowledge = createKnowledge(pool, from('s1'));
 });
 
 async function call(who: string | null, path: string, method = 'GET', k = knowledge): Promise<{ status: number; body: Body }> {
@@ -97,38 +102,47 @@ const titles = async (query = '') => ((await call('bob', `/api/v4/knowledge${que
 const state = async () => (await call('admin', '/api/v4/admin/knowledge')).body as { cards: number; last: Body };
 
 describe('同步', () => {
-  test('只收全员可见的空间；快捷方式不收；主题是上级节点；正文只留一句摘要', async () => {
+  test('只收指定的空间；快捷方式收标题、不读正文；主题是上级节点；正文只留一句摘要', async () => {
     texts.d_c = '电脑申领\n一、说明\n新同事入职当天到行政领取电脑，需要带工牌。\n第二段是不该存下来的正文';
     await knowledge.sync();
-    assert.deepEqual(await titles(), ['入职', '电脑申领', '请假流程'].sort());
+    assert.deepEqual(await titles(), ['入职', '电脑申领', '请假流程', '别处文档的快捷方式'].sort());
+    assert.ok(!reads.includes('d_d'));
+    assert.equal(((await call('bob', '/api/v4/knowledge?q=快捷方式')).body.cards as Body[])[0].summary, '');
     const card = ((await call('bob', '/api/v4/knowledge?q=申领')).body.cards as Body[])[0];
     assert.deepEqual([card.space, card.topic, card.summary, card.url], ['员工手册', '入职', '新同事入职当天到行政领取电脑，需要带工牌。', 'https://x.feishu.cn/wiki/c']);
     assert.ok(!JSON.stringify((await pool.query('select * from knowledge_card')).rows).includes('不该存下来'));
-    assert.deepEqual((await call('bob', '/api/v4/knowledge/spaces')).body.spaces, [{ id: 's1', name: '员工手册', count: 3, topics: [{ name: '入职', count: 1 }] }]);
-    assert.deepEqual([(await state()).last.seenSpaces, (await state()).last.publicSpaces, (await state()).last.ok], [2, 1, true]);
+    assert.deepEqual((await call('bob', '/api/v4/knowledge/spaces')).body.spaces, [{ id: 's1', name: '员工手册', count: 4, topics: [{ name: '入职', count: 2 }] }]);
+    assert.deepEqual([(await state()).last.ok, (await state()).last.message], [true, '']);
   });
 
-  test('空间不再公开、文档删掉，卡片跟着没；没改过的文档不重读', async () => {
+  test('文档删掉、换了空间，卡片跟着没；没改过的文档不重读', async () => {
     await knowledge.sync();
     assert.equal(reads.length, 3);
     tree['s1/'] = [node('a', '入职', { hasChild: true }), node('e', '报销流程')];
     await knowledge.sync();
     assert.deepEqual(reads.slice(3), ['d_e']);
-    assert.deepEqual(await titles(), ['入职', '报销流程', '电脑申领'].sort());
-    spaces[0].isPublic = false;
-    await knowledge.sync();
-    assert.deepEqual(await titles(), []);
+    assert.deepEqual(await titles(), ['入职', '报销流程', '电脑申领', '别处文档的快捷方式'].sort());
+    await createKnowledge(pool, from('s2')).sync();
+    assert.deepEqual(await titles(), ['工资表']);
   });
 
-  test('空间改成私有后，就算后面的同步失败，它的卡片也已经删掉', async () => {
-    spaces.push({ id: 's3', name: '产品资料', isPublic: true });
-    tree['s3/'] = [node('p', '产品手册')];
+  test('点名跳过的目录连同下级都不收；后来才跳过的，下次同步就没了', async () => {
     await knowledge.sync();
-    spaces[0].isPublic = false;
-    tree['s3/'] = new WikiError('飞书返回错误（131007）');
+    assert.equal((await titles()).length, 4);
+    await createKnowledge(pool, from('s1', ['a'])).sync();
+    assert.deepEqual(await titles(), ['请假流程']);
+  });
+
+  test('应用被移出空间：卡片全删，说明原因；别的错保留上次的卡片', async () => {
     await knowledge.sync();
-    assert.deepEqual(await titles(), ['产品手册']);
+    tree['s1/a'] = new WikiError('飞书返回错误（131007）');
+    await knowledge.sync();
+    assert.equal((await titles()).length, 4);
     assert.deepEqual([(await state()).last.ok, (await state()).last.message], [false, '飞书返回错误（131007）']);
+    names.s1 = new WikiError('没有权限', { denied: true });
+    await knowledge.sync();
+    assert.deepEqual(await titles(), []);
+    assert.deepEqual([(await state()).last.ok, (await state()).last.message], [false, '飞书应用还没被加进这个知识库']);
   });
 
   test('应用没权限的子树不收，其余照常；读不了的文档不留旧摘要', async () => {
@@ -145,7 +159,7 @@ describe('同步', () => {
   test('没开读文档的权限：卡片照收、只试一次、说明原因', async () => {
     texts = { d_a: new WikiError('没权限', { noScope: true }), d_b: new WikiError('没权限', { noScope: true }), d_c: new WikiError('没权限', { noScope: true }) };
     await knowledge.sync();
-    assert.equal((await titles()).length, 3);
+    assert.equal((await titles()).length, 4);
     assert.equal(reads.length, 1);
     assert.equal((await state()).last.message, '飞书应用没开读文档的权限，卡片暂时没有摘要');
   });
@@ -153,7 +167,7 @@ describe('同步', () => {
   test('同时触发只跑一次；刚成功过的不会一启动又跑', async () => {
     await Promise.all([knowledge.sync(), knowledge.sync()]);
     assert.equal(reads.length, 3);
-    const again = createKnowledge(pool, { ...wiki, spaces: async () => { throw new Error('不该再跑'); } });
+    const again = createKnowledge(pool, { ...from('s1'), wiki: { ...wiki, spaceName: async () => { throw new Error('不该再跑'); } } });
     const stop = again.schedule();
     await new Promise(resolve => setTimeout(resolve, 100));
     stop();
@@ -164,7 +178,7 @@ describe('同步', () => {
 describe('浏览、搜索、权限', () => {
   test('按空间和主题筛；全局搜索里有知识一组；没登录看不了', async () => {
     await knowledge.sync();
-    assert.deepEqual(await titles(`?space=s1&topic=${encodeURIComponent('入职')}`), ['电脑申领']);
+    assert.deepEqual(await titles(`?space=s1&topic=${encodeURIComponent('入职')}`), ['别处文档的快捷方式', '电脑申领'].sort());
     assert.deepEqual(await titles('?space=s2'), []);
     const all = (await call('bob', `/api/v4/search?q=${encodeURIComponent('请假')}`)).body;
     assert.deepEqual([(all.knowledge as Body[]).map(c => c.title), all.knowledgeTotal], [['请假流程'], 1]);
@@ -176,9 +190,9 @@ describe('浏览、搜索、权限', () => {
     assert.equal((await call('bob', '/api/v4/admin/knowledge/sync', 'POST')).status, 403);
     assert.equal((await call('admin', '/api/v4/admin/knowledge/sync', 'POST')).status, 202);
     await knowledge.sync();
-    assert.equal((await state()).cards, 3);
+    assert.equal((await state()).cards, 4);
     const none = await call('admin', '/api/v4/admin/knowledge/sync', 'POST', createKnowledge(pool, null));
-    assert.deepEqual([none.status, none.body.error], [409, '服务端没配飞书应用，不能同步']);
+    assert.deepEqual([none.status, none.body.error], [409, '服务端没配飞书应用或知识库编号，不能同步']);
   });
 });
 
@@ -218,11 +232,11 @@ describe('飞书接口', () => {
 
   test('太快了就等一会再来；没权限、没开接口分得清', async () => {
     const { client, slept } = fake({
-      '/wiki/v2/spaces': [{ status: 400, body: { code: 99991400 } }, { body: { code: 0, data: { items: [{ space_id: '1', name: '手册', visibility: 'public' }, { space_id: '2', name: '内部', visibility: 'private' }] } } }],
+      '/wiki/v2/spaces/s1': [{ status: 400, body: { code: 99991400 } }, { body: { code: 0, data: { space: { space_id: 's1', name: '手册', visibility: 'private' } } } }],
       '/wiki/v2/spaces/s1/nodes': [{ status: 400, body: { code: 131006, msg: 'permission denied' } }],
       '/docx/v1/documents/d1/raw_content': [{ status: 400, body: { code: 99991672, msg: 'Access denied' } }],
     });
-    assert.deepEqual((await client.spaces()).map(s => s.isPublic), [true, false]);
+    assert.equal(await client.spaceName('s1'), '手册');
     assert.ok(slept.includes(2000));
     await assert.rejects(client.children('s1', ''), (e: WikiError) => e.denied && !e.noScope);
     await assert.rejects(client.text('d1'), (e: WikiError) => e.noScope && !e.denied);

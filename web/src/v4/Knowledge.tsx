@@ -18,7 +18,9 @@ export default function Knowledge() {
   const spaces = useLoad(fetchKnowledgeSpaces, []);
   const load = usePages(offset => fetchKnowledge({ q, space, topic }, offset), [q, space, topic]);
   const go = (next: Partial<Filter>) => setParams(Object.fromEntries(Object.entries({ q, space, topic, ...next }).filter(([, v]) => v)));
-  const topics = spaces.data?.find(s => s.id === space)?.topics ?? [];
+  // 只有一个空间时不用选空间，直接给它的主题
+  const only = spaces.data?.length === 1 ? spaces.data[0] : undefined;
+  const topics = (only ?? spaces.data?.find(s => s.id === space))?.topics ?? [];
 
   return (
     <>
@@ -28,7 +30,7 @@ export default function Knowledge() {
         <button type="submit" className="v4-btn-s primary">搜索</button>
       </form>
       {spaces.error && <button type="button" className="v4-btn-s" onClick={() => void spaces.reload()}>空间没取到，重试</button>}
-      {!!spaces.data?.length && (
+      {!!spaces.data?.length && !only && (
         <div className="v4-filter" role="group" aria-label="空间">
           <button type="button" className="v4-chip" aria-pressed={!space} onClick={() => go({ space: '', topic: '' })}>全部空间</button>
           {spaces.data.map(s => <button key={s.id} type="button" className="v4-chip" aria-pressed={s.id === space} onClick={() => go({ space: s.id, topic: '' })}>{s.name}</button>)}

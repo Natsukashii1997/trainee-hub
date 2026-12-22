@@ -166,10 +166,10 @@ export interface KnowledgeSpace { id: string; name: string; count: number; topic
 export const fetchKnowledge = (filter: { q: string; space: string; topic: string }, offset: number): Promise<Page<KnowledgeCard>> =>
   json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
 export const fetchKnowledgeSpaces = () => json<{ spaces: KnowledgeSpace[] }>('/knowledge/spaces').then(r => r.spaces);
-/** last：最近一次同步的结果；seenSpaces 是飞书应用看得到几个空间，publicSpaces 是其中全员可见的 */
+/** last：最近一次同步的结果 */
 export interface KnowledgeState {
   configured: boolean; running: boolean; cards: number;
-  last: { finishedAt: string; ok: boolean; message: string; seenSpaces: number; publicSpaces: number } | null;
+  last: { finishedAt: string; ok: boolean; message: string } | null;
 }
 export const fetchKnowledgeState = () => json<KnowledgeState>('/admin/knowledge');
 export const syncKnowledge = () => json<KnowledgeState>('/admin/knowledge/sync', 'POST', {});

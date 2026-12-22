@@ -1,7 +1,7 @@
 // 飞书知识库的只读接口（PRD v4.0 第 5.3 节，issue #127），用应用身份（tenant_access_token）。
 // 接口依据飞书开放平台文档（2026-12-21 读取）：
 //   应用令牌 POST /open-apis/auth/v3/tenant_access_token/internal
-//   空间列表 GET  /open-apis/wiki/v2/spaces（应用没被加进任何空间时返回空列表，不报错；100 次/分钟）
+//   空间信息 GET  /open-apis/wiki/v2/spaces/:space_id（应用没被加进这个空间返回 131006；100 次/分钟）
 //   子节点   GET  /open-apis/wiki/v2/spaces/:space_id/nodes（100 次/分钟，一页最多 50）
 //   纯文本   GET  /open-apis/docx/v1/documents/:document_id/raw_content（每秒 5 次）
 // 要的权限和怎么把应用加进空间：docs/飞书知识库.md。令牌只在内存里，不写日志。
@@ -14,14 +14,14 @@ const WIKI_GAP = 650;
 const TEXT_GAP = 220;
 const MAX_RETRY = 3;
 
-export interface WikiSpace { id: string; name: string; isPublic: boolean }
 export interface WikiNode {
   token: string; docToken: string; kind: string; title: string; url: string; hasChild: boolean; editedAt: Date | null;
   /** 指向别处文档的快捷方式 */
   isShortcut: boolean;
 }
 export interface WikiClient {
-  spaces(): Promise<WikiSpace[]>;
+  /** 空间的名字 */
+  spaceName(spaceId: string): Promise<string>;
   /** parent 为空是最外层 */
   children(spaceId: string, parent: string): Promise<WikiNode[]>;
   /** 新版文档的纯文本 */
@@ -121,9 +121,8 @@ export function createWikiClient(
   }
 
   return {
-    async spaces() {
-      return (await pages('/wiki/v2/spaces')).map(obj).filter(s => str(s.space_id) && str(s.name))
-        .map(s => ({ id: str(s.space_id), name: str(s.name), isPublic: s.visibility === 'public' }));
+    async spaceName(spaceId) {
+      return str(obj((await read(`/wiki/v2/spaces/${encodeURIComponent(spaceId)}`, WIKI_GAP)).space).name).trim() || '知识库';
     },
     async children(spaceId, parent) {
       const items = await pages(`/wiki/v2/spaces/${encodeURIComponent(spaceId)}/nodes`, parent ? { parent_node_token: parent } : {});

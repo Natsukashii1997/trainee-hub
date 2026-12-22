@@ -19,7 +19,10 @@ try {
 }
 const pool = createPool();
 const feishu = readFeishuConfig(process.env);
-const knowledge = createKnowledge(pool, feishu && createWikiClient(feishu));
+// 同步哪个知识空间、跳过哪些目录：docs/飞书知识库.md
+const spaceId = process.env.FEISHU_WIKI_SPACE_ID?.trim();
+const skip = new Set((process.env.FEISHU_WIKI_SKIP ?? '').split(',').map(t => t.trim()).filter(Boolean));
+const knowledge = createKnowledge(pool, feishu && spaceId ? { wiki: createWikiClient(feishu), spaceId, skip } : null);
 const server = createApp(pool, { demo, publicOrigin, knowledge });
 
 server.on('error', err => {

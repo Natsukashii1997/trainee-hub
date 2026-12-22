@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fmtDate, fmtDateTime } from '../lib/time';
 import {
-  addTag, copyText, createAgentKey, fetchAgentKeys, fetchKnowledgeState, fetchTagRows, fetchUsage, type KnowledgeState, orderTags, removeTag, renameTag, revokeAgentKey,
+  addTag, copyText, createAgentKey, fetchAgentKeys, fetchKnowledgeState, fetchTagRows, fetchUsage, orderTags, removeTag, renameTag, revokeAgentKey,
   syncKnowledge, type TagRow,
 } from './api';
 import { Empty, Loaded } from './parts';
@@ -133,11 +133,6 @@ function RemoveTag({ tag, others, busy, onSave, onCancel }: { tag: TagRow; other
 }
 
 /** 同步没出错但一篇都没有时，说清缺哪一步（docs/飞书知识库.md） */
-function whyEmpty({ seenSpaces, publicSpaces }: NonNullable<KnowledgeState['last']>): string {
-  if (!seenSpaces) return '飞书应用还没被加进任何知识空间。';
-  return publicSpaces ? '' : `飞书应用能看到 ${seenSpaces} 个知识空间，但都不是全员可见的，所以没有同步。`;
-}
-
 function KnowledgeSync() {
   const load = useLoad(fetchKnowledgeState, []);
   const { busy, act } = useAct();
@@ -153,10 +148,10 @@ function KnowledgeSync() {
     <section className="v4-section" aria-label="飞书知识库">
       <h2 className="v4-h2">飞书知识库</h2>
       <Loaded load={load}>
-        {({ configured, cards, last }) => !configured ? <p className="v4-hint">服务端没配飞书应用，不能同步。</p> : (
+        {({ configured, cards, last }) => !configured ? <p className="v4-hint">服务端没配飞书应用或知识库编号，不能同步。</p> : (
           <>
             <p>{running ? '正在同步…' : last ? `${fmtDateTime(last.finishedAt)} ${last.ok ? '同步完成' : '同步失败'}，现有 ${cards} 篇` : '还没有同步过'}</p>
-            {!running && last && [last.message, last.ok && whyEmpty(last)].filter(Boolean).map(m => <p key={String(m)} className="v4-alert">{m}</p>)}
+            {!running && last && last.message && <p className="v4-alert">{last.message}</p>}
             <div className="v4-row v4-sync">
               <button type="button" className="v4-btn-s" disabled={busy || running} onClick={() => void act(async () => { const next = await syncKnowledge(); load.setData(() => next); })}>立即同步</button>
             </div>

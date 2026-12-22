@@ -1,13 +1,14 @@
 // v4.0 知识库卡片（PRD v4.0 第 4.3、5.3 节，issue #127）：从飞书知识库同步，成员浏览和搜索，点开跳飞书。
-// 收哪些：只收全员可见的空间。快捷方式不收（可能指向私有文档）；应用没有权限的子树不收。
-// 只存标题、一句摘要、链接、空间、主题，正文读完就丢。同步中途失败保留上次的卡片，只有空间不再公开时先删。
+// 收哪些：只收配置里指定的一个空间（常浩 2026-12-22 定）。配置里点名跳过的目录、应用没有权限的子树不收。
+// 快捷方式指向别处的文档，只收标题和链接，不读正文。
+// 只存标题、一句摘要、链接、空间、主题，正文读完就丢。同步中途失败保留上次的卡片，应用被移出空间时全删。
 import type http from 'node:http';
 import type pg from 'pg';
 import { send } from '../http.ts';
 import { hasWords, offsetOf, wordsOf } from './paging.ts';
 import { ApiError, tx } from './resources.ts';
 import type { Member } from './session.ts';
-import { type WikiClient, WikiError, type WikiNode, type WikiSpace } from './wiki.ts';
+import { type WikiClient, WikiError, type WikiNode } from './wiki.ts';
 
 const SUMMARY_MAX = 100;
 const LIMIT = 48;
@@ -21,10 +22,13 @@ export function summaryOf(text: string, title: string): string {
   return line.length > SUMMARY_MAX ? `${line.slice(0, SUMMARY_MAX - 1)}…` : line;
 }
 
+/** 从哪同步：一个空间，以及其中不收的目录（节点编号，连同下级） */
+export interface WikiSource { wiki: WikiClient; spaceId: string; skip: ReadonlySet<string> }
+
 type Card = WikiNode & { topic: string };
 
 /** 一层层往下走；主题是上级节点的标题 */
-async function walk(wiki: WikiClient, spaceId: string): Promise<Card[]> {
+async function walk({ wiki, spaceId, skip }: WikiSource): Promise<Card[]> {
   const cards: Card[] = [];
   const seen = new Set<string>();
   const queue = [{ token: '', title: '' }];
@@ -33,11 +37,11 @@ async function walk(wiki: WikiClient, spaceId: string): Promise<Card[]> {
     try {
       nodes = await wiki.children(spaceId, at.token);
     } catch (e) {
-      if (e instanceof WikiError && e.denied) continue;
+      if (at.token && e instanceof WikiError && e.denied) continue;
       throw e;
     }
     for (const n of nodes) {
-      if (n.isShortcut || seen.has(n.token)) continue;
+      if (skip.has(n.token) || seen.has(n.token)) continue;
       seen.add(n.token);
       if (n.title) cards.push({ ...n, topic: at.title });
       if (n.hasChild) queue.push({ token: n.token, title: n.title });
@@ -47,57 +51,62 @@ async function walk(wiki: WikiClient, spaceId: string): Promise<Card[]> {
 }
 
 /** 同步一遍，返回要告诉管理者的话（没有就是空） */
-async function syncAll(pool: pg.Pool, wiki: WikiClient, onSpaces: (all: WikiSpace[]) => void): Promise<string> {
-  const all = await wiki.spaces();
-  onSpaces(all);
-  const spaces = all.filter(s => s.isPublic);
-  await pool.query('delete from knowledge_card where not (space_id = any ($1::text[]))', [spaces.map(s => s.id)]);
+async function syncAll(pool: pg.Pool, source: WikiSource): Promise<string> {
+  const { wiki, spaceId } = source;
+  // 换了空间，旧空间的卡片先删
+  await pool.query('delete from knowledge_card where space_id <> $1', [spaceId]);
+  let name: string;
+  let cards: Card[];
+  try {
+    name = await wiki.spaceName(spaceId);
+    cards = await walk(source);
+  } catch (e) {
+    if (!(e instanceof WikiError && e.denied)) throw e;
+    await pool.query('delete from knowledge_card');
+    throw new WikiError('飞书应用还没被加进这个知识库');
+  }
+  const { rows } = await pool.query<{ node_token: string; summary: string; summary_of: Date | null }>('select node_token, summary, summary_of from knowledge_card');
+  const old = new Map(rows.map(r => [r.node_token, r]));
   let canRead = true;
   let unread = 0;
-  for (const space of spaces) {
-    const cards = await walk(wiki, space.id);
-    const { rows } = await pool.query<{ node_token: string; summary: string; summary_of: Date | null }>(
-      'select node_token, summary, summary_of from knowledge_card where space_id = $1', [space.id]);
-    const old = new Map(rows.map(r => [r.node_token, r]));
-    const ready: (Card & { summary: string; summaryOf: Date | null })[] = [];
-    for (const c of cards) {
-      const had = old.get(c.token);
-      const row = { ...c, summary: had?.summary ?? '', summaryOf: had?.summary_of ?? null };
-      // 只有新版文档能读文字；没改过的不重读
-      if (c.kind === 'docx' && c.docToken && c.editedAt && row.summaryOf?.getTime() !== c.editedAt.getTime()) {
-        if (canRead) {
-          try {
-            row.summary = summaryOf(await wiki.text(c.docToken), c.title);
-            row.summaryOf = c.editedAt;
-          } catch (e) {
-            if (!(e instanceof WikiError)) throw e;
-            if (e.noScope) canRead = false;
-            // 应用已经读不了的文档，旧摘要也不留
-            if (e.denied) Object.assign(row, { summary: '', summaryOf: null });
-          }
+  const ready: (Card & { summary: string; summaryOf: Date | null })[] = [];
+  for (const c of cards) {
+    // 只有空间里自己的新版文档读文字；没改过的不重读
+    const readable = c.kind === 'docx' && c.docToken && !c.isShortcut && c.editedAt;
+    const had = readable ? old.get(c.token) : undefined;
+    const row = { ...c, summary: had?.summary ?? '', summaryOf: had?.summary_of ?? null };
+    if (readable && row.summaryOf?.getTime() !== readable.getTime()) {
+      if (canRead) {
+        try {
+          row.summary = summaryOf(await wiki.text(c.docToken), c.title);
+          row.summaryOf = readable;
+        } catch (e) {
+          if (!(e instanceof WikiError)) throw e;
+          if (e.noScope) canRead = false;
+          // 应用已经读不了的文档，旧摘要也不留
+          if (e.denied) Object.assign(row, { summary: '', summaryOf: null });
         }
-        if (row.summaryOf?.getTime() !== c.editedAt.getTime()) unread++;
       }
-      ready.push(row);
+      if (row.summaryOf?.getTime() !== readable.getTime()) unread++;
     }
-    await tx(pool, async c => {
-      // 从别的空间挪过来的也先删，免得撞编号
-      await c.query('delete from knowledge_card where space_id = $1 or node_token = any ($2::text[])', [space.id, ready.map(r => r.token)]);
-      for (const r of ready) {
-        await c.query(
-          `insert into knowledge_card (node_token, space_id, space_name, title, url, summary, topic, kind, edited_at, summary_of)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-          [r.token, space.id, space.name.slice(0, 200), r.title.slice(0, 500), r.url, r.summary, r.topic.slice(0, 500), r.kind, r.editedAt, r.summaryOf],
-        );
-      }
-    });
+    ready.push(row);
   }
+  await tx(pool, async c => {
+    await c.query('delete from knowledge_card');
+    for (const r of ready) {
+      await c.query(
+        `insert into knowledge_card (node_token, space_id, space_name, title, url, summary, topic, kind, edited_at, summary_of)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [r.token, spaceId, name.slice(0, 200), r.title.slice(0, 500), r.url, r.summary, r.topic.slice(0, 500), r.kind, r.editedAt, r.summaryOf],
+      );
+    }
+  });
   if (!canRead) return '飞书应用没开读文档的权限，卡片暂时没有摘要';
   return unread ? `${unread} 篇文档没读到摘要，下次再试` : '';
 }
 
 export interface Knowledge {
-  /** 配了飞书应用才能同步 */
+  /** 配了飞书应用和知识库编号才能同步 */
   readonly configured: boolean;
   readonly running: boolean;
   /** 同步一遍；正在跑就等那一次 */
@@ -106,34 +115,31 @@ export interface Knowledge {
   schedule(): () => void;
 }
 
-export function createKnowledge(pool: pg.Pool, wiki: WikiClient | null): Knowledge {
+export function createKnowledge(pool: pg.Pool, source: WikiSource | null): Knowledge {
   let job: Promise<void> | null = null;
 
   async function run() {
-    let seen = 0;
-    let open = 0;
     let ok = false;
     let message: string;
     try {
-      message = await syncAll(pool, wiki!, all => { seen = all.length; open = all.filter(s => s.isPublic).length; });
+      message = await syncAll(pool, source!);
       ok = true;
     } catch (e) {
       message = e instanceof WikiError ? e.message : '同步出错，原因在后端日志里';
       console.error(`知识库没同步成功：${(e as Error).message}`);
     }
     await pool.query(
-      `insert into knowledge_sync (finished_at, ok, message, seen_spaces, public_spaces) values (now(), $1, $2, $3, $4)
-       on conflict (id) do update set finished_at = excluded.finished_at, ok = excluded.ok, message = excluded.message,
-         seen_spaces = excluded.seen_spaces, public_spaces = excluded.public_spaces`,
-      [ok, message, seen, open],
+      `insert into knowledge_sync (finished_at, ok, message) values (now(), $1, $2)
+       on conflict (id) do update set finished_at = excluded.finished_at, ok = excluded.ok, message = excluded.message`,
+      [ok, message],
     );
   }
 
   const self: Knowledge = {
-    configured: wiki !== null,
+    configured: source !== null,
     get running() { return job !== null; },
     sync() {
-      if (!wiki) return Promise.resolve();
+      if (!source) return Promise.resolve();
       job ??= run().finally(() => { job = null; });
       return job;
     },
@@ -143,7 +149,7 @@ export function createKnowledge(pool: pg.Pool, wiki: WikiClient | null): Knowled
         if (!rows[0] || Date.now() - rows[0].finished_at.getTime() >= (rows[0].ok ? EVERY_MS : RETRY_MS)) await self.sync();
       };
       const safely = () => void tick().catch(e => console.error(`知识库定时同步出错：${(e as Error).message}`));
-      if (!wiki) return () => {};
+      if (!source) return () => {};
       safely();
       const timer = setInterval(safely, 10 * 60_000);
       return () => clearInterval(timer);
@@ -190,8 +196,7 @@ async function spacesOf(pool: pg.Pool) {
 }
 
 async function stateOf(pool: pg.Pool, k: Knowledge) {
-  const { rows } = await pool.query(
-    'select finished_at as "finishedAt", ok, message, seen_spaces as "seenSpaces", public_spaces as "publicSpaces" from knowledge_sync');
+  const { rows } = await pool.query('select finished_at as "finishedAt", ok, message from knowledge_sync');
   const cards = await pool.query<{ n: number }>('select count(*)::int as n from knowledge_card');
   return { configured: k.configured, running: k.running, cards: cards.rows[0].n, last: rows[0] ?? null };
 }
@@ -212,7 +217,7 @@ export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, 
       if (!member.isAdmin) throw new ApiError(403, '只有管理者能用');
       if (pathname.endsWith('/sync')) {
         allow('POST');
-        if (!k.configured) throw new ApiError(409, '服务端没配飞书应用，不能同步');
+        if (!k.configured) throw new ApiError(409, '服务端没配飞书应用或知识库编号，不能同步');
         // 大的知识库要跑几分钟，不让页面等着
         void k.sync().catch(e => console.error(`知识库同步出错：${(e as Error).message}`));
         send(res, 202, await stateOf(pool, k));

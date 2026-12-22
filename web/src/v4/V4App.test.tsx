@@ -612,9 +612,17 @@ describe('知识库（issue #127）', () => {
     await waitFor(() => expect(asked()).toBe('/knowledge?q=请假&space=s2'));
   });
 
+  test('只有一个空间：不用选空间，直接按主题看', async () => {
+    override = c => (c.path === '/knowledge/spaces' ? { body: { spaces: spaces.slice(0, 1) } } : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
+    open('/v4/knowledge');
+    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '入职' } });
+    await waitFor(() => expect(asked()).toBe('/knowledge?topic=入职'));
+    expect(screen.queryByRole('button', { name: '全部空间' })).toBeNull();
+  });
+
   test('管理页：说清为什么没有文档；同步时按钮不能点，跑完自动更新', async () => {
     me = ZHOU;
-    const last = { finishedAt: '2026-12-21T02:30:00Z', ok: true, message: '', seenSpaces: 3, publicSpaces: 0 };
+    const last = { finishedAt: '2026-12-21T02:30:00Z', ok: false, message: '飞书应用还没被加进这个知识库' };
     let state = { configured: true, running: false, cards: 0, last };
     override = c => {
       if (c.path === '/admin/usage') return { body: { members: 1, weeks: [] } };
@@ -623,11 +631,11 @@ describe('知识库（issue #127）', () => {
       return c.path.startsWith('/admin/knowledge') ? { body: state } : undefined;
     };
     open('/v4/admin');
-    expect(await screen.findByText('飞书应用能看到 3 个知识空间，但都不是全员可见的，所以没有同步。')).toBeTruthy();
+    expect(await screen.findByText('飞书应用还没被加进这个知识库')).toBeTruthy();
     click('立即同步');
     expect(await screen.findByText('正在同步…')).toBeTruthy();
     expect(screen.getByRole('button', { name: '立即同步' }).hasAttribute('disabled')).toBe(true);
-    state = { configured: true, running: false, cards: 12, last: { ...last, publicSpaces: 1 } };
+    state = { configured: true, running: false, cards: 12, last: { ...last, ok: true, message: '' } };
     expect(await screen.findByText(/同步完成，现有 12 篇/, {}, { timeout: 4000 })).toBeTruthy();
   });
 });
