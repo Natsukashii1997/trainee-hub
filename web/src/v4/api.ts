@@ -148,11 +148,13 @@ export const setHelp = (id: string, note: string) => one(`/resources/${id}/help`
 export const removeHelp = (id: string) => one(`/resources/${id}/help`, 'DELETE');
 export const setFavorite = (id: string, on: boolean) => json(`/favorites/${id}`, on ? 'PUT' : 'DELETE');
 
-export interface NewsItem { id: string; title: string; summary: string; source: string; aihot: string; original: string; publishedAt: string | null }
+export interface NewsItem { id: string; title: string; summary: string; source: string; aihot: string; original: string; publishedAt: string | null; category: string; score: number | null; reason: string }
+/** 精选里的一件事；story：热点榜上有几个来源在报，more：并进来的另外几条报道 */
+export interface NewsEvent extends NewsItem { story: { url: string; sources: number } | null; more: number }
 export interface Daily { date: string; aihot: string; lead: { title: string; text: string } | null; sections: { label: string; items: NewsItem[] }[] }
 /** 后端缓存的一份：failed = 最近一次没更新成功，data 是上次的内容（一次都没成功过就是 null） */
 export interface Feed<T> { data: T | null; checkedAt: string | null; failed: boolean }
-export const fetchNews = () => json<{ selected: Feed<NewsItem[]>; daily: Feed<Daily> }>('/discover/news');
+export const fetchNews = () => json<{ selected: Feed<NewsEvent[]>; daily: Feed<Daily> }>('/discover/news');
 
 export interface Project {
   repo: string; url: string; intro: string; lang: string; stars: number | null; gain: number | null; heat: number | null; group: string;

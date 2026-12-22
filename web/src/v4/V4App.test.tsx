@@ -522,7 +522,7 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
 
 describe('发现（issue #117）', () => {
   const at = '2026-12-21T06:17:00.000Z';
-  const item = { id: 'a1', title: '一条资讯', summary: '摘要', source: 'IT之家', aihot: 'https://aihot.news/items/a1', original: 'https://example.com/1', publishedAt: at };
+  const item = { id: 'a1', title: '一条资讯', summary: '摘要', source: 'IT之家', aihot: 'https://aihot.news/items/a1', original: 'https://example.com/1', publishedAt: at, category: 'industry', score: 80, reason: '', story: null, more: 0 };
   const daily = { date: '2026-12-21', aihot: 'https://aihot.news/daily/2026-12-21', lead: { title: '头条', text: '导语' }, sections: [{ label: '行业动态', items: [{ ...item, id: 'd1', title: '日报一条' }] }] };
 
   test('显示精选和日报，能去 AIHOT 和原文；没更新成功时写明是什么时候的内容', async () => {

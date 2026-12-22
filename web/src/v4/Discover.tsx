@@ -1,8 +1,9 @@
-// v4 发现页的 AI News（PRD v4.0 第 4.4 节，issue #117）：aihot.news 的精选和最新日报，由后端取数和缓存。
+// v4 发现页的 AI News（PRD v4.0 第 4.4 节，issue #117、#142）：aihot.news 的精选和最新日报，由后端取数和缓存。
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fmtCn, fmtDateTime } from '../lib/time';
 import { type Feed, fetchNews, type NewsItem } from './api';
+import { DECK, NewsDeck } from './NewsDeck';
 import { Loaded } from './parts';
 import { useLoad } from './session';
 
@@ -10,18 +11,21 @@ export default function Discover() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'daily' ? 'daily' : 'selected';
   const load = useLoad(fetchNews, []);
+  const count = tab === 'selected' ? load.data?.selected.data?.length : 0;
   return (
     <>
-      <h1 className="v4-h1">AI News</h1>
-      <p className="v4-hint">内容来自 <a className="v4-link" href="https://aihot.news" target="_blank" rel="noreferrer">AIHOT</a></p>
-      <div className="v4-filter" role="group" aria-label="分类">
-        {([['selected', '精选'], ['daily', '日报']] as const).map(([t, label]) => (
-          <button key={t} type="button" className="v4-chip" aria-pressed={t === tab} onClick={() => setParams(t === 'daily' ? { tab: t } : {})}>{label}</button>
-        ))}
+      <div className="v4-news-bar">
+        <h1 className="v4-h1">AI News</h1>
+        <p className="v4-hint">{count ? `今天先看这 ${Math.min(DECK, count)} 条，` : ''}内容来自 <a className="v4-link" href="https://aihot.news" target="_blank" rel="noreferrer">AIHOT</a></p>
+        <div className="v4-news-tabs" role="group" aria-label="分类">
+          {([['selected', '精选'], ['daily', '日报']] as const).map(([t, label]) => (
+            <button key={t} type="button" aria-pressed={t === tab} onClick={() => setParams(t === 'daily' ? { tab: t } : {})}>{label}</button>
+          ))}
+        </div>
       </div>
       <Loaded load={load}>
         {({ selected, daily }) => tab === 'selected' ? (
-          <FeedBody feed={selected} reload={load.reload}>{items => <NewsList items={items} />}</FeedBody>
+          <FeedBody feed={selected} reload={load.reload}>{items => <NewsDeck items={items} />}</FeedBody>
         ) : (
           <FeedBody feed={daily} reload={load.reload}>
             {d => (
