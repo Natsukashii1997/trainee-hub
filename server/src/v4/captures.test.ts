@@ -219,7 +219,13 @@ describe('原作者', () => {
     await act('bob', gone, 'unpublish');
     const [one, ...rest] = await notices();
     assert.deepEqual([one.resourceId, one.authorId, one.collectorName, one.path, rest.length], [id, 'on_bob', '成员alice', `/v4/share/${id}`, 0]);
-    const tell = () => call(null, '/api/v4/agent/notices', 'POST', { resourceId: id }, token);
+    const tell = (over: Body = {}) => call(null, '/api/v4/agent/notices', 'POST', { resourceId: id, ...over }, token);
+    // 说发不到的，一天内不再给，过一天又出现；详情页仍是没通知
+    assert.equal((await tell({ failed: true })).status, 200);
+    assert.deepEqual(await notices(), []);
+    assert.equal((((await detail('alice', id)).body.resource as Body).collected as Body).notifiedAt, null);
+    await pool.query(`update resource set author_notify_failed_at = now() - interval '25 hours' where id = $1`, [id]);
+    assert.equal((await notices()).length, 1);
     assert.equal((await tell()).status, 200);
     assert.equal((await tell()).status, 404);
     assert.deepEqual(await notices(), []);

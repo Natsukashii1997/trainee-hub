@@ -57,11 +57,28 @@ async function use(mcp: ReturnType<typeof createMcp>, name: string, args: Obj): 
   const reply = (await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })) as { result: { isError?: boolean; content: { text: string }[] } };
   return { error: reply.result.isError ?? false, text: reply.result.content[0].text };
 }
+const people: Record<string, string> = { on_boss: '管理者', on_bob: '小白' };
+/** om_x 引用的是谁发的；没写的就是没引用 */
+const quotes: Record<string, string> = { om_c1: 'on_bob', om_c2: 'on_boss', om_c3: 'on_left', om_c4: 'on_bob', om_c5: 'on_bob' };
+/** 处理时又来了新消息的 */
+const stale = new Set(['om_stale']);
+const im: ImClient = {
+  assertLatest: async id => {
+    if (stale.has(id)) throw new ImError('处理的时候这里又来了新消息');
+  },
+  quoted: async id => {
+    await im.assertLatest(id);
+    if (!quotes[id]) throw new ImError('没有引用消息');
+    return { chatId: 'oc_team', senderId: quotes[id] };
+  },
+  memberName: async (_chat, id) => people[id] ?? '',
+  notify: async () => {},
+};
 const rows = async () => (await pool.query('select external_id, question, answer, model, asker_open_id, feedback, agent_name from qa_entry order by external_id')).rows;
 
 describe('工具', () => {
   test('记问答：提问人、编号、模型来自可信字段；同一条再记是更新；反馈记到他自己最近那条', async () => {
-    const mcp = createMcp({ base, key });
+    const mcp = createMcp({ base, key, im });
     assert.deepEqual(await use(mcp, 'record_answer', { question: '退费多久到账？', answer: '七天', askerOpenId: 'ou_fake', externalId: 'fake', _caller: caller('om_1') }), { error: false, text: '{"ok":true}' });
     await use(mcp, 'record_answer', { question: '退费多久到账？', answer: '七个工作日', sources: [{ title: '手册', url: 'https://x.feishu.cn/wiki/a' }], _caller: caller('om_1') });
     await use(mcp, 'record_answer', { question: '年假几天？', _caller: caller('om_2', { unionId: 'on_lin' }) });
@@ -73,15 +90,16 @@ describe('工具', () => {
   });
 
   test('拿不到提问人、没有可反馈的、平台不接受：说明原因，不写', async () => {
-    const mcp = createMcp({ base, key });
+    const mcp = createMcp({ base, key, im });
     const before = await rows();
     for (const _caller of [undefined, caller(''), { messageId: 'om_9' }]) {
       assert.deepEqual(await use(mcp, 'record_answer', { question: '问', _caller }), { error: true, text: '拿不到提问人或飞书消息编号，没有记录' });
     }
     assert.equal((await use(mcp, 'record_feedback', { useful: true, _caller: caller('om_9') })).text, '找不到他最近记录的问答，没有记');
+    assert.deepEqual(await use(mcp, 'record_answer', { question: '问', _caller: caller('om_stale') }), { error: true, text: '处理的时候这里又来了新消息' });
     assert.equal((await use(mcp, 'record_answer', { question: ' ', _caller: caller('om_9') })).text, '管培生平台没接受（400）：提问不能为空');
-    assert.match((await use(createMcp({ base, key: 'x' }), 'search', { query: '退费' })).text, /401/);
-    assert.equal((await use(createMcp({ base: 'http://127.0.0.1:1', key }), 'search', { query: '退费' })).text, '连不上管培生平台');
+    assert.match((await use(createMcp({ base, key: 'x', im }), 'search', { query: '退费' })).text, /401/);
+    assert.equal((await use(createMcp({ base: 'http://127.0.0.1:1', key, im }), 'search', { query: '退费' })).text, '连不上管培生平台');
     assert.deepEqual(await rows(), before);
   });
 
@@ -91,7 +109,7 @@ describe('工具', () => {
     const shown = await make('补考提醒话术');
     await changeStatus(pool, admin, shown.id, 'publish');
     await make('补考草稿');
-    const mcp = createMcp({ base, key });
+    const mcp = createMcp({ base, key, im });
     await use(mcp, 'record_answer', { question: '补考怎么报名？', answer: '找班主任', _caller: caller('om_5') });
     const found = JSON.parse((await use(mcp, 'search', { query: '补考' })).text);
     assert.deepEqual(found.knowledge, [{ title: '补考护航指南', summary: '面向补考学生', topic: '产品', url: 'https://x.feishu.cn/wiki/n1' }]);
@@ -103,17 +121,6 @@ describe('工具', () => {
 });
 
 describe('收录', () => {
-  const people: Record<string, string> = { on_boss: '管理者', on_bob: '小白' };
-  /** om_x 引用的是谁发的；没写的就是没引用 */
-  const quotes: Record<string, string> = { om_c1: 'on_bob', om_c2: 'on_boss', om_c3: 'on_left', om_c4: 'on_bob', om_c5: 'on_bob' };
-  const im: ImClient = {
-    quoted: async id => {
-      if (!quotes[id]) throw new ImError('没有引用消息');
-      return { chatId: 'oc_team', senderId: quotes[id] };
-    },
-    memberName: async (_chat, id) => people[id] ?? '',
-    notify: async () => {},
-  };
   const from = (messageId: string, over: Obj = {}) => caller(messageId, { unionId: 'on_boss', userName: '管理者', ...over });
   const saved = async () => (await pool.query('select external_id, collector_id, author_name, author_feishu_id, message_url, model, destination, title, content from capture order by external_id')).rows;
   before(async () => {
@@ -143,18 +150,12 @@ describe('收录', () => {
       return text;
     };
     assert.match(await why(from('om_none')), /没有引用/);
+    assert.match(await why(from('om_stale')), /又来了新消息/);
     assert.match(await why(from('om_c3')), /查不到原作者/);
     assert.match(await why(from('om_c4', { unionId: 'on_nobody' })), /还没登录过平台/);
     assert.match(await why(from('om_c5', { unionId: '' })), /拿不到收录人/);
     assert.match(await why(), /拿不到提问人/);
     assert.deepEqual(await saved(), before);
-  });
-
-  test('没给飞书应用就没有收录工具', async () => {
-    const reply = (await createMcp({ base, key })({ id: 1, method: 'tools/call', params: { name: 'capture', arguments: {} } })) as { error: { code: number } };
-    assert.equal(reply.error.code, -32602);
-    const listed = (await createMcp({ base, key, im })({ id: 1, method: 'tools/list' })) as { result: { tools: { name: string }[] } };
-    assert.deepEqual(listed.result.tools.map(t => t.name), ['search', 'record_answer', 'record_feedback', 'capture']);
   });
 
   test('待通知：给完整网址；回报后不再出现', async () => {
@@ -168,7 +169,7 @@ describe('收录', () => {
 });
 
 test('协议：真起一个进程走 stdio；通知不回、坏 JSON 和没有的方法说清楚；不列出内部字段', async () => {
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./mcp.ts', import.meta.url))], { env: { PATH: process.env.PATH, TRAINEE_HUB_URL: base, TRAINEE_HUB_AGENT_KEY: key }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./mcp.ts', import.meta.url))], { env: { PATH: process.env.PATH, TRAINEE_HUB_URL: base, TRAINEE_HUB_AGENT_KEY: key, FEISHU_APP_ID: 'cli_test', FEISHU_APP_SECRET: 'x' }, stdio: ['pipe', 'pipe', 'inherit'] });
   let out = '';
   child.stdout.on('data', d => { out += String(d); });
   const lines = [
@@ -180,7 +181,7 @@ test('协议：真起一个进程走 stdio；通知不回、坏 JSON 和没有�
   const by = (id: number | null) => got.find(m => m.id === id);
   assert.equal(got.length, 4);
   assert.equal(by(1).result.protocolVersion, '2025-03-26');
-  assert.deepEqual(by(2).result.tools.map((t: Obj) => t.name), ['search', 'record_answer', 'record_feedback']);
+  assert.deepEqual(by(2).result.tools.map((t: Obj) => t.name), ['search', 'record_answer', 'record_feedback', 'capture']);
   assert.ok(!JSON.stringify(by(2)).includes('_caller'));
   assert.deepEqual([by(3).error.code, by(null).error.code], [-32601, -32700]);
 });

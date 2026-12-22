@@ -35,25 +35,24 @@ const TOOLS = [
     description: '提问人说刚才的回答有用或没用时，记到他最近一条已经记录的问答上。只在他明确表态时用，不要自己猜。',
     inputSchema: { type: 'object', properties: { useful: { type: 'boolean' } }, required: ['useful'] },
   },
-];
-/** 要能读飞书消息才有这个工具 */
-const CAPTURE = {
-  name: 'capture',
-  description: '把提问人引用（回复）的那条飞书消息收进平台的「待确认」，他到网站上改好、确认后才会保存。只在他明确说要收录、收藏、分享这条消息时用；没有引用消息就先请他引用那一条再说。原作者和原消息由程序核对，不用你填。私聊里引用的消息会算成他自己写的，别人的内容请他到原来的群里引用。正文忠于原消息，只整理格式，不加原文没有的内容；去掉客户和同事的隐私、联系方式。收好后把返回的网址发给他，说明要打开确认才算数。',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      destination: { type: 'string', enum: ['favorite', 'share', 'faq', 'experience'], description: 'favorite 收藏到他自己的工具箱（只有他看得到）；share 分享给全公司；faq 收为常见问题；experience 标记为有价值的经验。他没说清就用 favorite' },
-      title: { type: 'string', description: '标题，最多 100 字；faq 时写问题' },
-      summary: { type: 'string', description: '一句话介绍，最多 300 字；faq 时不用填' },
-      content: { type: 'string', description: '正文；faq 时写答案。消息只是一个 GitHub 链接时，写链接和一段摘要' },
-      resourceId: { type: 'string', description: '消息说的就是平台上已有的 Prompt 或 Skill 时，填它网址里 /v4/share/ 后面那段，这时 content 可以不填' },
+  {
+    name: 'capture',
+    description: '把提问人引用（回复）的那条飞书消息收进平台的「待确认」，他到网站上改好、确认后才会保存。只在他明确说要收录、收藏、分享这条消息时用；没有引用消息就先请他引用那一条再说。原作者和原消息由程序核对，不用你填。私聊里引用的消息会算成他自己写的，别人的内容请他到原来的群里引用。正文忠于原消息，只整理格式，不加原文没有的内容；去掉客户和同事的隐私、联系方式。收好后把返回的网址和原作者名字发给他，请他核对，说明要打开确认才算数。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        destination: { type: 'string', enum: ['favorite', 'share', 'faq', 'experience'], description: 'favorite 收藏到他自己的工具箱（只有他看得到）；share 分享给全公司；faq 收为常见问题；experience 标记为有价值的经验。他没说清就用 favorite' },
+        title: { type: 'string', description: '标题，最多 100 字；faq 时写问题' },
+        summary: { type: 'string', description: '一句话介绍，最多 300 字；faq 时不用填' },
+        content: { type: 'string', description: '正文；faq 时写答案。消息只是一个 GitHub 链接时，写链接和一段摘要' },
+        resourceId: { type: 'string', description: '消息说的就是平台上已有的 Prompt 或 Skill 时，填它网址里 /v4/share/ 后面那段，这时 content 可以不填' },
+      },
+      required: ['destination', 'title'],
     },
-    required: ['destination', 'title'],
   },
-};
+];
 
-export interface McpOptions { base: string; key: string; get?: typeof fetch; now?: () => Date; /** 不给就没有收录工具 */ im?: ImClient }
+export interface McpOptions { base: string; key: string; get?: typeof fetch; now?: () => Date; im: ImClient }
 type Reply = { result: unknown } | { error: { code: number; message: string } };
 
 /** 调平台的 Agent 接口；失败时抛中文原因 */
@@ -87,12 +86,14 @@ export function noticeSource(options: Pick<McpOptions, 'base' | 'key' | 'get'>) 
     async done(resourceId: string) {
       await api('POST', '/notices', { resourceId });
     },
+    async failed(resourceId: string) {
+      await api('POST', '/notices', { resourceId, failed: true });
+    },
   };
 }
 
 export function createMcp({ base, key, get, now = () => new Date(), im }: McpOptions) {
   const { root, api } = createApi({ base, key, get });
-  const tools = im ? [...TOOLS, CAPTURE] : TOOLS;
   /** 每个人在每个会话里最近记的那条，反馈记到它上面；重启就没了，那时如实说找不到 */
   const lastOf = new Map<string, string>();
 
@@ -113,6 +114,7 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
     },
     async record_answer(args) {
       const c = callerOf(args);
+      await im.assertLatest(c.message);
       await api('POST', '/qa', { externalId: c.message, question: args.question, answer: args.answer, sources: args.sources, askerOpenId: c.who, model: c.model, askedAt: now().toISOString() });
       lastOf.set(c.slot, c.message);
       return { ok: true };
@@ -122,10 +124,11 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
       if (typeof args.useful !== 'boolean') throw new Error('useful 要是 true 或 false');
       const last = lastOf.get(c.slot);
       if (!last) throw new Error('找不到他最近记录的问答，没有记');
+      await im.assertLatest(c.message);
       await api('POST', '/qa/feedback', { externalId: last, feedback: args.useful ? 'useful' : 'useless' });
       return { ok: true };
     },
-    ...(im && { async capture(args) {
+    async capture(args) {
       const c = callerOf(args);
       if (!c.unionId) throw new Error('拿不到收录人的飞书编号，没有收录');
       const { chatId, senderId } = await im.quoted(c.message);
@@ -136,7 +139,7 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
         destination: args.destination, title: args.title, summary: args.summary, content: args.content, resourceId: args.resourceId,
       });
       return { ok: true, url: root + str(saved.path), author: authorName };
-    } }),
+    },
   };
 
   /** 处理一条请求；通知（没有 id）不回，返回 null */
@@ -149,7 +152,7 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
         return { result: { protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'traineehub', version: '1.0.0' } } };
       }
       case 'ping': return { result: {} };
-      case 'tools/list': return { result: { tools } };
+      case 'tools/list': return { result: { tools: TOOLS } };
       case 'tools/call': {
         const name = str(params.name);
         if (!Object.hasOwn(run, name)) return { error: { code: -32602, message: `没有这个工具：${name}` } };
@@ -165,21 +168,18 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
 }
 
 if (import.meta.main) {
-  const { TRAINEE_HUB_URL: base = '', TRAINEE_HUB_AGENT_KEY: key = '' } = process.env;
-  if (!base || !key) {
-    console.error('缺环境变量：TRAINEE_HUB_URL、TRAINEE_HUB_AGENT_KEY');
+  const { TRAINEE_HUB_URL: base = '', TRAINEE_HUB_AGENT_KEY: key = '', FEISHU_APP_ID: appId = '', FEISHU_APP_SECRET: appSecret = '', TRAINEE_HUB_NOTIFY: notify = '' } = process.env;
+  if (!base || !key || !appId || !appSecret) {
+    console.error('缺环境变量：TRAINEE_HUB_URL、TRAINEE_HUB_AGENT_KEY、FEISHU_APP_ID、FEISHU_APP_SECRET');
     process.exit(1);
   }
-  const { FEISHU_APP_ID: appId = '', FEISHU_APP_SECRET: appSecret = '', TRAINEE_HUB_NOTIFY: notify = '' } = process.env;
-  const im = appId && appSecret ? createImClient({ appId, appSecret }) : undefined;
+  const im = createImClient({ appId, appSecret });
   const handle = createMcp({ base, key, im });
   if (notify === '1') {
-    if (im) {
-      // stdout 只能走协议，日志写 stderr；unref：Hermes 关掉输入后进程照常退出
-      const tick = createNotifier({ ...noticeSource({ base, key }), im, log: line => console.error(line) });
-      setInterval(() => void tick(), NOTIFY_EVERY_MS).unref();
-      void tick();
-    } else console.error('设了 TRAINEE_HUB_NOTIFY，但缺 FEISHU_APP_ID、FEISHU_APP_SECRET，不会通知原作者');
+    // stdout 只能走协议，日志写 stderr；unref：Hermes 关掉输入后进程照常退出
+    const tick = createNotifier({ ...noticeSource({ base, key }), im, log: line => console.error(line) });
+    setInterval(() => void tick(), NOTIFY_EVERY_MS).unref();
+    void tick();
   }
   const send = (message: Obj) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   createInterface({ input: process.stdin }).on('line', async line => {

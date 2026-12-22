@@ -267,6 +267,10 @@ describe('效果样例截图、包内文件', () => {
     assert.equal((await call('bob', `/resources/${id}`)).body.resource.version.exampleImage, `/api/v4/resources/${id}/versions/3/image`);
     assert.equal((await call('bob', '/resources?q=海报')).body.resources[0].exampleImage, `/api/v4/resources/${id}/versions/3/image`);
     assert.ok(Buffer.from(await (await image('bob', `/api/v4/resources/${id}/versions/3/image`)).arrayBuffer()).equals(PNG));
+    // 只有沿用来的截图，没有文字样例，也算有效果样例
+    const draft = (await call('alice', '/resources', 'POST', { ...input, title: '草稿图' })).body.resource.id;
+    await call('alice', `/resources/${draft}/versions`, 'POST', { content: '改一改', exampleImage: 'keep' });
+    assert.equal((await call('alice', `/resources/${draft}/publish`, 'POST', {})).status, 200);
     const stored = await pool.query('select v.no, octet_length(v.example_image) as size, f.no as source from resource_version v left join resource_version f on f.id = v.image_from where v.resource_id = $1 order by v.no', [id]);
     assert.deepEqual(stored.rows, [{ no: 1, size: PNG.length, source: null }, { no: 2, size: null, source: 1 }, { no: 3, size: null, source: 1 }]);
     await call('alice', `/resources/${id}/versions`, 'POST', { content: '画三', exampleOutput: '文字' });

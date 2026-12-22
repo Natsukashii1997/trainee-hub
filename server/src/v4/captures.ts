@@ -54,9 +54,10 @@ async function addCapture(pool: pg.Pool, key: AgentKey, b: Body) {
   return { status: rows[0].created ? 201 : 200, body: { id: rows[0].id, path: '/v4/me?tab=captures' } };
 }
 
-/** 已上架、署了别人名字、还没通知过原作者的 */
+/** 已上架、署了别人名字、还没通知过原作者的；Agent 说发不到的隔一天再给，免得占满一次取的 50 条 */
 const NOTICES = `from resource r join member o on o.id = r.owner_id
-  where r.author_feishu_id is not null and r.status = 'published' and r.author_notified_at is null and o.tenant_key = $1`;
+  where r.author_feishu_id is not null and r.status = 'published' and r.author_notified_at is null and o.tenant_key = $1
+    and (r.author_notify_failed_at is null or r.author_notify_failed_at < now() - interval '1 day')`;
 
 /** 处理了返回 true；密钥已在 qa.ts 的 handleAgent 里认过 */
 export async function agentCaptures(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, key: AgentKey): Promise<boolean> {
@@ -66,8 +67,9 @@ export async function agentCaptures(pool: pg.Pool, req: http.IncomingMessage, re
     send(res, done.status, done.body);
   } else if (url.pathname === '/api/v4/agent/notices') {
     if (req.method === 'POST') {
-      const done = await pool.query(`update resource set author_notified_at = now() where id in (select r.id ${NOTICES} and r.id = $2)`,
-        [key.tenant, text(await bodyOf(req), 'resourceId', '资源编号', 36, true)]);
+      const b = await bodyOf(req);
+      const done = await pool.query(`update resource set ${b.failed === true ? 'author_notify_failed_at' : 'author_notified_at'} = now() where id in (select r.id ${NOTICES} and r.id = $2)`,
+        [key.tenant, text(b, 'resourceId', '资源编号', 36, true)]);
       if (!done.rowCount) throw new ApiError(404, '没有这条待通知，可能已经通知过或已下架');
       send(res, 200, { ok: true });
     } else {
