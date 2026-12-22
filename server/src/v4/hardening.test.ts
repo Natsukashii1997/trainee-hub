@@ -154,7 +154,7 @@ test('排队：空出来按先后给；一个人排太多、等太久、先走�
   assert.equal(await hurry('b', never), null);
 });
 
-test('发文件：对方一直不收就断开', async () => {
+test('发文件：对方一直不收就断开', { timeout: 20_000 }, async () => {
   let done = () => {};
   const closed = new Promise<void>(resolve => { done = resolve; });
   const s = http.createServer((_, res) => void sendFile(res, {}, Buffer.alloc(30 * 1024 * 1024), 200).then(done));

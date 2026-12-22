@@ -57,7 +57,9 @@ function main() {
 
 if (import.meta.main) {
   try {
-    main();
+    // schedule.sh ai install 先这样查一遍，密钥没放好就不装
+    if (process.argv[2] === '--check') readKey();
+    else main();
   } catch (e) {
     console.error(`${new Date().toISOString()} ${e.message}`);
     process.exit(1);

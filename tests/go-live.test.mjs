@@ -21,11 +21,11 @@ async function run(t, action, { open = false, fail = '', signal = false } = {}) 
   fake('sleep', signal ? 'kill -INT $PPID' : ':');
   fake('curl', fail === 'page' || signal ? 'exit 7' : `echo '{"ok":true}'`);
   fake('ssh', `cmd="\${@: -1}"
-case "$*" in
-  *"[ -e "*) [ "${fail}" = connect ] && exit 255; [ -e "${dir}/open" ] && echo 开着 || echo 关着 ;;
-  *"bash -s"*) cat > /dev/null; [ "${fail}" = check ] && exit 1; exit 0 ;;
-  *"rm -f"*) [ "${fail}" = close ] && exit 255; rm -f "${dir}/open" ;;
-  *"cp /srv"*) touch "${dir}/open"; [ "${fail}" = reload ] || [ "${fail}" = close ] && exit 1; exit 0 ;;
+case "$cmd" in
+  "[ -e "*) [ "${fail}" = connect ] && exit 255; [ -e "${dir}/open" ] && echo 开着 || echo 关着 ;;
+  0123456789abcdef*) cat > /dev/null; [ "${fail}" = check ] && exit 1; exit 0 ;;
+  "rm -f /etc/caddy/sites/public.caddy && systemctl reload caddy") [ "${fail}" = close ] && exit 255; rm -f "${dir}/open" ;;
+  "cp /srv"*) touch "${dir}/open"; [ "${fail}" = reload ] || [ "${fail}" = close ] && exit 1; exit 0 ;;
   *) exit 99 ;;
 esac`);
   const child = spawn('/bin/bash', [SCRIPT, action], { env: { ...process.env, PATH: `${join(dir, 'bin')}:/usr/bin:/bin`, TRAINEE_HUB_HOME: dir } });
@@ -69,4 +69,14 @@ test('检查没过、连不上服务器时不动入口，并照实说现在是�
   assert.match((await run(t, 'check', { fail: 'connect' })).out, /连不上服务器/);
   const again = await run(t, 'open', { open: true });
   assert.deepEqual([again.code, again.open], [0, true]);
+  assert.match(again.out, /没有改动/);
+  const broken = await run(t, 'open', { open: true, fail: 'page' });
+  assert.deepEqual([broken.code, broken.open], [1, true]);
+  assert.match(broken.out, /页面打不开/);
+});
+
+test('只检查：全过也不打开', async t => {
+  const r = await run(t, 'check');
+  assert.deepEqual([r.code, r.open], [0, false]);
+  assert.match(r.out, /检查全过/);
 });

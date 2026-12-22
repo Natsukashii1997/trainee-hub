@@ -21,9 +21,17 @@ if [ "$ACTION" = close ]; then
   exit 0
 fi
 
-STATE=$(remote '[ -e /etc/caddy/sites/public.caddy ] && echo 开着 || echo 关着') || { echo "连不上服务器，什么都没查、没改" >&2; exit 1; }
+# 从自己电脑上访问才算数：云厂商的防火墙没放行 443 也算打不开
+reachable() { curl -fs -m 5 --noproxy '*' "https://$DOMAIN/api/health" | grep -q '"ok":true'; }
+
+# 文件在、或者 443 还在监听（文件删了但没重载成），都算开着
+STATE=$(remote '[ -e /etc/caddy/sites/public.caddy ] || [ -n "$(ss -ltnH "sport = :443")" ] && echo 开着 || echo 关着') || { echo "连不上服务器，什么都没查、没改" >&2; exit 1; }
 echo "公网现在$STATE"
-[ "$ACTION$STATE" != open开着 ] || { echo "本来就开着，没有改动"; exit 0; }
+if [ "$ACTION$STATE" = open开着 ]; then
+  reachable && { echo "本来就开着，页面能打开，没有改动"; exit 0; }
+  echo "入口开着，但页面打不开。没有改动；要重来就先跑 bash scripts/go-live.sh close" >&2
+  exit 1
+fi
 git fetch -q origin
 LATEST=$(git rev-parse origin/main)
 
@@ -68,13 +76,12 @@ fi
 [ "$ACTION" = open ] || { echo "检查全过"; exit 0; }
 
 # 从这里到确认能打开之前，怎么退出都先关回去
-trap 'if close; then echo "已关回去" >&2; else echo "$STILL_OPEN" >&2; fi' EXIT
+trap 'trap "" INT TERM HUP; if close; then echo "已关回去" >&2; else echo "$STILL_OPEN" >&2; fi' EXIT
 trap 'exit 130' INT TERM
 remote 'cp /srv/trainee-hub/current/deploy/public.caddy /etc/caddy/sites/ && systemctl reload caddy'
 echo "已打开，等证书（最多两分钟）"
 for _ in $(seq 24); do
-  # 从自己电脑上访问才算数：云厂商的防火墙没放行 443 也会卡在这里
-  if curl -fs -m 5 --noproxy '*' "https://$DOMAIN/api/health" | grep -q '"ok":true'; then
+  if reachable; then
     trap - EXIT
     echo "公网能打开：https://$DOMAIN/v4"
     exit 0

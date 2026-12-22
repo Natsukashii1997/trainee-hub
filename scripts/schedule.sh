@@ -30,6 +30,7 @@ remove() {
 case "${2:-}" in
   install)
     [ -f "$ROOT/${ARGS[0]}" ] || { echo "主目录 $ROOT 里没有 ${ARGS[0]}，先拉齐 main" >&2; exit 1; }
+    [ "$JOB" != ai ] || node "$ROOT/${ARGS[0]}" --check || { echo "先按 docs/AI助手.md 放好密钥，没有安装" >&2; exit 1; }
     mkdir -p "$(dirname "$LOG")" "$(dirname "$PLIST")"
     RUN_PATH=/usr/bin:/bin
     if [ "$JOB" = ai ]; then

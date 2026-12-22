@@ -125,7 +125,11 @@ export async function work(run: Run, t: Task): Promise<Outcome> {
   }
 }
 
-export function createWorker({ base, key, run = runCli, get = fetch }: { base: string; key: string; run?: Run; get?: typeof fetch }) {
+/** 平台收到了但不收（4xx）：再交也没用 */
+class Refused extends Error {}
+const HAND_IN_TRIES = 12;
+
+export function createWorker({ base, key, run = runCli, get = fetch, retryMs = 15_000 }: { base: string; key: string; run?: Run; get?: typeof fetch; retryMs?: number }) {
   let executors: Record<Executor, Health> | null = null;
   let checkedAt = 0;
   async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
@@ -133,7 +137,7 @@ export function createWorker({ base, key, run = runCli, get = fetch }: { base: s
       method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
     });
     const data = obj(await res.json().catch(() => null));
-    if (!res.ok) throw new Error(`平台回了 ${res.status}：${typeof data.error === 'string' ? data.error : ''}`);
+    if (!res.ok) throw new (res.status < 500 ? Refused : Error)(`平台回了 ${res.status}：${typeof data.error === 'string' ? data.error : ''}`);
     return data;
   }
   /** 报一次状态、取一个任务；做了返回 true */
@@ -149,7 +153,16 @@ export function createWorker({ base, key, run = runCli, get = fetch }: { base: s
     const outcome = await work(run, task).finally(() => clearInterval(beat));
     // 跑失败可能是刚掉了登录，下一轮马上重查
     if ('error' in outcome) checkedAt = 0;
-    await post('done', { id: task.id, ...outcome });
+    // 额度已经用掉了：交的时候正好断网就隔一会儿再交，任务过期后平台会拒收
+    for (let n = 1; ; n++) {
+      try {
+        await post('done', { id: task.id, ...outcome });
+        break;
+      } catch (e) {
+        if (e instanceof Refused || n >= HAND_IN_TRIES) throw e;
+        await new Promise(resolve => setTimeout(resolve, retryMs));
+      }
+    }
     console.log(`${new Date().toISOString()} ${task.executor} ${'error' in outcome ? `失败：${outcome.error}` : '完成'}`);
     return true;
   };
