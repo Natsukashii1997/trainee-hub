@@ -12,7 +12,7 @@ function setup() {
   let clock = 1_000_000_000_000;
   const seen: { path: string; etag: string | null }[] = [];
   const hot: string[] = [];
-  let hotReply = (_path: string): Response => new Response('', { status: 500 });
+  let hotReply = (_path: string): Response | Promise<Response> => new Response('', { status: 500 });
   let reply = (_path: string): Response | Promise<Response> => new Response('', { status: 500 });
   const get = (async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname;
@@ -105,7 +105,7 @@ test('热点榜：取事件里的报道来合并；半小时内不再取；某�
   assert.equal(t.hot.length, 3);
 });
 
-test('热点榜取不到：精选照常给、不标失败；事件接口限流时按 Retry-After 停', async () => {
+test('事件接口限流：精选照常给、不标失败，热点榜按 Retry-After 停', async () => {
   const t = setup();
   t.on(t.good);
   t.onHot(path => (path.endsWith('/hot-topics') ? Response.json(topics) : new Response('', { status: 429, headers: { 'retry-after': '7200' } })));
@@ -118,4 +118,28 @@ test('热点榜取不到：精选照常给、不标失败；事件接口限流�
   t.wait(1);
   await t.news.read();
   assert.equal(t.hot.length > 3, true);
+});
+
+test('热点榜没响应：只有头一次等它，最多两秒；之后都不等', async () => {
+  const t = setup();
+  t.on(t.good);
+  t.onHot(() => new Promise(() => {}));
+  const timed = async () => { const from = performance.now(); const { selected } = await t.news.read(); assert.equal(selected.data![0].id, 'a1'); return performance.now() - from; };
+  const first = await timed();
+  assert.ok(first > 1500 && first < 4000, `头一次 ${first}ms`);
+  t.wait(5 * 60_000);
+  const next = await timed();
+  assert.ok(next < 500, `之后 ${next}ms`);
+});
+
+test('热点榜一直失败：五分钟才再试一次，精选不标失败', async () => {
+  const t = setup();
+  t.on(t.good);
+  assert.equal((await t.news.read()).selected.failed, false);
+  t.wait(5 * 60_000 - 1);
+  await t.news.read();
+  assert.equal(t.hot.length, 1);
+  t.wait(1);
+  await t.news.read();
+  assert.equal(t.hot.length, 2);
 });

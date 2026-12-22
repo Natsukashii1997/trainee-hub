@@ -129,16 +129,14 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-deck-card[data-paint="ink"] { background: #0b1b2b; color: #fff; }
 .v4-deck-body { flex: 1; display: flex; flex-direction: column; }
 .v4-deck h2 { margin-top: 24px; font-size: 36px; line-height: 50px; font-weight: 400; text-wrap: balance; word-break: keep-all; }
-.v4-deck-card[data-paint="ink"] h2 { margin-top: 0; }
-.v4-deck h2 a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.v4-deck-story:hover, .v4-deck h2 a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 .v4-deck-why { margin-top: 20px; font-size: 18px; line-height: 31px; font-weight: 500; }
 .v4-deck-sum { margin-top: 12px; font-size: 15px; line-height: 26px; }
 .v4-deck-meta { margin-top: auto; padding-top: 20px; font-size: 13px; line-height: 20px; }
 .v4-deck-ctl { margin-top: 24px; height: 44px; display: flex; align-items: center; gap: 12px; }
 .v4-deck-dots { display: inline-flex; gap: 4px; }
-.v4-deck-dots i { width: 10px; height: 10px; border-radius: 1px; background: currentColor; opacity: 0.25; transition: width 180ms ease, opacity 180ms ease; }
-.v4-deck-dots .on, .v4-deck-dots .now { opacity: 1; }
-.v4-deck-dots .now { width: 28px; }
+.v4-deck-dots i { width: 10px; height: 10px; border-radius: 1px; background: currentColor; opacity: 0.25; }
+.v4-deck-dots .on { opacity: 1; }
 .v4-deck-pos { margin-right: auto; font-size: 14px; font-variant-numeric: tabular-nums; }
 .v4-deck-prev, .v4-deck-next { height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; font-size: 15px; }
 .v4-deck-prev { width: 44px; box-shadow: inset 0 0 0 1px currentColor; }
@@ -158,11 +156,10 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-deck-queue button[aria-current] i { opacity: 1; }
 .v4-news-more { margin-top: 44px; font-size: 20px; line-height: 28px; font-weight: 500; color: var(--v4-title); }
 .v4-news-rest { margin: 8px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }
-.v4-news-rest li { min-width: 0; display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--v4-line); font-size: 15px; line-height: 23px; }
+.v4-news-rest li { min-width: 0; display: flex; align-items: baseline; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--v4-line); font-size: 15px; line-height: 23px; }
 .v4-news-rest a { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v4-news-rest a:hover { color: var(--v4-blue); }
-.v4-news-tag { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--v4-fg-2); }
-.v4-news-tag::before { content: ""; width: 8px; height: 8px; border-radius: 1px; background: var(--paint); }
+.v4-news-rest span { font-size: 13px; line-height: 20px; color: var(--v4-muted); }
 /* 日报 */
 .v4-news { max-width: 840px; margin: 8px 0 0; padding: 0; list-style: none; }
 .v4-news li { padding: 18px 0; border-bottom: 1px solid var(--v4-line); font-size: 15px; line-height: 24px; color: var(--v4-fg-2); overflow-wrap: anywhere; }
@@ -171,7 +168,6 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-news li .v4-hint { margin-top: 6px; }
 .v4-news-date { margin-top: 24px; }
 .v4-news-lead { font-weight: 500; color: var(--v4-title); }
-@media (prefers-reduced-motion: reduce) { .v4-deck-dots i { transition: none; } }
 
 /* 问答记录、搜索、管理（issue #119） */
 .v4-qa { max-width: 840px; margin: 8px 0 0; padding: 0; list-style: none; }

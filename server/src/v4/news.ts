@@ -1,6 +1,6 @@
 // 发现页的 AI 资讯（PRD v4.0 第 4.4、6 节，issue #117）：取 aihot.news 的精选、最新日报和热点榜，在内存里缓存。
 // 热点榜只用来把同一件事的几条报道并成一条（issue #142）。
-// 对方限额：每分钟约 60 次、每小时 150 次。这里只在有人看且缓存过了间隔时才取：精选、日报最多各 12 次一小时，热点榜连同事件最多 22 次；
+// 对方限额：每分钟约 60 次、每小时 150 次。这里只在有人看且缓存过了间隔时才取：精选、日报平时最多各 12 次一小时，热点榜连同事件最多 22 次；
 // 带 If-None-Match；收到 429 按 Retry-After 等，不重试。失败时继续给上次的内容。来源、原文链接、AIHOT 链接原样保留。
 
 const BASE = 'https://aihot.news/api/v1';
@@ -9,8 +9,9 @@ const MIN_GAP = 5 * 60_000;
 /** 一次都没取到过时，失败后隔这么久再试 */
 const RETRY_GAP = 60_000;
 const TIMEOUT = 10_000;
-/** 热点榜要连着取最多 10 个事件，间隔放长；事件取不到只是少并几条，不多等 */
+/** 热点榜要连着取最多 10 个事件，间隔放长；事件取不到只是少并几条，不多等。精选只在启动后头一次等它，最多等 HOT_WAIT */
 const HOT_GAP = 30 * 60_000;
+const HOT_WAIT = 2_000;
 const HOT_MAX = 10;
 const STORY_TIMEOUT = 4_000;
 
@@ -76,7 +77,7 @@ class Limited extends Error {
 }
 
 /** 一个接口一份缓存 */
-function createFeed<T>(path: string, parse: (body: unknown) => T | Promise<T>, get: typeof fetch, now: () => number, minGap = MIN_GAP) {
+function createFeed<T>(path: string, parse: (body: unknown) => T | Promise<T>, get: typeof fetch, now: () => number, minGap = MIN_GAP, retryGap = RETRY_GAP) {
   let data: T | null = null;
   let etag = '';
   let checkedAt: string | null = null;
@@ -101,7 +102,7 @@ function createFeed<T>(path: string, parse: (body: unknown) => T | Promise<T>, g
       failed = true;
       if (e instanceof Limited) gap = Math.max(gap, e.wait);
       // 从没取到过、又不是被限流，就早点再试
-      else if (data === null) gap = RETRY_GAP;
+      else if (data === null) gap = retryGap;
       console.error(`AI 资讯没更新成功（${path}）：${(e as Error).message}`);
     }
     nextAt = now() + gap;
@@ -146,12 +147,21 @@ async function readStories(body: unknown, get: typeof fetch, now: () => number):
 export function createNews(get: typeof fetch = fetch, now: () => number = Date.now): News {
   const selected = createFeed('/items?mode=selected&limit=30', parseSelected, get, now);
   const daily = createFeed('/dailies/latest', parseDaily, get, now);
-  const hot = createFeed('/hot-topics', body => readStories(body, get, now), get, now, HOT_GAP);
+  const hot = createFeed('/hot-topics', body => readStories(body, get, now), get, now, HOT_GAP, MIN_GAP);
+  let hotWait = HOT_WAIT;
+  /** 热点榜可有可无：等不到就先不合并，让它在后台接着取 */
+  async function stories(): Promise<Story[]> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), hotWait); });
+    const feed = await Promise.race([hot(), late]);
+    clearTimeout(timer);
+    hotWait = 0;
+    return feed?.data ?? [];
+  }
   return {
     async read() {
-      // 热点榜取不到就不合并，精选照常给
-      const [s, d, h] = await Promise.all([selected(), daily(), hot()]);
-      return { selected: { ...s, data: s.data && mergeStories(s.data, h.data ?? []) }, daily: d };
+      const [s, d, h] = await Promise.all([selected(), daily(), stories()]);
+      return { selected: { ...s, data: s.data && mergeStories(s.data, h) }, daily: d };
     },
   };
 }

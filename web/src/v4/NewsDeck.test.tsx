@@ -21,11 +21,11 @@ afterEach(cleanup);
 describe('速读', () => {
   test('进度条只跟当前位置走：点过后面的再回来，亮的格数跟着退回去', () => {
     render(<NewsDeck items={many(5)} />);
-    expect(dots()).toBe('now - - - -');
+    expect(dots()).toBe('on - - - -');
     fireEvent.click(queue()[3]);
-    expect([heading(), dots()]).toEqual(['第4条', 'on on on now -']);
+    expect([heading(), dots()]).toEqual(['第4条', 'on on on on -']);
     fireEvent.click(queue()[1]);
-    expect([heading(), dots()]).toEqual(['第2条', 'on now - - -']);
+    expect([heading(), dots()]).toEqual(['第2条', 'on on - - -']);
     expect(within(card()).getByText('2 / 5')).toBeTruthy();
     // 看过哪几条由右边列表表示
     expect(queue().map(b => b.className)).toEqual(['seen', 'seen', '', 'seen', '']);
@@ -34,13 +34,15 @@ describe('速读', () => {
   test('一条条翻到头：第一条不能再往前，看完有收尾，还能退回来', () => {
     render(<NewsDeck items={many(12)} />);
     expect((within(card()).getByRole('button', { name: '上一条' }) as HTMLButtonElement).disabled).toBe(true);
-    for (let i = 0; i < 9; i++) fireEvent.click(within(card()).getByRole('button', { name: '下一条' }));
-    fireEvent.click(within(card()).getByRole('button', { name: '看完了' }));
+    for (let i = 0; i < 10; i++) fireEvent.click(within(card()).getByRole('button', { name: '下一条' }));
     expect(heading()).toBe('今天的重点看完了');
+    expect(document.activeElement).toBe(within(card()).getByRole('button', { name: '上一条' }));
     expect(within(card()).getByText('还想看的话，下面有另外 2 条。')).toBeTruthy();
     expect(dots()).toBe(Array(10).fill('on').join(' '));
     fireEvent.click(within(card()).getByRole('button', { name: '上一条' }));
     expect(heading()).toBe('第10条');
+    for (let i = 0; i < 9; i++) fireEvent.click(within(card()).getByRole('button', { name: '上一条' }));
+    expect(document.activeElement).toBe(within(card()).getByRole('button', { name: '下一条' }));
   });
 
   test('左右键翻页，焦点在列表里就跟着走；打字和组合键不受影响', () => {
@@ -57,12 +59,11 @@ describe('速读', () => {
     expect(heading()).toBe('第2条');
   });
 
-  test('推荐理由单独显示，不在摘要里重复；几个来源在报、另外几条报道都给出来', () => {
+  test('推荐理由单独显示，不在摘要里重复；几个来源在报能点去看全部报道', () => {
     render(<NewsDeck items={[make(1, { summary: '发布了。值得看。', reason: '值得看。', story: { url: 'https://aihot.news/story/s1', sources: 15 }, more: 6 })]} />);
     expect(within(card()).getByText('发布了。')).toBeTruthy();
     expect(within(card()).getAllByText('值得看。').length).toBe(1);
-    expect(within(card()).getByText('模型 · 15 个来源在报')).toBeTruthy();
-    expect(within(card()).getByRole('link', { name: '另外 6 条报道' }).getAttribute('href')).toBe('https://aihot.news/story/s1');
+    expect(within(card()).getByRole('link', { name: '15 个来源在报' }).getAttribute('href')).toBe('https://aihot.news/story/s1');
     expect(within(card()).getByRole('link', { name: '看原文：第1条' }).getAttribute('href')).toBe('https://example.com/1');
     expect(screen.queryByRole('region', { name: '其余资讯' })).toBeNull();
   });
@@ -70,8 +71,8 @@ describe('速读', () => {
   test('其余的一行一条，按重要度排，标签写明类别；不认识的类别归到其他', () => {
     render(<NewsDeck items={[...many(10), make(11, { category: 'paper' }), make(12, { category: 'constructor' }), make(13)]} />);
     const rows = within(screen.getByRole('region', { name: '其余资讯' })).getAllByRole('listitem');
-    expect(rows[0].querySelector('a')!.title).toBe('第11条\nIT之家 · 12.21 14:17');
-    expect(rows.map(r => [r.querySelector('a')!.textContent, r.querySelector('.v4-news-tag')!.textContent])).toEqual([['第11条', '论文'], ['第12条', '其他'], ['第13条', '模型']]);
+    expect(rows[0].querySelector('a')!.title).toBe('IT之家 · 12.21 14:17');
+    expect(rows.map(r => [r.querySelector('a')!.textContent, r.querySelector('span')!.textContent])).toEqual([['第11条', '论文'], ['第12条', '其他'], ['第13条', '模型']]);
   });
 });
 

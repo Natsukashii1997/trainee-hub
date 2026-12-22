@@ -21,13 +21,15 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
   const [at, setAt] = useState(0);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set([top[0].id]));
   const queue = useRef<HTMLOListElement>(null);
+  const prev = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
   const done = at === top.length;
 
   function go(to: number) {
-    const next = Math.min(top.length, Math.max(0, to));
-    setAt(next);
-    if (next < top.length) setSeen(s => new Set(s).add(top[next].id));
-    return next;
+    const i = Math.min(top.length, Math.max(0, to));
+    setAt(i);
+    if (i < top.length) setSeen(s => new Set(s).add(top[i].id));
+    return i;
   }
   // 左右键翻页；正在打字、按着组合键时不管
   useEffect(() => {
@@ -35,9 +37,9 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!step || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], header')) return;
-      const next = go(at + step);
+      const i = go(at + step);
       // 焦点在右边列表里就跟着走，免得框还停在上一条
-      if (queue.current?.contains(document.activeElement)) queue.current.querySelectorAll('button')[next]?.focus();
+      if (queue.current?.contains(document.activeElement)) queue.current.querySelectorAll('button')[i]?.focus();
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -55,27 +57,26 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
             {done ? (
               <>
                 <h2>今天的重点看完了</h2>
-                {rest.length > 0 && <p className="v4-deck-why">还想看的话，下面有另外 {rest.length} 条。</p>}
+                {rest.length > 0 && <p className="v4-deck-why">{`还想看的话，下面有另外 ${rest.length} 条。`}</p>}
               </>
             ) : (
               <>
-                <p>{kind.label}{n.story && ` · ${n.story.sources} 个来源在报`}</p>
+                {/* 同一件事并进来的其他报道从这里去看（PRD 第 6 节：不藏） */}
+                <p>{kind.label}{n.story && <> · <a className="v4-deck-story" href={n.story.url} target="_blank" rel="noreferrer" title="看这件事的全部报道">{n.story.sources} 个来源在报</a></>}</p>
                 <h2><a href={n.aihot} target="_blank" rel="noreferrer">{phrases(n.title)}</a></h2>
                 {n.reason && <p className="v4-deck-why">{n.reason}</p>}
                 {summary && <p className="v4-deck-sum">{summary}</p>}
-                <p className="v4-deck-meta">
-                  {byline(n)}<Original item={n} />
-                  {n.story && n.more > 0 && <a className="v4-news-original" href={n.story.url} target="_blank" rel="noreferrer">另外 {n.more} 条报道</a>}
-                </p>
+                <p className="v4-deck-meta">{byline(n)}<Original item={n} /></p>
               </>
             )}
           </div>
           <div className="v4-deck-ctl">
-            {/* 亮到当前这一条，当前的那格更长；看没看过由右边列表的深浅表示 */}
-            <span className="v4-deck-dots" aria-hidden="true">{top.map((x, i) => <i key={x.id} className={i === at ? 'now' : i < at ? 'on' : undefined} />)}</span>
-            <span className="v4-deck-pos">{done ? `${top.length} 条看完` : `${at + 1} / ${top.length}`}</span>
-            <button type="button" className="v4-deck-prev" aria-label="上一条" disabled={at === 0} onClick={() => go(at - 1)}><Arrow back /></button>
-            {!done && <button type="button" className="v4-deck-next" onClick={() => go(at + 1)}>{at === top.length - 1 ? '看完了' : '下一条'}<Arrow /></button>}
+            {/* 翻到两头时按下的那个按钮会消失或禁用，焦点挪到另一个上 */}
+            {/* 亮到当前这一条；看没看过由右边列表的深浅表示 */}
+            <span className="v4-deck-dots" aria-hidden="true">{top.map((x, i) => <i key={x.id} className={i <= at ? 'on' : undefined} />)}</span>
+            <span className="v4-deck-pos">{Math.min(at + 1, top.length)} / {top.length}</span>
+            <button type="button" className="v4-deck-prev" aria-label="上一条" ref={prev} disabled={at === 0} onClick={() => { if (go(at - 1) === 0) next.current?.focus(); }}><Arrow back /></button>
+            {!done && <button type="button" className="v4-deck-next" ref={next} onClick={() => { if (go(at + 1) === top.length) prev.current?.focus(); }}>下一条<Arrow /></button>}
           </div>
         </section>
         <ol className="v4-deck-queue" ref={queue} aria-label="先看这几条">
@@ -90,17 +91,14 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
       </div>
       {rest.length > 0 && (
         <section aria-label="其余资讯">
-          <h2 className="v4-news-more">其余 {rest.length} 条</h2>
+          <h2 className="v4-news-more">{`其余 ${rest.length} 条`}</h2>
           <ul className="v4-news-rest">
-            {rest.map(x => {
-              const { label, paint } = kindOf(x.category);
-              return (
-                <li key={x.id}>
-                  <a href={x.aihot} target="_blank" rel="noreferrer" title={`${x.title}\n${byline(x)}`}>{x.title}</a>
-                  <span className="v4-news-tag" data-paint={paint}>{label}</span>
-                </li>
-              );
-            })}
+            {rest.map(x => (
+              <li key={x.id}>
+                <a href={x.aihot} target="_blank" rel="noreferrer" title={byline(x)}>{phrases(x.title)}</a>
+                <span>{kindOf(x.category).label}</span>
+              </li>
+            ))}
           </ul>
         </section>
       )}
