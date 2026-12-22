@@ -1,0 +1,3 @@
+name: traineehub-gate
+version: "1.0"
+description: 管培生平台（traineehub MCP）的调用只在飞书里放行，并写入可信的提问人、消息编号和模型
