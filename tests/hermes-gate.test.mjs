@@ -20,11 +20,11 @@ print(json.dumps(hooks["pre_tool_call"](tool_name=tool, args={"_caller": {"union
 const gate = (env, tool = 'mcp__traineehub__record_answer', broken = false) =>
   JSON.parse(execFileSync('python3', ['-B', '-c', SCRIPT, plugin, JSON.stringify(env), tool, broken ? '1' : '0'], { encoding: 'utf8' }));
 const FEISHU = {
-  HERMES_SESSION_PLATFORM: 'feishu', HERMES_SESSION_USER_ID: 'u1', HERMES_SESSION_USER_ID_ALT: 'on_real', HERMES_SESSION_CHAT_ID: 'oc_1', HERMES_SESSION_MESSAGE_ID: 'om_1',
+  HERMES_SESSION_PLATFORM: 'feishu', HERMES_SESSION_USER_ID: 'u1', HERMES_SESSION_USER_ID_ALT: 'on_real', HERMES_SESSION_USER_NAME: '小许', HERMES_SESSION_CHAT_ID: 'oc_1', HERMES_SESSION_MESSAGE_ID: 'om_1',
 };
 
-test('飞书里记问答：写入真的提问人、消息编号和模型，盖掉模型自己填的', () => {
-  assert.deepEqual(gate(FEISHU), { action: 'modify', args: { _caller: { unionId: 'on_real', userId: 'u1', chatId: 'oc_1', messageId: 'om_1', model: 'gpt-x' } } });
+test('飞书里记问答、收录：写入真的提问人、消息编号和模型，盖掉模型自己填的', () => {
+  for (const tool of ['record_answer', 'record_feedback', 'capture']) assert.deepEqual(gate(FEISHU, `mcp__traineehub__${tool}`), { action: 'modify', args: { _caller: { unionId: 'on_real', userId: 'u1', userName: '小许', chatId: 'oc_1', messageId: 'om_1', model: 'gpt-x' } } });
 });
 
 test('不在飞书、没有消息编号、没有发送人、拿不到会话：都拦下', () => {

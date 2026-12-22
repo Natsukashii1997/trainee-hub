@@ -154,16 +154,20 @@ test('排队：空出来按先后给；一个人排太多、等太久、先走�
   assert.equal(await hurry('b', never), null);
 });
 
-test('发文件：对方一直不收就断开', { timeout: 20_000 }, async () => {
+test('发文件：对方一直不收就断开', { timeout: 20_000 }, async t => {
   let done = () => {};
   const closed = new Promise<void>(resolve => { done = resolve; });
   const s = http.createServer((_, res) => void sendFile(res, {}, Buffer.alloc(30 * 1024 * 1024), 200).then(done));
   await new Promise<void>(resolve => s.listen(0, '127.0.0.1', resolve));
   const lazy = net.connect((s.address() as AddressInfo).port, '127.0.0.1', () => lazy.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n'));
   lazy.on('error', () => {});
+  // 放在收尾里：没断开时测试超时报错，进程也要能退出
+  t.after(() => {
+    lazy.destroy();
+    s.closeAllConnections();
+    s.close();
+  });
   await closed;
-  lazy.destroy();
-  s.close();
 });
 
 test('同一个人同时传两张大图，加起来超过上限的那张不收', async () => {

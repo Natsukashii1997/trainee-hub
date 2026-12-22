@@ -10,7 +10,8 @@ import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
-import { createMcp } from './mcp.ts';
+import { ImError, type ImClient } from './feishuIm.ts';
+import { createMcp, noticeSource } from './mcp.ts';
 import { changeStatus, createResource } from './resources.ts';
 import { createSession, type Member, SESSION_COOKIE, upsertMember } from './session.ts';
 
@@ -101,8 +102,73 @@ describe('工具', () => {
   });
 });
 
+describe('收录', () => {
+  const people: Record<string, string> = { on_boss: '管理者', on_bob: '小白' };
+  /** om_x 引用的是谁发的；没写的就是没引用 */
+  const quotes: Record<string, string> = { om_c1: 'on_bob', om_c2: 'on_boss', om_c3: 'on_left', om_c4: 'on_bob', om_c5: 'on_bob' };
+  const im: ImClient = {
+    quoted: async id => {
+      if (!quotes[id]) throw new ImError('没有引用消息');
+      return { chatId: 'oc_team', senderId: quotes[id] };
+    },
+    memberName: async (_chat, id) => people[id] ?? '',
+    notify: async () => {},
+  };
+  const from = (messageId: string, over: Obj = {}) => caller(messageId, { unionId: 'on_boss', userName: '管理者', ...over });
+  const saved = async () => (await pool.query('select external_id, collector_id, author_name, author_feishu_id, message_url, model, destination, title, content from capture order by external_id')).rows;
+  before(async () => {
+    await pool.query(`update member set union_id = 'on_boss' where id = $1`, [admin.id]);
+  });
+
+  test('收录人、原作者、原消息由程序查，盖掉模型填的；返回确认的网址', async () => {
+    const mcp = createMcp({ base, key, im });
+    const args = { destination: 'share', title: '周报提示词', summary: '写周报', content: '正文', authorId: 'on_fake', authorName: '假的', collectorId: 'on_fake', messageUrl: 'https://evil', externalId: 'x' };
+    const { error, text } = await use(mcp, 'capture', { ...args, _caller: from('om_c1') });
+    assert.deepEqual([error, JSON.parse(text)], [false, { ok: true, url: `${base}/v4/me?tab=captures`, author: '小白' }]);
+    await use(mcp, 'capture', { destination: 'favorite', title: '自己写的', summary: '', content: '我的', _caller: from('om_c2', { userName: '小管' }) });
+    const link = 'https://applink.feishu.cn/client/chat/open?openChatId=oc_team';
+    assert.deepEqual(await saved(), [
+      { external_id: 'om_c1', collector_id: admin.id, author_name: '小白', author_feishu_id: 'on_bob', message_url: link, model: 'gpt-x', destination: 'share', title: '周报提示词', content: '正文' },
+      { external_id: 'om_c2', collector_id: admin.id, author_name: '小管', author_feishu_id: 'on_boss', message_url: link, model: 'gpt-x', destination: 'favorite', title: '自己写的', content: '我的' },
+    ]);
+  });
+
+  test('没引用、查不到原作者、没登录过平台、拿不到收录人：说明原因，不写', async () => {
+    const mcp = createMcp({ base, key, im });
+    const before = await saved();
+    const args = { destination: 'share', title: '标题', content: '正文' };
+    const why = async (_caller?: Obj) => {
+      const { error, text } = await use(mcp, 'capture', { ...args, _caller });
+      assert.equal(error, true);
+      return text;
+    };
+    assert.match(await why(from('om_none')), /没有引用/);
+    assert.match(await why(from('om_c3')), /查不到原作者/);
+    assert.match(await why(from('om_c4', { unionId: 'on_nobody' })), /还没登录过平台/);
+    assert.match(await why(from('om_c5', { unionId: '' })), /拿不到收录人/);
+    assert.match(await why(), /拿不到提问人/);
+    assert.deepEqual(await saved(), before);
+  });
+
+  test('没给飞书应用就没有收录工具', async () => {
+    const reply = (await createMcp({ base, key })({ id: 1, method: 'tools/call', params: { name: 'capture', arguments: {} } })) as { error: { code: number } };
+    assert.equal(reply.error.code, -32602);
+    const listed = (await createMcp({ base, key, im })({ id: 1, method: 'tools/list' })) as { result: { tools: { name: string }[] } };
+    assert.deepEqual(listed.result.tools.map(t => t.name), ['search', 'record_answer', 'record_feedback', 'capture']);
+  });
+
+  test('待通知：给完整网址；回报后不再出现', async () => {
+    await pool.query(`insert into resource (id, type, title, summary, author_name, owner_id, original, author_feishu_id, status, published_at) values ('0d0e0f00-0000-4000-8000-000000000001', 'prompt', '周报', 's', '小白', $1, false, 'on_bob', 'published', now())`, [admin.id]);
+    const source = noticeSource({ base, key });
+    const list = await source.list();
+    assert.deepEqual(list, [{ resourceId: '0d0e0f00-0000-4000-8000-000000000001', title: '周报', authorId: 'on_bob', collectorName: '管理者', url: `${base}/v4/share/0d0e0f00-0000-4000-8000-000000000001` }]);
+    await source.done(list[0].resourceId);
+    assert.deepEqual(await source.list(), []);
+  });
+});
+
 test('协议：真起一个进程走 stdio；通知不回、坏 JSON 和没有的方法说清楚；不列出内部字段', async () => {
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./mcp.ts', import.meta.url))], { env: { ...process.env, TRAINEE_HUB_URL: base, TRAINEE_HUB_AGENT_KEY: key }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./mcp.ts', import.meta.url))], { env: { PATH: process.env.PATH, TRAINEE_HUB_URL: base, TRAINEE_HUB_AGENT_KEY: key }, stdio: ['pipe', 'pipe', 'inherit'] });
   let out = '';
   child.stdout.on('data', d => { out += String(d); });
   const lines = [

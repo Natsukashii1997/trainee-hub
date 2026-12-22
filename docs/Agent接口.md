@@ -44,7 +44,7 @@
 |---|---|---|
 | `externalId` | 是 | Agent 那边的编号，如飞书消息 ID。没处理前用同一个编号再写是更新；处理过的返回 409 |
 | `collectorId` | 是 | 收录人的飞书编号。没登录过平台的返回 404，让他先登录一次 |
-| `messageUrl` | 是 | 原消息链接 |
+| `messageUrl` | 是 | 原消息链接；飞书没有定位到某一条的写法，亚古兽给的是会话链接 |
 | `authorId`、`authorName` | 是 | 原消息是谁发的：飞书编号和名字。上架后署他的名字，他能撤下 |
 | `destination` | 是 | `favorite` 收藏到我的工具箱、`share` 提交为团队分享、`faq` 收为常见问题、`experience` 标记为有价值的经验。用户在网站上还能改 |
 | `title` | 否 | 标题，存成资源时最多 100 字；去向是 `faq` 时填问题 |
@@ -64,4 +64,4 @@
 - `GET`：返回 `{ "notices": [{ "resourceId", "title", "authorId", "authorName", "collectorName", "publishedAt", "path" }] }`，最早上架的在前，最多 50 条。`authorId` 就是写候选时给的那个。
 - `POST`，内容 `{ "resourceId": "…" }`：这条已经通知了，不再出现。没有这条返回 404。
 
-隔几分钟取一次就行。没通知前，收录人在详情页能看到「还没通知原作者」。
+隔几分钟取一次就行；亚古兽的 MCP 里已经有现成的（`notifier.ts`，默认关）。没通知前，收录人在详情页能看到「还没通知原作者」。
