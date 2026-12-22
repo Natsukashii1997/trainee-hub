@@ -217,6 +217,8 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-tile-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
 /* 高度跟着字走，最高到 4:3 竖幅，再长的被标题那一层盖住 */
 .v4-tile-text { min-height: 158px; max-height: 362px; padding: 22px 20px 84px; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
+/* 常显的书签占着右上角，第一行字绕开它 */
+.v4-tile.kept .v4-tile-text::before { content: ""; float: right; width: 34px; height: 24px; }
 .v4-tile-text.xl { padding-top: 32px; font-size: 32px; line-height: 43px; letter-spacing: -0.02em; }
 .v4-tile-text.l { padding-top: 26px; font-size: 23px; line-height: 34px; letter-spacing: -0.01em; }
 .v4-tile-text.m { font-size: 17px; line-height: 27px; }
