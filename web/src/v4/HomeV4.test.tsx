@@ -94,7 +94,8 @@ describe('v4 首页', () => {
     vi.stubGlobal('fetch', reply);
     try {
       const { container, unmount } = renderHome();
-      expect((await screen.findByRole('link', { name: '周报助手' })).getAttribute('href')).toBe('/v4/share/r0');
+      // 占位里也有「周报助手」，所以等地址变，不等名字出现
+      await waitFor(() => expect(container.querySelector('.v4-marquee-item')?.getAttribute('href')).toBe('/v4/share/r0'));
       const items = [...container.querySelector('.v4-marquee-group')!.querySelectorAll('a')];
       expect(items).toHaveLength(12);
       expect(items.filter(a => a.getAttribute('tabindex') !== '-1')).toHaveLength(5);
