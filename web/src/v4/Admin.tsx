@@ -6,6 +6,7 @@ import {
   addTag, copyText, createAgentKey, fetchAgentKeys, fetchKnowledgeState, fetchTagRows, fetchUsage, orderTags, removeTag, renameTag, revokeAgentKey,
   syncKnowledge, type TagRow,
 } from './api';
+import AiAccess from './AiAccess';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
@@ -18,6 +19,7 @@ export default function Admin() {
       <Usage />
       <Tags />
       <KnowledgeSync />
+      <AiAccess />
       <Keys />
       <section className="v4-section" aria-label="下架的资源"><h2 className="v4-h2">下架的资源</h2><p><Link className="v4-link" to="/v4/me?tab=unpublished">查看全部已下架</Link></p></section>
     </>
@@ -170,7 +172,7 @@ function Keys() {
   return (
     <section className="v4-section" aria-label="Agent 密钥">
       <h2 className="v4-h2">Agent 密钥</h2>
-      <p className="v4-hint">飞书里的 Agent 用它把问答写进来。</p>
+      <p className="v4-hint">飞书里的 Agent 和 AI 助手用它连平台。</p>
       <form className="v4-help-note" onSubmit={e => {
         e.preventDefault();
         void act(async () => { const made = await createAgentKey(name.trim()); setToken(made.token); load.setData(() => made.keys); setName(''); });

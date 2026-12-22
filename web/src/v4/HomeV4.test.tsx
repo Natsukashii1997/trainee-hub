@@ -1,5 +1,5 @@
 // v4 首页（#112）：结构、搜索、滚动带、点阵不跟鼠标。视觉对照原站另在浏览器里做。
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import HomeV4 from './HomeV4';
@@ -86,6 +86,29 @@ describe('v4 首页', () => {
     const icons = [...group.querySelectorAll('.v4-marquee-icon path')].map(p => p.getAttribute('d'));
     expect(icons).toHaveLength(group.querySelectorAll('.v4-marquee-item').length);
     expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  test('登录后滚动带换成最近上新，点了进详情；不够一圈就重复铺满，重复的键盘跳过；太少时留着占位', async () => {
+    const rows = ['周报助手', '竞品速览', '会议整理', '海报文案', '数据核对'].map((title, i) => ({ id: `r${i}`, type: 'prompt', title, tags: ['写作与表达'] }));
+    const reply = vi.fn(async () => new Response(JSON.stringify({ resources: rows })));
+    vi.stubGlobal('fetch', reply);
+    try {
+      const { container, unmount } = renderHome();
+      // 占位里也有「周报助手」，所以等地址变，不等名字出现
+      await waitFor(() => expect(container.querySelector('.v4-marquee-item')?.getAttribute('href')).toBe('/v4/share/r0'));
+      const items = [...container.querySelector('.v4-marquee-group')!.querySelectorAll('a')];
+      expect(items).toHaveLength(12);
+      expect(items.filter(a => a.getAttribute('tabindex') !== '-1')).toHaveLength(5);
+      expect(new Set(items.slice(0, 5).map(a => a.querySelector('path')!.getAttribute('d'))).size).toBe(5);
+      unmount();
+
+      rows.length = 3;
+      const few = renderHome();
+      await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+      expect(few.container.querySelector('.v4-marquee-item')?.getAttribute('href')).toBe('/v4/share');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('没有原站顶上的通告条，整页是一屏的布局（常浩 2026-12-18）', () => {

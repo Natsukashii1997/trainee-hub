@@ -26,6 +26,8 @@ export interface ResourceSummary {
   favorited: boolean;
   /** 当前版本效果样例（输出）的开头一段，可能为空 */
   example: string;
+  /** 效果样例截图的地址 */
+  exampleImage?: string | null;
   /** Prompt 正文里有变量，能填表生成 */
   fillable: boolean;
   /** 点过「帮到我了」的人数 */
@@ -43,7 +45,11 @@ export interface ResourceVersion {
   exampleOutput: string;
   changelog: string;
   createdAt: string;
-  package: { name: string; size: number; sha256: string } | null;
+  exampleImage?: string | null;
+  /** 这一版用过的 AI 建议 */
+  ai?: AiTrace | null;
+  /** files：包里的文件名；早先上传的没有 */
+  package: { name: string; size: number; sha256: string; files?: string[] | null } | null;
 }
 export interface Help {
   people: number;
@@ -69,6 +75,9 @@ export interface VersionInput {
   exampleOutput: string;
   changelog: string;
   package?: { name: string; data: string };
+  /** 截图的 base64；keep 是沿用当前版本的 */
+  exampleImage?: string;
+  aiTaskId?: string;
 }
 
 export class V4Error extends Error {
@@ -105,6 +114,8 @@ export const FEISHU_LOGIN_URL = '/api/v4/auth/feishu/start';
 export const fetchLoginOptions = () => json<LoginOptions>('/auth/options');
 export const demoLogin = (key: string) => json('/auth/demo', 'POST', { key });
 export const logout = () => json('/auth/logout', 'POST', {});
+/** 最近上新，首页滚动带用 */
+export const fetchLatest = () => list('/home/latest');
 export const fetchMe = () => json<{ me: Me }>('/me').then(r => r.me);
 
 /** 一页：total 是符合条件的总数 */
@@ -201,6 +212,25 @@ export const fetchAgentKeys = () => json<{ keys: AgentKey[] }>('/admin/agent-key
 export const createAgentKey = (name: string) => json<{ token: string; keys: AgentKey[] }>('/admin/agent-keys', 'POST', { name });
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
 
+export type Executor = 'claude' | 'codex';
+export type AiFeature = 'skill_info' | 'prompt_vars';
+export const EXECUTOR_TEXT: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
+/** AI 产出的留痕：wanted 是原定执行方，转交给备用时 handover 写原因 */
+export interface AiTrace { executor: Executor; model: string; at: string; wanted: Executor; handover: string }
+export interface AiTask { id: string; status: 'queued' | 'running' | 'done' | 'failed'; error: string; result: unknown; trace: AiTrace }
+export interface AiAdmin {
+  byDefault: Executor;
+  /** problem 为空就是可用 */
+  executors: { id: Executor; problem: string; checkedAt: string | null }[];
+  features: { id: AiFeature; executor: Executor | null; backup: Executor | null }[];
+}
+/** 每个功能现在由谁做、能不能用 */
+export const fetchAi = () => json<{ features: Record<AiFeature, { executor: Executor; problem: string }> }>('/ai').then(r => r.features);
+export const startAi = (feature: AiFeature, input: Record<string, unknown>) => json<{ id: string }>('/ai/tasks', 'POST', { feature, ...input }).then(r => r.id);
+export const fetchAiTask = (id: string) => json<{ task: AiTask }>(`/ai/tasks/${id}`).then(r => r.task);
+export const fetchAiAdmin = () => json<AiAdmin>('/admin/ai');
+export const saveAi = (input: { feature: 'default' | AiFeature; executor: Executor | null; backup: Executor | null }) => json<AiAdmin>('/admin/ai', 'PUT', input);
+
 /** 从下载响应头取文件名：优先 UTF-8 那份 */
 export function fileNameOf(disposition: string | null): string {
   const utf8 = disposition?.match(/filename\*=UTF-8''([^;]+)/)?.[1];
@@ -245,13 +275,22 @@ export async function copyText(text: string): Promise<void> {
 export async function readPackage(file: File): Promise<{ name: string; data: string }> {
   const problem = packageProblem(file);
   if (problem) throw new V4Error(400, problem);
+  return { name: file.name, data: await base64Of(file) };
+}
+async function base64Of(file: File): Promise<string> {
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
     reader.onerror = () => reject(new V4Error(0, '读不了这个文件，请重新选择'));
     reader.readAsDataURL(file);
   });
-  return { name: file.name, data: url.slice(url.indexOf(',') + 1) };
+  return url.slice(url.indexOf(',') + 1);
+}
+export const MAX_IMAGE_MB = 3;
+export async function readImage(file: File): Promise<string> {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new V4Error(400, '截图只收 PNG、JPEG、WebP');
+  if (file.size > MAX_IMAGE_MB * 1024 * 1024) throw new V4Error(400, `截图最大 ${MAX_IMAGE_MB} MB，这张有 ${sizeText(file.size)}`);
+  return base64Of(file);
 }
 export function packageProblem(file: File): string | null {
   if (!/\.zip$/i.test(file.name)) return '只收 ZIP：把 Skill 文件夹直接拖进来，或先压缩成 .zip';

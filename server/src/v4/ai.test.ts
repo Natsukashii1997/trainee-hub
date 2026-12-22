@@ -1,0 +1,280 @@
+// AI 任务、设置、AI 助手，以及效果样例截图和包内文件清单（issue #132）：连真测试库，写法同 resources.test.ts。CLI 用替身。
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import type http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import type pg from 'pg';
+import { createApp } from '../app.ts';
+import { createPool } from '../db.ts';
+import { migrate } from '../migrate.ts';
+import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
+import { check, createWorker, type Run, sandboxProfile } from './aiWorker.ts';
+import { createSession, SESSION_COOKIE, upsertMember } from './session.ts';
+
+const url = process.env.TEST_DATABASE_URL;
+const refused = checkTestUrl(url);
+if (refused) throw new Error(`不清库，停止测试：${refused}`);
+
+const TEST_LOCK = 5_320_002;
+type Obj = Record<string, any>;
+let pool: pg.Pool;
+let lockClient: pg.PoolClient;
+let server: http.Server;
+let base: string;
+let key: string;
+const cookies: Record<string, string> = {};
+
+before(async () => {
+  pool = createPool(url);
+  lockClient = await pool.connect();
+  const wrong = await checkConnectedTestDb(lockClient);
+  if (wrong) throw new Error(`不清库，停止测试：${wrong}`);
+  await lockClient.query('select pg_advisory_lock($1)', [TEST_LOCK]);
+  await lockClient.query('drop schema public cascade; create schema public');
+  await migrate(pool);
+  for (const [who, isAdmin] of [['alice', false], ['bob', false], ['admin', true]] as const) {
+    const m = (await upsertMember(pool, { openId: `ou_${who}`, unionId: null, tenantKey: 't', name: `成员${who}`, avatarUrl: null }, isAdmin))!;
+    cookies[who] = `${SESSION_COOKIE}=${encodeURIComponent(await createSession(pool, m.id))}`;
+  }
+  server = createApp(pool, { feishu: { config: null } });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  key = (await call('admin', '/admin/agent-keys', 'POST', { name: 'AI 助手' })).body.token;
+});
+after(async () => {
+  server.close();
+  await lockClient.query('select pg_advisory_unlock($1)', [TEST_LOCK]);
+  lockClient.release();
+  await pool.end();
+});
+
+async function call(who: string | null, path: string, method = 'GET', body?: unknown): Promise<{ status: number; body: Obj }> {
+  const headers: Record<string, string> = who ? { cookie: cookies[who] } : { authorization: `Bearer ${key}` };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(`${base}/api/v4${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as Obj };
+}
+const at = () => new Date().toISOString();
+const report = (codex = true, claude = false, over: Obj = {}) =>
+  call(null, '/agent/ai/next', 'POST', { executors: { codex: { ok: codex, detail: codex ? '' : '额度用尽', checkedAt: at() }, claude: { ok: claude, detail: claude ? '' : '没有登录', checkedAt: at() } }, ...over });
+const PROMPT = { feature: 'prompt_vars', content: '分析 2026 年第三季度的经营，写给{{读者}}。' };
+const VARS = { variables: [{ text: '2026 年第三季度', name: '时间', multiline: false, required: true }] };
+
+test('没人改过时，默认执行方是 Claude，两个功能都跟随默认', async () => {
+  const { body } = await call('admin', '/admin/ai');
+  assert.equal(body.byDefault, 'claude');
+  assert.ok(body.features.every((f: Obj) => f.executor === null && f.backup === null));
+});
+
+describe('AI 任务', () => {
+  beforeEach(async () => {
+    await pool.query('update resource_version set ai_task_id = null');
+    await pool.query('delete from ai_task');
+    await pool.query('delete from ai_executor');
+    await pool.query(`update ai_setting set executor = case when feature = 'default' then 'codex' end, backup = null`);
+  });
+
+  test('助手不在线、执行方用不了：说明原因，不排任务；要登录，设置只给管理者', async () => {
+    const off = await call('alice', '/ai/tasks', 'POST', PROMPT);
+    assert.deepEqual([off.status, off.body.error], [503, 'AI 助手不在线。可以先自己填']);
+    await report(false);
+    assert.match((await call('admin', '/ai/tasks', 'POST', PROMPT)).body.error, /Codex 用不了：额度用尽。.*「AI 接入」/);
+    assert.equal((await call('alice', '/ai')).body.features.prompt_vars.problem, 'Codex 用不了：额度用尽');
+    await report();
+    await pool.query(`update ai_executor set seen_at = now() - interval '2 minutes'`);
+    assert.equal((await call('alice', '/ai')).body.features.skill_info.problem, 'AI 助手不在线');
+    assert.equal((await call('alice', '/admin/ai')).status, 403);
+    await report(false);
+    assert.deepEqual((await call('admin', '/admin/ai')).body.executors.map((e: Obj) => e.problem), ['没有登录', '额度用尽']);
+    assert.equal((await fetch(`${base}/api/v4/ai`)).status, 401);
+    assert.equal((await pool.query('select 1 from ai_task')).rowCount, 0);
+  });
+
+  test('走完一次：取到的提示里有正文；结果只留对得上原文的；正文做完就清；别人看不到', async () => {
+    await report();
+    const { id } = (await call('alice', '/ai/tasks', 'POST', PROMPT)).body;
+    assert.equal((await call('alice', '/ai/tasks', 'POST', PROMPT)).status, 409);
+    assert.equal((await report(true, false, { busy: true })).body.task, null);
+    const { task } = (await report()).body;
+    assert.deepEqual([task.id, task.executor], [id, 'codex']);
+    assert.ok(task.prompt.includes(PROMPT.content));
+    assert.equal((await report()).body.task, null);
+    const output = { variables: [...VARS.variables, { text: '正文里没有的', name: '假的', multiline: false, required: false }, { text: '读者', name: '人', multiline: false, required: false }, { text: '经营', name: '坏{名}', multiline: false, required: false }] };
+    assert.equal((await call(null, '/agent/ai/done', 'POST', { id, output, model: 'gpt-x' })).status, 200);
+    const done = (await call('alice', `/ai/tasks/${id}`)).body.task;
+    assert.deepEqual([done.status, done.result], ['done', VARS]);
+    assert.deepEqual([done.trace.executor, done.trace.wanted, done.trace.model, done.trace.handover], ['codex', 'codex', 'gpt-x', '']);
+    assert.equal((await call('bob', `/ai/tasks/${id}`)).status, 404);
+    assert.equal((await pool.query('select input from ai_task')).rows[0].input, null);
+    assert.equal((await call(null, '/agent/ai/done', 'POST', { id, output })).status, 404);
+  });
+
+  test('Skill 补全只留现有的标签；格式不对、等太久都算失败', async () => {
+    await report();
+    const ask = async () => (await call('alice', '/ai/tasks', 'POST', { feature: 'skill_info', skill: '---\nname: a\n---', files: ['SKILL.md'], needs: ['jq'] })).body.id;
+    const first = await ask();
+    assert.match((await report()).body.task.prompt, /jq/);
+    await call(null, '/agent/ai/done', 'POST', { id: first, output: { usage: '适合……', tags: ['数据处理', '没有的标签'] } });
+    assert.deepEqual((await call('alice', `/ai/tasks/${first}`)).body.task.result, { usage: '适合……', tags: ['数据处理'] });
+    const second = await ask();
+    await report();
+    await call(null, '/agent/ai/done', 'POST', { id: second, output: '乱来' });
+    assert.match((await call('alice', `/ai/tasks/${second}`)).body.task.error, /不合格式/);
+    const third = await ask();
+    await pool.query(`update ai_task set created_at = now() - interval '5 minutes' where id = $1`, [third]);
+    const late = (await call('alice', `/ai/tasks/${third}`)).body.task;
+    assert.deepEqual([late.status, late.error], ['failed', 'AI 助手太久没有回应，请重试']);
+  });
+
+  test('切换：下一次调用生效；没设备用不换家；设了备用只转一次，留痕写明原因', async () => {
+    await report(true, true);
+    const set = (body: Obj) => call('admin', '/admin/ai', 'PUT', body);
+    assert.equal((await set({ feature: 'default', executor: 'claude' })).body.byDefault, 'claude');
+    assert.equal((await call('alice', '/ai')).body.features.prompt_vars.executor, 'claude');
+    const plain = (await call('alice', '/ai/tasks', 'POST', PROMPT)).body.id;
+    assert.equal((await report(true, true)).body.task.executor, 'claude');
+    await call(null, '/agent/ai/done', 'POST', { id: plain, error: '额度用尽' });
+    assert.deepEqual([(await call('alice', `/ai/tasks/${plain}`)).body.task.error, (await report(true, true)).body.task], ['额度用尽', null]);
+
+    await set({ feature: 'prompt_vars', executor: null, backup: 'codex' });
+    const { id } = (await call('alice', '/ai/tasks', 'POST', PROMPT)).body;
+    await report(true, true);
+    await call(null, '/agent/ai/done', 'POST', { id, error: '额度用尽' });
+    assert.equal((await report(true, true)).body.task.executor, 'codex');
+    await call(null, '/agent/ai/done', 'POST', { id, output: VARS, model: 'gpt-x' });
+    const { trace } = (await call('alice', `/ai/tasks/${id}`)).body.task;
+    assert.deepEqual([trace.executor, trace.wanted, trace.handover], ['codex', 'claude', '额度用尽']);
+    // 一开始就用不了的，直接排给备用
+    await report(true, false);
+    await call('alice', '/ai/tasks', 'POST', PROMPT);
+    assert.equal((await report(true, false)).body.task.executor, 'codex');
+    for (const bad of [{ feature: 'default' }, { feature: 'x' }, { feature: 'prompt_vars', executor: 'codex', backup: 'codex' }, { feature: 'prompt_vars', executor: 'gpt' }]) assert.equal((await set(bad)).status, 400);
+  });
+
+  test('一小时最多 20 次', async () => {
+    await report();
+    await pool.query(`insert into ai_task (member_id, feature, wanted, executor, status, error, finished_at) select id, 'prompt_vars', 'codex', 'codex', 'failed', 'x', now() from member, generate_series(1, 20) where open_id = 'ou_bob'`);
+    assert.equal((await call('bob', '/ai/tasks', 'POST', PROMPT)).status, 429);
+  });
+
+  test('存版本时记下用了哪次建议；别人的、没做完的、类型不对的不认', async () => {
+    await report();
+    const { id } = (await call('alice', '/ai/tasks', 'POST', PROMPT)).body;
+    const input = { type: 'prompt', title: '季报', summary: '写季报', tags: [], content: '分析{{时间}}', exampleOutput: '样例', aiTaskId: id };
+    assert.equal((await call('alice', '/resources', 'POST', input)).status, 400);
+    await report();
+    await call(null, '/agent/ai/done', 'POST', { id, output: VARS, model: 'gpt-x' });
+    assert.equal((await call('bob', '/resources', 'POST', input)).status, 400);
+    const made = (await call('alice', '/resources', 'POST', input)).body.resource;
+    assert.deepEqual([made.version.ai.executor, made.version.ai.model], ['codex', 'gpt-x']);
+    await call('alice', `/resources/${made.id}/versions`, 'POST', { content: '手写的' });
+    assert.equal((await call('alice', `/resources/${made.id}`)).body.resource.version.ai, null);
+  });
+});
+
+describe('AI 助手', () => {
+  const HEALTHY: Run = async (command, args) => (command === 'claude' && args[0] === 'auth' ? { code: 0, out: '{"loggedIn":true}', err: '' } : { code: 0, out: '', err: '' });
+
+  test('检查两家：没安装、没登录分开说', async () => {
+    const run: Run = async command => (command === 'claude' ? { code: 1, out: '{"loggedIn":false}', err: '' } : { code: null, out: '', err: '没有安装' });
+    const got = await check(run);
+    assert.deepEqual([got.claude.ok, got.claude.detail, got.codex.ok, got.codex.detail], [false, '没有登录', false, '没有安装']);
+  });
+
+  test('接真后端走一遍：Codex 套着沙箱、关掉工具；Claude 不给工具；临时目录用完就删', async () => {
+    await pool.query(`update ai_setting set executor = 'codex' where feature = 'default'`);
+    const ran: { command: string; args: string[]; cwd: string; input: string }[] = [];
+    const run: Run = async (command, args, o) => {
+      if (o.input === '') return HEALTHY(command, args, o);
+      ran.push({ command, args, cwd: o.cwd, input: o.input });
+      if (command === 'claude') return { code: 0, out: JSON.stringify({ is_error: false, structured_output: VARS, modelUsage: { 'claude-x': {} } }), err: '' };
+      await writeFile(args[args.indexOf('-o') + 1], JSON.stringify(VARS));
+      return { code: 0, out: '', err: 'model: gpt-y\n' };
+    };
+    const turn = createWorker({ base, key, run });
+    assert.equal(await turn(), false);
+    for (const [who, executor, model] of [['alice', 'codex', 'gpt-y'], ['bob', 'claude', 'claude-x']]) {
+      await pool.query(`delete from ai_task where status = 'failed'`);
+      await call('admin', '/admin/ai', 'PUT', { feature: 'default', executor });
+      const { id } = (await call(who, '/ai/tasks', 'POST', PROMPT)).body;
+      assert.equal(await turn(), true);
+      const { task } = (await call(who, `/ai/tasks/${id}`)).body;
+      assert.deepEqual([task.status, task.trace.executor, task.trace.model], ['done', executor, model]);
+    }
+    const [codex, claude] = ran;
+    assert.equal(codex.command, '/usr/bin/sandbox-exec');
+    assert.ok(codex.args.includes('features.shell_tool=false') && codex.args.includes('--ignore-user-config'));
+    assert.equal(claude.args[claude.args.indexOf('--tools') + 1], '');
+    assert.ok(ran.every(r => r.input.includes(PROMPT.content) && !r.args.join(' ').includes(PROMPT.content) && !existsSync(r.cwd)));
+  });
+
+  test('沙箱：个人目录不让读，规则、配置、历史在例外之后再禁一次', () => {
+    const lines = sandboxProfile('/Users/x').split('\n');
+    assert.equal(lines[2], '(deny file-read-data (subpath "/Users/x"))');
+    assert.equal(lines[3], '(allow file-read-data (subpath "/Users/x/.codex"))');
+    assert.match(lines[4], /^\(deny .*AGENTS\|config\|history.*sessions/);
+  });
+});
+
+/** 只有目录结构的 ZIP：文件都是空的 */
+function zip(names: string[]): Buffer {
+  const heads: Buffer[] = [];
+  const dir: Buffer[] = [];
+  let offset = 0;
+  for (const n of names) {
+    const name = Buffer.from(n);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    heads.push(local, name);
+    dir.push(central, name);
+    offset += 30 + name.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(names.length, 8);
+  end.writeUInt16LE(names.length, 10);
+  end.writeUInt32LE(Buffer.concat(dir).length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...heads, ...dir, end]);
+}
+
+describe('效果样例截图、包内文件', () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const image = (who: string, path: string) => fetch(base + path, { headers: { cookie: cookies[who] } });
+
+  test('只有截图也能上架；卡片和详情给地址；草稿的图别人看不到；发新版本能沿用', async () => {
+    const input = { type: 'prompt', title: '海报', summary: '出海报', tags: [], content: '画', exampleImage: PNG.toString('base64') };
+    const { id, version } = (await call('alice', '/resources', 'POST', input)).body.resource;
+    assert.equal((await image('bob', version.exampleImage)).status, 404);
+    assert.equal((await call('alice', `/resources/${id}/publish`, 'POST', {})).status, 200);
+    const card = (await call('bob', '/resources?q=海报')).body.resources[0];
+    assert.equal(card.exampleImage, `/api/v4/resources/${id}/versions/1/image`);
+    const got = await image('bob', card.exampleImage);
+    assert.deepEqual([got.headers.get('content-type'), got.headers.get('x-content-type-options')], ['image/png', 'nosniff']);
+    assert.ok(Buffer.from(await got.arrayBuffer()).equals(PNG));
+    await call('alice', `/resources/${id}/versions`, 'POST', { content: '画二', exampleImage: 'keep' });
+    assert.equal((await image('bob', `/api/v4/resources/${id}/versions/2/image`)).status, 200);
+    await call('alice', `/resources/${id}/versions`, 'POST', { content: '画三', exampleOutput: '文字' });
+    assert.equal((await call('bob', `/resources/${id}`)).body.resource.version.exampleImage, null);
+    assert.equal((await image('bob', `/api/v4/resources/${id}/versions/3/image`)).status, 404);
+  });
+
+  test('不是图片的、太大的不收', async () => {
+    const make = async (b: Buffer) => (await call('alice', '/resources', 'POST', { type: 'prompt', title: 'x', summary: 'x', content: 'x', exampleImage: b.toString('base64') })).body.error;
+    assert.equal(await make(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')), '截图只收 PNG、JPEG、WebP');
+    assert.equal(await make(Buffer.concat([PNG, Buffer.alloc(3 * 1024 * 1024)])), '截图最大 3 MB');
+  });
+
+  test('Skill 详情列出包里的文件，不列目录和系统杂文件', async () => {
+    const data = zip(['周报/', '周报/SKILL.md', '周报/scripts/a.py', '周报/.DS_Store', '__MACOSX/周报/._a']).toString('base64');
+    const { version } = (await call('alice', '/resources', 'POST', { type: 'skill', title: '周报', summary: '写周报', package: { name: '周报.zip', data } })).body.resource;
+    assert.deepEqual(version.package.files, ['周报/SKILL.md', '周报/scripts/a.py']);
+  });
+});

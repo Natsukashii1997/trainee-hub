@@ -161,6 +161,7 @@
 .v4-marquee-group { display: flex; flex: none; align-items: center; gap: 40px; padding-right: 40px; height: 56px; }
 .v4-marquee-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 20px; line-height: 28px; font-weight: 500;
   letter-spacing: -0.02em; color: var(--v4-strip); outline: none; transition: color 150ms ease; }
+.v4-marquee-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .v4-marquee-item:hover { color: var(--v4-blue); }
 .v4-marquee-item:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; border-radius: 6px; }
 /* 图标一律灰色，悬停时跟着文字变蓝 */

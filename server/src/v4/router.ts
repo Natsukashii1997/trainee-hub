@@ -4,6 +4,7 @@
 import type http from 'node:http';
 import type pg from 'pg';
 import { cookieOf, readJson, send } from '../http.ts';
+import { handleAi } from './ai.ts';
 import { handleCaptures } from './captures.ts';
 import { DEMO_MEMBERS, demoSession } from './demoLogin.ts';
 import { handleResources } from './resourceRoutes.ts';
@@ -134,6 +135,7 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     return send(res, 200, await deps.projects.read());
   }
+  if (await handleAi(pool, req, res, url, member)) return;
   if (await handleTags(pool, req, res, url, member)) return;
   if (await handleKnowledge(pool, req, res, url, member, deps.knowledge)) return;
   if (await handleCaptures(pool, req, res, url, member)) return;

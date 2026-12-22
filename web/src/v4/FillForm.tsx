@@ -39,9 +39,11 @@ export default function FillForm({ resource: r, onOutdated }: { resource: Resour
           return (
             <div key={v.name} className="v4-field">
               <label htmlFor={field.id}>{v.name}{v.required && <span className="v4-required">必填</span>}</label>
-              {v.multiline
-                ? <textarea {...field} rows={4} onChange={e => set(v.name, e.target.value)} />
-                : <input {...field} onChange={e => set(v.name, e.target.value)} />}
+              {v.options
+                ? <select {...field} onChange={e => set(v.name, e.target.value)}><option value="">请选择</option>{v.options.map(o => <option key={o}>{o}</option>)}</select>
+                : v.multiline
+                  ? <textarea {...field} rows={4} onChange={e => set(v.name, e.target.value)} />
+                  : <input {...field} type={v.kind ?? 'text'} step={v.kind === 'number' ? 'any' : undefined} onChange={e => set(v.name, e.target.value)} />}
             </div>
           );
         })}

@@ -13,6 +13,7 @@
 | 同步飞书知识库：要开的权限、怎么把应用加进空间、收哪些不收哪些 | [docs/飞书知识库.md](docs/飞书知识库.md) |
 | 把亚古兽接到平台（答疑） | [docs/亚古兽接入.md](docs/亚古兽接入.md) |
 | 让飞书 Agent 把问答写进来、收录消息 | [docs/Agent接口.md](docs/Agent接口.md)（v4.0 的接口；旧的 `/bot/v1` 只在演示模式用） |
+| 改平台里的 AI 功能、跑 AI 助手 | [docs/AI助手.md](docs/AI助手.md) |
 | 写后端、加命令或查询 | v4.0 的新对象、新接口（资源、版本、收藏、取用记录、知识卡片等）只以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 3–6 节为准，不沿用旧 PRD 的对象、命令和状态。旧 [docs/PRD.md](docs/PRD.md) 第 4、13 节和 [docs/骨架验收.md](docs/骨架验收.md) 只用来看懂、兼容现有代码，不是新需求依据 |
 | 改现有（v3.0）界面 | 第一阶段按页面推进：顺序和每页的流程见 [总纲 12.2](docs/PRD-v3.0-总纲.md) 与 [docs/页面清单.md](docs/页面清单.md) 文首的 8 页；一页做完、常浩确认后再做下一页。[docs/页面清单.md](docs/页面清单.md)（每页级别 A/B/C、对象、命令）；[docs/PRD.md](docs/PRD.md) 附录 A 视觉规范（V3 柔光）；[web/src/components/README.md](web/src/components/README.md) 组件用法与示例页 `/dev/kit`；视觉基准 [v3-home.html](docs/research/2026-11-06-structure/design/v3-home.html) |
 | 改数据、加规则或查询 | [web/src/data/README.md](web/src/data/README.md)（现有代码的全部导出；表里的「PRD」列指旧 PRD，是代码索引，不是 v4.0 的需求依据） |
@@ -86,11 +87,13 @@ single-context：根目录 `GLOSSARY.md` 与 `docs/adr/`，用到时再建。见
 
 全局规则 P-13 的项目落地。本节分两部分：先写 v4.0 要做的 AI 功能（需求依据），再写现有代码的 AI 接入现状（只描述现状，不是需求）。
 
-### v4.0 要做的 AI 功能（需求依据）
+### v4.0 的 AI 功能（需求依据）
 
-以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 11 节为准，这里只列名字：Skill 上架信息补全、Prompt 变量建议、飞书收录内容提取、飞书答疑。执行方在设置里可切换 Claude / Codex（飞书两项由企业 Agent 负责），所有 AI 产出要有人确认才生效。代码按 v4.0 改造时，下面的「现状」部分、设置页「AI 与接入」页、`web/src/data/aiAccess.ts` 及其测试一起改成 v4.0 的清单。
+以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 11 节为准，这里只列名字：Skill 上架信息补全、Prompt 变量建议、飞书收录内容提取、飞书答疑。执行方在设置里可切换 Claude / Codex（飞书两项由企业 Agent 负责），所有 AI 产出要有人确认才生效。
 
-### 现有代码（v3.0）的 AI 接入现状（只描述现状，不是 v4.0 需求）
+前两项已做（#132）：设置在管理页「AI 接入」（`/v4/admin`，代码 `web/src/v4/AiAccess.tsx`、`server/src/v4/ai.ts`），经 Mac 上的 AI 助手用本机 CLI 执行，默认 Claude，怎么跑见 [docs/AI助手.md](docs/AI助手.md)。加 AI 功能时，设置页的功能清单和 PRD 第 11 节一起改。下面的「现状」只描述 v3.0 页面，退役 v3.0 时一起删。
+
+### 现有代码（v3.0）的 AI 接入现状（只描述 v3.0 页面，不是 v4.0 需求）
 
 下面的内容和现有代码、设置页一致，`web/src/data/aiAccess.test.ts` 按它核对。功能清单里的带教类功能（推荐 AI 资产、带教反馈草稿、轻测等）属于 v3.0，v4.0 不再推进，不要照着实现；详细规则在旧 [docs/PRD.md](docs/PRD.md) 第 15 节，界面在管理区「AI 与接入」页（只对管理者显示）。
 

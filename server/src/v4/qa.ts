@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type pg from 'pg';
 import { send } from '../http.ts';
+import { agentAi } from './ai.ts';
 import { agentCaptures } from './captures.ts';
 import { allow, bad, type Body, bodyOf, needAdmin, text } from './input.ts';
 import { listKnowledge } from './knowledge.ts';
@@ -95,7 +96,7 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
       const done = await pool.query('update qa_entry set feedback = $3, updated_at = now() where agent_name = $1 and external_id = $2', [key.name, text(b, 'externalId', '编号', 200, true), feedback]);
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');
       send(res, 200, { ok: true });
-    } else if (!(await agentCaptures(pool, req, res, url, key))) throw new ApiError(404, '没有这个接口');
+    } else if (!(await agentCaptures(pool, req, res, url, key)) && !(await agentAi(pool, req, res, url, key))) throw new ApiError(404, '没有这个接口');
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
     send(res, e.status, { error: e.message });

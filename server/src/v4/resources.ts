@@ -3,6 +3,8 @@
 // 权限：上架、发新版本、改信息只有所有者；下架和恢复是所有者或管理者。
 // 收录别人的内容（PRD 5.6）另有原作者：上架后能撤下，撤下的只有原作者能恢复；草稿看不到。顺序固定为 看得到 → 有权限 → 状态对。
 import type pg from 'pg';
+import { checkAiTask } from './ai.ts';
+import type { ExampleImage } from './exampleImage.ts';
 import { hasWords } from './paging.ts';
 import type { Member } from './session.ts';
 import type { SkillPackage } from './skillPackage.ts';
@@ -27,6 +29,10 @@ export interface VersionInput {
   exampleInput: string;
   exampleOutput: string;
   changelog: string;
+  /** 效果样例的截图；keep 是沿用当前版本的 */
+  exampleImage?: ExampleImage | 'keep' | null;
+  /** 这一版用了哪次 AI 建议 */
+  aiTaskId?: string;
   /** Skill 的文件包；Prompt 没有 */
   package: SkillPackage | null;
 }
@@ -34,7 +40,7 @@ export interface VersionInput {
 type ResourceRow = {
   id: string; type: string; title: string; summary: string; tags: string[]; author_name: string; original: boolean;
   status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean;
-  example?: string; fillable?: boolean; help_count?: number;
+  example?: string; image_no?: number | null; fillable?: boolean; help_count?: number;
   withdrawn_by_author: boolean; by_me: boolean;
 };
 /** 当前成员是不是这个飞书编号的人（参数是成员编号） */
@@ -48,12 +54,15 @@ const cols = (member: string) => `r.id, r.type, r.title, r.summary, r.tags, r.au
  */
 const CARD = String.raw`(select left(v.example_output, 200) from resource_version v where v.id = r.current_version_id) as example,
   (r.type = 'prompt' and (select v.content ~ '\{\{\s*[^{}|\s][^{}]*\}\}' from resource_version v where v.id = r.current_version_id)) as fillable,
+  (select v.no from resource_version v where v.id = r.current_version_id and v.example_image is not null) as image_no,
   (select count(*)::int from resource_help h where h.resource_id = r.id) as help_count`;
+
+const imagePath = (id: string, no: number) => `/api/v4/resources/${id}/versions/${no}/image`;
 
 function toSummary(r: ResourceRow, member: Member) {
   return {
     id: r.id, type: r.type, title: r.title, summary: r.summary, tags: r.tags, authorName: r.author_name, original: r.original,
-    status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '',
+    status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '', exampleImage: r.image_no ? imagePath(r.id, r.image_no) : null,
     fillable: r.fillable ?? false, helpCount: r.help_count ?? 0,
     isOwner: r.owner_id === member.id, byMe: r.by_me, canManage: canManage(r, member),
   };
@@ -103,13 +112,21 @@ function checkVersionFits(type: string, v: VersionInput) {
   if (type === 'skill' && !v.package) throw new ApiError(400, 'Skill 每个版本都要附文件包（ZIP）');
 }
 
+/** 当前版本的截图：发新版本时沿用 */
+async function currentImage(c: pg.PoolClient, resourceId: string): Promise<ExampleImage | null> {
+  const { rows } = await c.query<ExampleImage>(
+    'select v.example_image as data, v.example_image_type as type from resource_version v join resource r on r.current_version_id = v.id where r.id = $1 and v.example_image is not null', [resourceId]);
+  return rows[0] ?? null;
+}
+
 async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v: VersionInput) {
   const p = v.package;
+  const image = v.exampleImage === 'keep' ? await currentImage(c, resourceId) : v.exampleImage ?? null;
   const { rows } = await c.query<{ id: string; no: number }>(
-    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256)
-     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id)
+     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      returning id, no`,
-    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null],
+    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null],
   );
   await c.query('update resource set current_version_id = $2, updated_at = now() where id = $1', [resourceId, rows[0].id]);
   return rows[0];
@@ -123,6 +140,7 @@ export async function createResource(pool: pg.Pool, m: Member, type: 'prompt' | 
 /** 建一条草稿；author 是收录别人的内容时的原作者 */
 export async function insertResource(c: pg.PoolClient, m: Member, type: 'prompt' | 'skill', info: ResourceInput, v: VersionInput, author: { name: string; feishuId: string } | null = null) {
   checkVersionFits(type, v);
+  if (v.aiTaskId) await checkAiTask(c, m, v.aiTaskId, type);
   await checkTags(c, info.tags);
   const { rows } = await c.query<{ id: string }>(
     `insert into resource (type, title, summary, tags, author_name, owner_id, original, author_feishu_id) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
@@ -137,15 +155,20 @@ export async function insertResource(c: pg.PoolClient, m: Member, type: 'prompt'
 export const isAuthor = async (c: pg.PoolClient, m: Member, feishuId: string) =>
   (await c.query<{ yes: boolean }>(`select ${isPerson('$1', '$2')} as yes`, [m.id, feishuId])).rows[0].yes;
 
+/** 留痕的一份：AI 建议是谁做的、原定是谁、为什么转交（t 是 ai_task） */
+export const TRACE = `json_build_object('executor', t.executor, 'model', t.model, 'at', t.finished_at, 'wanted', t.wanted, 'handover', t.handover)`;
+
 // 版本详情不带文件本身，只带包名、大小、指纹
-const VERSION_COLS = 'no, content, example_input, example_output, changelog, created_at, package_name, package_size, package_sha256';
+const VERSION_COLS = 'no, content, example_input, example_output, example_image is not null as has_image, changelog, created_at, package_name, package_size, package_sha256, package_files, (select ' + TRACE + ' from ai_task t where t.id = ai_task_id) as ai';
 type VersionRow = {
   no: number; content: string; example_input: string; example_output: string; changelog: string; created_at: Date;
-  package_name: string | null; package_size: number | null; package_sha256: string | null;
+  ai: { executor: string; model: string; at: string; wanted: string; handover: string } | null;
+  package_name: string | null; package_size: number | null; package_sha256: string | null; package_files: string[] | null; has_image: boolean;
 };
-const toVersion = (v: VersionRow) => ({
+const toVersion = (resourceId: string, v: VersionRow) => ({
   no: v.no, content: v.content, exampleInput: v.example_input, exampleOutput: v.example_output, changelog: v.changelog, createdAt: v.created_at,
-  package: v.package_name ? { name: v.package_name, size: v.package_size, sha256: v.package_sha256 } : null,
+  exampleImage: v.has_image ? imagePath(resourceId, v.no) : null, ai: v.ai,
+  package: v.package_name ? { name: v.package_name, size: v.package_size, sha256: v.package_sha256, files: v.package_files } : null,
 });
 
 export async function getResource(pool: pg.Pool, m: Member, id: string) {
@@ -162,7 +185,7 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
     unpublished: rows[0].status === 'unpublished' ? { ...(await lastUnpublish(pool, id))!, byAuthor: rows[0].withdrawn_by_author } : null,
     collected: await collectedOf(pool, id),
     help: await helpOf(pool, m, id),
-    version: toVersion(cur),
+    version: toVersion(id, cur),
     versions: versions.rows.map(v => ({ no: v.no, changelog: v.changelog, createdAt: v.created_at })),
   };
 }
@@ -243,7 +266,15 @@ export async function getVersion(pool: pg.Pool, m: Member, id: string, no: numbe
   await getResource(pool, m, id);
   const { rows } = await pool.query<VersionRow>(`select ${VERSION_COLS} from resource_version where resource_id = $1 and no = $2`, [id, no]);
   if (!rows[0]) throw new ApiError(404, '没有这个版本');
-  return toVersion(rows[0]);
+  return toVersion(id, rows[0]);
+}
+
+/** 效果样例的截图；看不到资源的人也看不到图 */
+export async function getExampleImage(pool: pg.Pool, m: Member, id: string, no: number): Promise<ExampleImage> {
+  const { rows } = await pool.query<ResourceRow & { data: Buffer | null; type_: string }>(
+    `select ${cols('$2')}, v.example_image as data, v.example_image_type as type_ from resource r join resource_version v on v.resource_id = r.id where r.id = $1 and v.no = $3`, [id, m.id, no]);
+  if (!rows[0] || !canSee(rows[0], m) || !rows[0].data) throw new ApiError(404, '没有这张截图');
+  return { type: rows[0].type_, data: rows[0].data };
 }
 
 export async function addVersion(pool: pg.Pool, m: Member, id: string, v: VersionInput) {
@@ -251,6 +282,7 @@ export async function addVersion(pool: pg.Pool, m: Member, id: string, v: Versio
     const r = await lockVisible(c, id, m);
     if (r.owner_id !== m.id) throw new ApiError(403, '只有所有者能发新版本');
     checkVersionFits(r.type, v);
+    if (v.aiTaskId) await checkAiTask(c, m, v.aiTaskId, r.type);
     const created = await insertVersion(c, id, m, v);
     await event(c, id, m.id, 'new_version');
     return created.no;
@@ -283,8 +315,8 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
     if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
     if (action === 'publish') {
       // Prompt 上架要有效果样例；Skill 上传即用，不要求（PRD v4.0 2026-12-18 修订）
-      const { rows } = await c.query<{ example_output: string }>('select example_output from resource_version where id = $1', [r.current_version_id]);
-      if (r.type === 'prompt' && !rows[0]?.example_output.trim()) throw new ApiError(409, '上架前要填效果样例（输出）');
+      const { rows } = await c.query<{ example_output: string; has_image: boolean }>('select example_output, example_image is not null as has_image from resource_version where id = $1', [r.current_version_id]);
+      if (r.type === 'prompt' && !rows[0]?.example_output.trim() && !rows[0]?.has_image) throw new ApiError(409, '上架前要有效果样例（输出的文字或截图）');
       await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
     } else if (action === 'unpublish') {
       await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now(), withdrawn_by_author = $2 where id = $1`, [id, r.by_me]);
