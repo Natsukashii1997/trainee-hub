@@ -94,7 +94,7 @@ export default function Share() {
           <div aria-busy={load.loading}>
             {(q ? [{ name: '', rows }] : groupsOf(rows, new Date().toISOString())).map(g => (
               <section key={g.rows[0].id} className="v4-group" aria-label={g.name || '搜索结果'}>
-                {g.name && <h2 className="v4-group-name">{g.name}</h2>}
+                <h2 className={g.name ? 'v4-group-name' : 'v4-hidden'}>{g.name || '搜索结果'}</h2>
                 <Masonry>
                   {g.rows.map(r => <ShareCard key={r.id} resource={r} paint={paints.get(r.id)!} onFavorite={on => load.setRow(r.id, { favorited: on })} />)}
                 </Masonry>

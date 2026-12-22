@@ -33,7 +33,7 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
         ? <img className="v4-tile-image" src={image} alt={`「${r.title}」的效果样例`} loading="lazy" onLoad={e => loaded(e.currentTarget)} onError={() => setBroken(true)} />
         : <p className={`v4-tile-text ${coverSize(text)}`}>{text}</p>}
       <div className="v4-tile-cap">
-        <h2 className="v4-tile-title"><span className="v4-tile-type">{TYPE_TEXT[r.type]}</span> <Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
+        <h3 className="v4-tile-title"><span className="v4-tile-type">{TYPE_TEXT[r.type]}</span> <Link to={`/v4/share/${r.id}`}>{r.title}</Link></h3>
         <div className="v4-tile-more"><p>{[r.authorName, r.original && '原创', ...r.tags, r.helpCount > 0 && `帮到 ${r.helpCount} 人`].filter(Boolean).join(' · ')}</p></div>
       </div>
       {/* 整张卡片都能点；键盘和读屏走标题那个链接 */}
