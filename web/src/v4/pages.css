@@ -121,7 +121,7 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-page [data-paint="violet"] { --paint: #cd99fd; --wash: #efe0ff; }
 .v4-page [data-paint="yellow"] { --paint: #ebba00; --wash: #fbeeb8; }
 .v4-page [data-paint="green"] { --paint: #a7e66b; --wash: #e2f6cd; }
-.v4-page [data-paint="sky"] { --paint: #80c4ff; --wash: #dff0ff; }
+.v4-page [data-paint="sky"] { --paint: #0099ff; --wash: #dff0ff; }
 .v4-page [data-paint="gray"] { --paint: #c5d2de; --wash: #eceff4; }
 .v4-deck { margin-top: 24px; display: grid; grid-template-columns: minmax(0, 1fr) 384px; gap: 32px; }
 .v4-deck-card { min-height: 580px; display: flex; flex-direction: column; padding: 36px 40px 32px; border-radius: 20px; background: var(--wash); color: #0b1b2b; overflow-wrap: anywhere; }
