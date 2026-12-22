@@ -73,7 +73,8 @@ export function ResourceCard({ resource: r, onFavorite, showStatus, extra }: {
       </div>
       <h2 className="v4-card-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
       <p className="v4-card-sum">{r.summary}</p>
-      {r.example && <div className="v4-card-example"><p className="v4-card-label">效果样例</p><p className="v4-card-text">{r.example}</p></div>}
+      {r.exampleImage && <img className="v4-card-image" src={r.exampleImage} alt={`「${r.title}」的效果样例`} loading="lazy" />}
+      {r.example && !r.exampleImage && <div className="v4-card-example"><p className="v4-card-label">效果样例</p><p className="v4-card-text">{r.example}</p></div>}
       <p className="v4-card-meta">{[r.authorName, ...r.tags, r.helpCount > 0 && `帮到 ${r.helpCount} 人`].filter(Boolean).join(' · ')}</p>
       <div className="v4-row">
         <TakeButton resource={r} />

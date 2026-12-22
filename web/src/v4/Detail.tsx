@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fmtCn, fmtFull } from '../lib/time';
 import { changeStatus, copyText, fetchResource, fetchVersion, removeHelp, type ResourceDetail, type ResourceVersion, setHelp, sizeText } from './api';
+import { traceText } from './AiAssist';
 import FillForm from './FillForm';
 import { FavoriteButton, helpText, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
 import { useAct, useLoad } from './session';
@@ -69,11 +70,13 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
       {/* 只给当前版本填表；换了版本表单重来 */}
       {r.fillable && !old && <FillForm key={r.version.no} resource={r} onOutdated={reload} />}
 
-      {(v.exampleInput || v.exampleOutput) && (
+      {(v.exampleInput || v.exampleOutput || v.exampleImage) && (
         <section className="v4-section" aria-label="效果样例">
           <h2 className="v4-h2">效果样例</h2>
           {v.exampleInput && <><h3 className="v4-h3">输入</h3><pre className="v4-pre">{v.exampleInput}</pre></>}
-          {v.exampleOutput && <><h3 className="v4-h3">输出</h3><pre className="v4-pre">{v.exampleOutput}</pre></>}
+          {(v.exampleOutput || v.exampleImage) && <h3 className="v4-h3">输出</h3>}
+          {v.exampleImage && <a href={v.exampleImage} target="_blank" rel="noreferrer"><img className="v4-shot" src={v.exampleImage} alt="效果样例截图，点开看原图" /></a>}
+          {v.exampleOutput && <pre className="v4-pre">{v.exampleOutput}</pre>}
         </section>
       )}
 
@@ -82,6 +85,12 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
           <h2 className="v4-h2">文件包</h2>
           <p>{v.package.name}（{sizeText(v.package.size)}）</p>
           <p className="v4-hint">平台不检查包里的内容，用之前自己看一眼。</p>
+          {v.package.files && v.package.files.length > 0 && (
+            <details className="v4-package" open={v.package.files.length <= 12}>
+              <summary>包里有 {v.package.files.length} 个文件</summary>
+              <ul>{v.package.files.map(f => <li key={f}>{f}</li>)}</ul>
+            </details>
+          )}
         </section>
       )}
 
@@ -94,6 +103,7 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
             )}
           </div>
           <pre className="v4-pre">{v.content}</pre>
+          {v.ai && <p className="v4-hint v4-ai">{r.type === 'prompt' ? '变量由 AI 建议' : '使用说明由 AI 起草'}：{traceText(v.ai)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
         </section>
       )}
 

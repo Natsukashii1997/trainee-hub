@@ -74,19 +74,52 @@ export function readHead(markdown: string): Omit<SkillInfo, 'files'> {
   };
 }
 
+/** 有好几份 SKILL.md 时取最外层的 */
+const mainOf = (entries: Entry[]): Entry | undefined =>
+  entries.filter(e => /(^|\/)SKILL\.md$/i.test(e.path)).sort((a, b) => a.path.split('/').length - b.path.split('/').length)[0];
+
 /** 读 ZIP；没有 SKILL.md 或读不了就抛错，message 给人看 */
 export async function readSkill(zip: Blob): Promise<SkillInfo> {
   try {
     const v = new DataView(await zip.arrayBuffer());
     const entries = entriesOf(v).filter(e => !e.path.endsWith('/') && !isJunk(e.path));
-    // 有好几份时取最外层的
-    const main = entries.filter(e => /(^|\/)SKILL\.md$/i.test(e.path)).sort((a, b) => a.path.split('/').length - b.path.split('/').length)[0];
+    const main = mainOf(entries);
     if (!main) throw new Error('包里没有 SKILL.md');
     return { ...readHead(await textOf(v, main)), files: entries.map(e => e.path).sort() };
   } catch (e) {
     // 越界读、解压失败都是浏览器的英文报错，统一换成人话
     throw e instanceof Error && e.name === 'Error' && !('code' in e) ? e : new Error('ZIP 损坏');
   }
+}
+
+/** 不用另外装的，不算依赖 */
+const BUILTIN = new Set(('abc argparse ast asyncio base64 collections contextlib copy csv dataclasses datetime decimal difflib email enum errno fnmatch functools getpass glob gzip hashlib html http importlib inspect io itertools json logging math mimetypes ' +
+  'multiprocessing operator os pathlib pickle platform pprint queue random re secrets shlex shutil signal socket sqlite3 ssl statistics string struct subprocess sys tempfile textwrap threading time traceback types typing unicodedata unittest urllib uuid warnings xml zipfile zoneinfo ' +
+  '__future__ assert buffer child_process crypto events fs https net path process readline stream url util worker_threads zlib').split(' '));
+const COMMANDS = /(?:^|[\s|;&(`])(jq|curl|wget|ffmpeg|pandoc|git|gh|docker|node|npx|npm|bun|deno|python3?|uv|uvx|pip3?|brew|magick|convert|pdftotext|sqlite3|psql|lark-cli|claude|codex)(?=\s)/gm;
+
+/** 从一个脚本里认依赖：Python 和 JS 看 import，Shell 看常见命令 */
+export function needsOf(path: string, code: string): string[] {
+  const found = /\.py$/i.test(path)
+    ? [...code.matchAll(/^\s*(?:import|from)\s+([A-Za-z_]\w*)/gm)].map(m => m[1])
+    : /\.[cm]?[jt]sx?$/i.test(path)
+      ? [...code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)["']([^"'./][^"']*)["']/g)].map(m => m[1]).filter(n => !n.startsWith('node:')).map(n => n.split('/').slice(0, n.startsWith('@') ? 2 : 1).join('/'))
+      : /\.(sh|bash|zsh)$/i.test(path) ? [...code.replace(/^\s*#.*$/gm, '').matchAll(COMMANDS)].map(m => m[1]) : [];
+  return found.filter(n => !BUILTIN.has(n));
+}
+
+/** SKILL.md 全文和脚本里用到的依赖：给作者看，也给 AI 写使用说明用。读不了就抛错，和 readSkill 一样 */
+export async function readDetails(zip: Blob): Promise<{ skill: string; needs: string[] }> {
+  const v = new DataView(await zip.arrayBuffer());
+  const entries = entriesOf(v).filter(e => !e.path.endsWith('/') && !isJunk(e.path));
+  const main = mainOf(entries);
+  if (!main) throw new Error('包里没有 SKILL.md');
+  const scripts = entries.filter(e => /\.(py|[cm]?[jt]sx?|sh|bash|zsh)$/i.test(e.path)).slice(0, 50);
+  // 自己包里的模块不算依赖
+  const own = new Set(entries.flatMap(e => e.path.replace(/\.\w+$/, '').split('/')));
+  const needs = new Set<string>();
+  for (const e of scripts) for (const n of needsOf(e.path, await textOf(v, e))) if (!own.has(n)) needs.add(n);
+  return { skill: await textOf(v, main), needs: [...needs].sort() };
 }
 
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => {

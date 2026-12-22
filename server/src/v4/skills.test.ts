@@ -130,7 +130,7 @@ describe('Skill 上传即用', () => {
     const v = res.version as Body;
     assert.equal(v.no, 1);
     assert.equal(v.content, '');
-    assert.deepEqual(v.package, { name: '周报助手.zip', size: zip('v1').length, sha256: createHash('sha256').update(zip('v1')).digest('hex') });
+    assert.deepEqual(v.package, { name: '周报助手.zip', size: zip('v1').length, sha256: createHash('sha256').update(zip('v1')).digest('hex'), files: ['SKILL.md'] });
     assert.ok(!r.bytes.toString('utf8').includes(zip('v1').toString('base64')), '详情里不该带文件内容');
   });
 

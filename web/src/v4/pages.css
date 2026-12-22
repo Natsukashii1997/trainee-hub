@@ -155,3 +155,20 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-captures-note { margin-top: 20px; }
 .v4-card .v4-captures-actions { margin-top: 20px; }
 .v4-detail > .v4-collected { margin: -12px 0 20px; }
+
+/* 样例截图、包内文件、AI 辅助与接入（issue #132） */
+.v4-card-image { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; object-fit: cover; object-position: top; background: var(--v4-hover); box-shadow: 0 0 0 1px var(--v4-line); }
+.v4-shot { display: block; max-width: 100%; margin-top: 8px; border-radius: 12px; box-shadow: 0 0 0 1px var(--v4-line); }
+.v4-shot-pick { margin-top: 10px; }
+.v4-shot-pick .v4-shot { max-height: 260px; margin-bottom: 8px; }
+.v4-ai { margin-top: 12px; }
+.v4-ai-result > .v4-hint { margin-top: 12px; }
+.v4-ai-result > .v4-row { margin-top: 12px; }
+.v4-ai-usage { white-space: pre-wrap; }
+.v4-ai-ideas { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.v4-ai-ideas label { display: flex; align-items: baseline; gap: 8px; }
+.v4-ai-states { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 26px; }
+.v4-ai-table { table-layout: fixed; }
+.v4-ai-table .v4-input { height: 36px; padding: 0 8px; font-size: 14px; }
+.v4-ai-table tr > :nth-child(2), .v4-ai-table tr > :nth-child(3) { width: 128px; }
+.v4-ai-table tr > :nth-child(4) { width: 110px; }

@@ -8,6 +8,8 @@ export interface SkillPackage {
   name: string;
   data: Buffer;
   sha256: string;
+  /** 包里的文件名，只从 ZIP 目录里读 */
+  files: string[];
 }
 
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -56,6 +58,24 @@ export function zipProblem(b: Buffer): string | null {
   return p === end ? null : '文件包不是完整的 ZIP：目录条数对不上';
 }
 
+const MAX_LISTED = 500;
+
+/** 包里有哪些文件：zipProblem 通过后才调用。目录和系统顺手塞进来的不算 */
+export function filesOf(b: Buffer): string[] {
+  let end = b.length - END_LEN;
+  while (b.readUInt32LE(end) !== END_SIG || end + END_LEN + b.readUInt16LE(end + 20) !== b.length) end--;
+  const files: string[] = [];
+  let p = b.readUInt32LE(end + 16);
+  for (let n = b.readUInt16LE(end + 10); n > 0; n--) {
+    const length = b.readUInt16LE(p + 28);
+    // 控制字符会让数据库拒收，也没法显示
+    const path = b.toString('utf8', p + 46, p + 46 + length).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 300);
+    if (path && !path.endsWith('/') && !/(^|\/)(__MACOSX\/|\.DS_Store$|\.git\/)/.test(path)) files.push(path);
+    p += 46 + length + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32);
+  }
+  return files.sort().slice(0, MAX_LISTED);
+}
+
 /** 校验上传的包，不合格返回中文原因（字符串），合格返回包 */
 export function parsePackage(raw: unknown): SkillPackage | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'Skill 要附文件包：{ name, data }，data 是 ZIP 的 base64';
@@ -71,7 +91,7 @@ export function parsePackage(raw: unknown): SkillPackage | string {
   if (bytes.length > MAX_PACKAGE_BYTES) return `文件包最大 ${MAX_PACKAGE_BYTES / 1024 / 1024} MB`;
   const problem = zipProblem(bytes);
   if (problem) return problem;
-  return { name: base, data: bytes, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { name: base, data: bytes, sha256: createHash('sha256').update(bytes).digest('hex'), files: filesOf(bytes) };
 }
 
 /** filename* 的编码（RFC 8187 attr-char）：encodeURIComponent 留下的 ' ( ) * 也要编码 */

@@ -2,8 +2,9 @@
 import type http from 'node:http';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
+import { imageHeaders, parseImage } from './exampleImage.ts';
 import {
-  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getResource, getVersion, helpedThisWeek, listAuthored, listCommon, listMine, listPublished,
+  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getExampleImage, getResource, getVersion, helpedThisWeek, listAuthored, listCommon, listMine, listPublished,
   listUnpublished, removeHelp, type ResourceInput, setFavorite, setHelp, useResource, type VersionInput,
 } from './resources.ts';
 import { offsetOf, wordsOf } from './paging.ts';
@@ -44,11 +45,20 @@ function versionInput(body: Body): VersionInput {
     if (typeof parsed === 'string') throw bad(parsed);
     pkg = parsed;
   }
+  let image: VersionInput['exampleImage'] = null;
+  if (body.exampleImage === 'keep') image = 'keep';
+  else if (body.exampleImage !== undefined && body.exampleImage !== null) {
+    const parsed = parseImage(body.exampleImage);
+    if (typeof parsed === 'string') throw bad(parsed);
+    image = parsed;
+  }
   return {
     content,
     package: pkg,
     exampleInput: text(body, 'exampleInput', '效果样例的输入', 5000, false),
     exampleOutput: text(body, 'exampleOutput', '效果样例的输出', 20000, false),
+    exampleImage: image,
+    aiTaskId: text(body, 'aiTaskId', 'AI 建议的编号', 36, false),
     changelog: text(body, 'changelog', '更新说明', 500, false),
   };
 }
@@ -79,6 +89,7 @@ const ROUTES: [string, RegExp][] = [
   ['one', new RegExp(`^/api/v4/resources/${ID}$`)],
   ['action', new RegExp(`^/api/v4/resources/${ID}/(publish|unpublish|restore|edit|versions|use|download)$`)],
   ['version', new RegExp(`^/api/v4/resources/${ID}/versions/(\\d{1,6})$`)],
+  ['image', new RegExp(`^/api/v4/resources/${ID}/versions/(\\d{1,6})/image$`)],
   ['help', new RegExp(`^/api/v4/resources/${ID}/help$`)],
   ['favorite', new RegExp(`^/api/v4/favorites/${ID}$`)],
 ];
@@ -154,6 +165,13 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
         allow('GET');
         send(res, 200, { version: await getVersion(pool, member, id, Number(match[2])) });
         break;
+      case 'image': {
+        allow('GET');
+        const image = await getExampleImage(pool, member, id, Number(match[2]));
+        res.writeHead(200, imageHeaders(image));
+        res.end(image.data);
+        break;
+      }
       case 'help':
         allow('PUT', 'DELETE');
         send(res, 200, { resource: method === 'PUT' ? await setHelp(pool, member, id, text(await bodyOf(req), 'note', '心得', 500, false)) : await removeHelp(pool, member, id) });
