@@ -1,6 +1,6 @@
-// 发现页的 AI 资讯（PRD v4.0 第 4.4、6 节，issue #117）：取 aihot.news 的精选、最新日报和热点榜，在内存里缓存。
+// 发现页的 AI 资讯（PRD v4.0 第 4.4、6 节，issue #117）：取 aihot.news 的精选和热点榜，在内存里缓存。
 // 热点榜只用来把同一件事的几条报道并成一条（issue #142）。
-// 对方限额：每分钟约 60 次、每小时 150 次。这里只在有人看且缓存过了间隔时才取：精选、日报平时最多各 12 次一小时，热点榜连同事件最多 22 次；
+// 对方限额：每分钟约 60 次、每小时 150 次。这里只在有人看且缓存过了间隔时才取：精选平时最多 12 次一小时，热点榜连同事件最多 22 次；
 // 带 If-None-Match；收到 429 按 Retry-After 等，不重试。失败时继续给上次的内容。来源、原文链接、AIHOT 链接原样保留。
 
 const BASE = 'https://aihot.news/api/v1';
@@ -20,9 +20,8 @@ export interface NewsItem { id: string; title: string; summary: string; source: 
 export interface Story { url: string; sources: number; ids: string[] }
 /** 精选里的一件事：分数最高的那条，more 是并进来的另外几条 */
 export interface NewsEvent extends NewsItem { story: { url: string; sources: number } | null; more: number }
-export interface Daily { date: string; aihot: string; lead: { title: string; text: string } | null; sections: { label: string; items: NewsItem[] }[] }
 export interface Feed<T> { data: T | null; checkedAt: string | null; failed: boolean }
-export interface News { read(): Promise<{ selected: Feed<NewsEvent[]>; daily: Feed<Daily> }> }
+export interface News { read(): Promise<{ selected: Feed<NewsEvent[]> }> }
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {});
@@ -47,14 +46,6 @@ export function parseSelected(body: unknown): NewsItem[] {
   const items = toItems(obj(body).items);
   if (!items.length) throw new Error('精选里没有能用的内容');
   return items;
-}
-export function parseDaily(body: unknown): Daily {
-  const r = obj(obj(body).report);
-  const lead = obj(r.lead);
-  const sections = list(r.sections).map(s => ({ label: str(obj(s).label), items: toItems(obj(s).items) })).filter(s => s.items.length);
-  const aihot = link(obj(r.links).aihot);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(str(r.date)) || !aihot || !sections.length) throw new Error('日报的格式和约定的不一样');
-  return { date: str(r.date), aihot, lead: str(lead.title) ? { title: str(lead.title), text: str(lead.leadParagraph) } : null, sections };
 }
 
 /** 按分数从高到低排；在热点榜同一件事里的只留分数最高的一条，其余记数 */
@@ -146,7 +137,6 @@ async function readStories(body: unknown, get: typeof fetch, now: () => number):
 
 export function createNews(get: typeof fetch = fetch, now: () => number = Date.now): News {
   const selected = createFeed('/items?mode=selected&limit=30', parseSelected, get, now);
-  const daily = createFeed('/dailies/latest', parseDaily, get, now);
   const hot = createFeed('/hot-topics', body => readStories(body, get, now), get, now, HOT_GAP, MIN_GAP);
   let hotWait = HOT_WAIT;
   /** 热点榜可有可无：等不到就先不合并，让它在后台接着取 */
@@ -160,8 +150,8 @@ export function createNews(get: typeof fetch = fetch, now: () => number = Date.n
   }
   return {
     async read() {
-      const [s, d, h] = await Promise.all([selected(), daily(), stories()]);
-      return { selected: { ...s, data: s.data && mergeStories(s.data, h) }, daily: d };
+      const [s, h] = await Promise.all([selected(), stories()]);
+      return { selected: { ...s, data: s.data && mergeStories(s.data, h) } };
     },
   };
 }

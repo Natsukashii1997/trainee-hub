@@ -266,6 +266,7 @@ describe('效果样例截图、包内文件', () => {
     await call('alice', `/resources/${id}/versions`, 'POST', { content: '画二改', exampleImage: 'keep' });
     assert.equal((await call('bob', `/resources/${id}`)).body.resource.version.exampleImage, `/api/v4/resources/${id}/versions/3/image`);
     assert.equal((await call('bob', '/resources?q=海报')).body.resources[0].exampleImage, `/api/v4/resources/${id}/versions/3/image`);
+    assert.equal((await call('bob', '/resources?q=海报')).body.resources[0].imageRatio, 1, '沿用的截图也给得出高宽比');
     assert.ok(Buffer.from(await (await image('bob', `/api/v4/resources/${id}/versions/3/image`)).arrayBuffer()).equals(PNG));
     // 只有沿用来的截图，没有文字样例，也算有效果样例
     const draft = (await call('alice', '/resources', 'POST', { ...input, title: '草稿图' })).body.resource.id;

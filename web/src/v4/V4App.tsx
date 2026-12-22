@@ -74,6 +74,7 @@ function Gate() {
 function Account() {
   const { me, signOut } = useV4();
   const [open, setOpen] = useState(false);
+  const [broken, setBroken] = useState(false); // 头像图坏了就换成姓，不然入口是一块空白
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -87,7 +88,7 @@ function Account() {
   return (
     <div className="v4-account" ref={box}>
       <button type="button" className="v4-account-btn" aria-expanded={open} aria-label={`账号：${me.name}`} onClick={() => setOpen(!open)}>
-        {me.avatarUrl ? <img src={me.avatarUrl} alt="" /> : <span className="v4-avatar" aria-hidden="true">{me.name.slice(0, 1)}</span>}
+        {me.avatarUrl && !broken ? <img src={me.avatarUrl} alt="" onError={() => setBroken(true)} /> : <span className="v4-avatar" aria-hidden="true">{me.name.slice(0, 1)}</span>}
         <span className="v4-account-name">{me.name}</span>
       </button>
       {open && (

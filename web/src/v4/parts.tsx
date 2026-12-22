@@ -36,26 +36,27 @@ export const helpText = (week: Help['week']) => `本周帮助了 ${week.people} 
 export const TypeBadge = ({ type }: { type: ResourceType }) => <span className="v4-badge">{TYPE_TEXT[type]}</span>;
 export const StatusBadge = ({ status }: { status: ResourceStatus }) => <span className={`v4-badge ${status}`}>{STATUS_TEXT[status]}</span>;
 
-export function FavoriteButton({ id, title, on, onChange }: { id: string; title: string; on: boolean; onChange: (on: boolean) => void }) {
+/** icon：只放图标的圆按钮，给分享页的瀑布流卡片用 */
+export function FavoriteButton({ id, title, on, onChange, icon }: { id: string; title: string; on: boolean; onChange: (on: boolean) => void; icon?: boolean }) {
   const { busy, act } = useAct();
   return (
-    <button type="button" className={`v4-btn-s v4-fav${on ? ' on' : ''}`} disabled={busy} aria-pressed={on} aria-label={`收藏「${title}」`}
+    <button type="button" className={`${icon ? 'v4-round' : 'v4-btn-s'} v4-fav${on ? ' on' : ''}`} title={icon ? (on ? '取消收藏' : '收藏') : undefined} disabled={busy} aria-pressed={on} aria-label={`收藏「${title}」`}
       onClick={() => void act(async () => { await setFavorite(id, !on); onChange(!on); })}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
         <path d="M6 3h12v18l-6-4.5L6 21z" />
       </svg>
-      {on ? '已收藏' : '收藏'}
+      {!icon && (on ? '已收藏' : '收藏')}
     </button>
   );
 }
 
-export function TakeButton({ resource, primary }: { resource: ResourceSummary; primary?: boolean }) {
+export function TakeButton({ resource, primary, icon }: { resource: ResourceSummary; primary?: boolean; icon?: ReactNode }) {
   const { busy, act } = useAct();
   const verb = resource.type === 'prompt' ? '复制' : '下载';
   return (
-    <button type="button" className={`v4-btn-s${primary ? ' primary' : ''}`} disabled={busy} aria-label={`${verb}「${resource.title}」`}
+    <button type="button" className={icon ? 'v4-round' : `v4-btn-s${primary ? ' primary' : ''}`} title={icon ? verb : undefined} disabled={busy} aria-label={`${verb}「${resource.title}」`}
       onClick={() => void act(() => takeResource(resource))}>
-      {verb}
+      {icon ?? verb}
     </button>
   );
 }

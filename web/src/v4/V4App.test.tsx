@@ -7,7 +7,7 @@ import { type Capture, fileNameOf, type KnowledgeCard, packageProblem, type QaEn
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
-const LIN = { id: 'm-lin', name: '林夏', avatarUrl: null, isAdmin: false };
+const LIN: { id: string; name: string; avatarUrl: string | null; isAdmin: boolean } = { id: 'm-lin', name: '林夏', avatarUrl: null, isAdmin: false };
 const ZHOU = { id: 'm-zhou', name: '周颖', avatarUrl: null, isAdmin: true };
 type Reply = { status?: number; body: unknown };
 type Call = { method: string; path: string; body: Record<string, unknown> };
@@ -111,6 +111,17 @@ describe('登录', () => {
     me = null;
     open('/v4/login?login_error=wrong_tenant');
     expect((await screen.findByRole('alert')).textContent).toBe('只有本公司的飞书成员能登录。');
+  });
+
+  test('顶栏账号放头像和名字、排在「上传分享」前面；头像图坏了换成姓', async () => {
+    me = { ...LIN, avatarUrl: 'https://example.com/a.png' };
+    open('/v4/share');
+    const account = await screen.findByRole('button', { name: '账号：林夏' });
+    expect(account.textContent).toBe('林夏');
+    const upload = within(screen.getByRole('banner')).getByRole('link', { name: '上传分享' });
+    expect(upload.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    fireEvent.error(account.querySelector('img')!);
+    expect(account.textContent).toBe('林林夏');
   });
 
   test('退出后回到登录页；连不上后端时显示原因，可以重试', async () => {
@@ -512,21 +523,19 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
 describe('发现（issue #117）', () => {
   const at = '2026-12-21T06:17:00.000Z';
   const item = { id: 'a1', title: '一条资讯', summary: '摘要', source: 'IT之家', aihot: 'https://aihot.news/items/a1', original: 'https://example.com/1', publishedAt: at, category: 'industry', score: 80, reason: '', story: null, more: 0 };
-  const daily = { date: '2026-12-21', aihot: 'https://aihot.news/daily/2026-12-21', lead: { title: '头条', text: '导语' }, sections: [{ label: '行业动态', items: [{ ...item, id: 'd1', title: '日报一条' }] }] };
 
-  test('显示精选和日报，能去 AIHOT 和原文；没更新成功时写明是什么时候的内容', async () => {
-    override = c => (c.path === '/discover/news' ? { body: { selected: { data: [item], checkedAt: at, failed: true }, daily: { data: daily, checkedAt: at, failed: false } } } : undefined);
+  test('只显示精选，能去 AIHOT 和原文；没更新成功时写明是什么时候的内容', async () => {
+    override = c => (c.path === '/discover/news' ? { body: { selected: { data: [item], checkedAt: at, failed: true } } } : undefined);
     open('/v4/discover');
     expect((await screen.findByRole('link', { name: '一条资讯' })).getAttribute('href')).toBe(item.aihot);
     expect(screen.getAllByRole('link', { name: /看原文/ })[0].getAttribute('href')).toBe(item.original);
     expect(screen.getByText(/没更新成功，现在显示的是 12.21 14:17 的内容/)).toBeTruthy();
-    click('日报');
-    expect(await screen.findByRole('link', { name: '日报一条' })).toBeTruthy();
-    expect(where()).toBe('/v4/discover?tab=daily');
+    // 只有精选，没有切换（常浩 2026-12-22 定）
+    expect(screen.queryByRole('button', { name: /精选|日报/ })).toBeNull();
   });
 
   test('一次都没取到：说明原因，能重试', async () => {
-    override = c => (c.path === '/discover/news' ? { body: { selected: { data: null, checkedAt: null, failed: true }, daily: { data: null, checkedAt: null, failed: true } } } : undefined);
+    override = c => (c.path === '/discover/news' ? { body: { selected: { data: null, checkedAt: null, failed: true } } } : undefined);
     open('/v4/discover');
     expect(await screen.findByText('暂时取不到 AIHOT 的内容。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
