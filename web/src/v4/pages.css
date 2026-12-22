@@ -42,7 +42,7 @@
 .v4-account { position: relative; }
 .v4-account-btn { display: block; border-radius: 50%; transition: box-shadow 150ms ease; }
 .v4-account-btn:hover, .v4-account-btn[aria-expanded="true"] { box-shadow: 0 0 0 3px var(--v4-pill-bg); }
-.v4-account-btn img, .v4-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
+.v4-account-btn img, .v4-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
 .v4-avatar { font-size: 15px; background: var(--v4-pill-bg); color: var(--v4-blue-press); }
 .v4-account-menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 140px; padding: 6px; display: flex; flex-direction: column; border-radius: 12px; background: var(--v4-surface); box-shadow: var(--v4-menu-shadow); }
 .v4-account-menu > * { padding: 8px 12px; border-radius: 8px; text-align: left; font-size: 14px; }

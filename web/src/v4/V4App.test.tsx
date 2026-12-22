@@ -7,7 +7,7 @@ import { type Capture, fileNameOf, type KnowledgeCard, packageProblem, type QaEn
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
-const LIN = { id: 'm-lin', name: '林夏', avatarUrl: null, isAdmin: false };
+const LIN: { id: string; name: string; avatarUrl: string | null; isAdmin: boolean } = { id: 'm-lin', name: '林夏', avatarUrl: null, isAdmin: false };
 const ZHOU = { id: 'm-zhou', name: '周颖', avatarUrl: null, isAdmin: true };
 type Reply = { status?: number; body: unknown };
 type Call = { method: string; path: string; body: Record<string, unknown> };
@@ -111,6 +111,17 @@ describe('登录', () => {
     me = null;
     open('/v4/login?login_error=wrong_tenant');
     expect((await screen.findByRole('alert')).textContent).toBe('只有本公司的飞书成员能登录。');
+  });
+
+  test('顶栏账号只放头像、排在「上传分享」后面；头像图坏了换成姓', async () => {
+    me = { ...LIN, avatarUrl: 'https://example.com/a.png' };
+    open('/v4/share');
+    const account = await screen.findByRole('button', { name: '账号：林夏' });
+    expect(account.textContent).toBe('');
+    const upload = within(screen.getByRole('banner')).getByRole('link', { name: '上传分享' });
+    expect(upload.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.error(account.querySelector('img')!);
+    expect(account.textContent).toBe('林');
   });
 
   test('退出后回到登录页；连不上后端时显示原因，可以重试', async () => {
