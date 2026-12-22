@@ -1,6 +1,6 @@
 // v4.0 知识库卡片（PRD v4.0 第 4.3、5.3 节，issue #127）：从飞书知识库同步，成员浏览和搜索，点开跳飞书。
 // 收哪些：只收配置里指定的一个空间（常浩 2026-12-22 定）。配置里点名跳过的目录、应用没有权限的子树不收。
-// 快捷方式指向别处的文档，只收标题和链接，不读正文。
+// 快捷方式和普通文档一样收；原文档已经删了的不收，点开是死链。
 // 只存标题、一句摘要、链接、空间、主题，正文读完就丢。同步中途失败保留上次的卡片，应用被移出空间时全删。
 import type http from 'node:http';
 import type pg from 'pg';
@@ -15,9 +15,12 @@ const LIMIT = 48;
 const EVERY_MS = 6 * 3600_000;
 const RETRY_MS = 3600_000;
 
-/** 一句摘要：正文里第一段像样的话（不是标题、不是一两个字的小标题），太长就截断 */
+/** 图片和附件在纯文本里只剩文件名，单独占一行 */
+const FILE_NAME = /\.(jpe?g|png|gif|webp|svg|mp4|mov|pdf|pptx?|docx?|xlsx?|zip)$/i;
+
+/** 一句摘要：正文里第一段像样的话（不是标题、文件名，不是一两个字的小标题），太长就截断 */
 export function summaryOf(text: string, title: string): string {
-  const lines = text.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l && l !== title);
+  const lines = text.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l && l !== title && !FILE_NAME.test(l));
   const line = lines.find(l => l.length >= 10) ?? lines[0] ?? '';
   return line.length > SUMMARY_MAX ? `${line.slice(0, SUMMARY_MAX - 1)}…` : line;
 }
@@ -69,10 +72,11 @@ async function syncAll(pool: pg.Pool, source: WikiSource): Promise<string> {
   const old = new Map(rows.map(r => [r.node_token, r]));
   let canRead = true;
   let unread = 0;
+  const gone: string[] = [];
   const ready: (Card & { summary: string; summaryOf: Date | null })[] = [];
   for (const c of cards) {
-    // 只有空间里自己的新版文档读文字；没改过的不重读
-    const readable = c.kind === 'docx' && c.docToken && !c.isShortcut && c.editedAt;
+    // 只有新版文档能读文字；没改过的不重读
+    const readable = c.kind === 'docx' && c.docToken && c.editedAt;
     const had = readable ? old.get(c.token) : undefined;
     const row = { ...c, summary: had?.summary ?? '', summaryOf: had?.summary_of ?? null };
     if (readable && row.summaryOf?.getTime() !== readable.getTime()) {
@@ -82,6 +86,10 @@ async function syncAll(pool: pg.Pool, source: WikiSource): Promise<string> {
           row.summaryOf = readable;
         } catch (e) {
           if (!(e instanceof WikiError)) throw e;
+          if (e.gone) {
+            gone.push(c.title);
+            continue;
+          }
           if (e.noScope) canRead = false;
           // 应用已经读不了的文档，旧摘要也不留
           if (e.denied) Object.assign(row, { summary: '', summaryOf: null });
@@ -101,8 +109,10 @@ async function syncAll(pool: pg.Pool, source: WikiSource): Promise<string> {
       );
     }
   });
-  if (!canRead) return '飞书应用没开读文档的权限，卡片暂时没有摘要';
-  return unread ? `${unread} 篇文档没读到摘要，下次再试` : '';
+  return [
+    !canRead ? '飞书应用没开读文档的权限，卡片暂时没有摘要' : unread ? `${unread} 篇文档没读到摘要，下次再试` : '',
+    gone.length ? `${gone.length} 篇的原文档已经删除，没有收：${gone.join('、')}` : '',
+  ].filter(Boolean).join('；').slice(0, 500);
 }
 
 export interface Knowledge {

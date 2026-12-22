@@ -16,8 +16,6 @@ const MAX_RETRY = 3;
 
 export interface WikiNode {
   token: string; docToken: string; kind: string; title: string; url: string; hasChild: boolean; editedAt: Date | null;
-  /** 指向别处文档的快捷方式 */
-  isShortcut: boolean;
 }
 export interface WikiClient {
   /** 空间的名字 */
@@ -28,20 +26,24 @@ export interface WikiClient {
   text(docToken: string): Promise<string>;
 }
 
-/** message 是给管理者看的中文，不含令牌。denied：应用对这个对象没有权限；noScope：应用没开这个接口的权限 */
+/** message 是给管理者看的中文，不含令牌。denied：应用对这个对象没有权限；noScope：应用没开这个接口的权限；gone：文档已删除 */
 export class WikiError extends Error {
   readonly denied: boolean;
   readonly noScope: boolean;
-  constructor(message: string, kind: { denied?: boolean; noScope?: boolean } = {}) {
+  readonly gone: boolean;
+  constructor(message: string, kind: { denied?: boolean; noScope?: boolean; gone?: boolean } = {}) {
     super(message);
     this.denied = kind.denied ?? false;
     this.noScope = kind.noScope ?? false;
+    this.gone = kind.gone ?? false;
   }
 }
 const NO_SCOPE = 99991672;
 const TOO_FAST = 99991400;
 /** 131006：知识空间或节点没有权限；1770032：文档没有权限 */
 const DENIED = new Set([131006, 1770032]);
+/** 文档已删除；快捷方式的原文档删了，快捷方式还在 */
+const GONE = 1770003;
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {});
@@ -55,7 +57,7 @@ function toNode(raw: unknown): WikiNode | null {
   return {
     token, docToken: str(r.obj_token), kind: str(r.obj_type) || 'unknown', title: str(r.title).trim(),
     url: str(r.url).startsWith('https://') ? str(r.url) : `https://feishu.cn/wiki/${encodeURIComponent(token)}`,
-    hasChild: r.has_child === true, editedAt: at > 0 ? new Date(at) : null, isShortcut: r.node_type === 'shortcut',
+    hasChild: r.has_child === true, editedAt: at > 0 ? new Date(at) : null,
   };
 }
 
@@ -103,7 +105,7 @@ export function createWikiClient(
         continue;
       }
       if (code === NO_SCOPE) throw new WikiError('飞书应用没开这个接口的权限', { noScope: true });
-      throw new WikiError(`飞书返回错误（${code || `HTTP ${status}`}）`, { denied: DENIED.has(code) });
+      throw new WikiError(`飞书返回错误（${code || `HTTP ${status}`}）`, { denied: DENIED.has(code), gone: code === GONE });
     }
   }
 

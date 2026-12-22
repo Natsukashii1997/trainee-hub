@@ -48,7 +48,7 @@ after(async () => {
 type Body = Record<string, unknown>;
 const DAY = new Date('2026-12-20T02:00:00Z');
 const node = (token: string, title: string, over: Partial<WikiNode> = {}): WikiNode =>
-  ({ token, docToken: `d_${token}`, kind: 'docx', title, url: `https://x.feishu.cn/wiki/${token}`, hasChild: false, editedAt: DAY, isShortcut: false, ...over });
+  ({ token, docToken: `d_${token}`, kind: 'docx', title, url: `https://x.feishu.cn/wiki/${token}`, hasChild: false, editedAt: DAY, ...over });
 
 /** 替身知识库：tree 的键是「空间/上级节点」 */
 let names: Record<string, string | Error>;
@@ -80,7 +80,7 @@ beforeEach(async () => {
   names = { s1: '员工手册', s2: '财务内部' };
   tree = {
     's1/': [node('a', '入职', { hasChild: true }), node('b', '请假流程')],
-    's1/a': [node('c', '电脑申领'), node('d', '别处文档的快捷方式', { isShortcut: true })],
+    's1/a': [node('c', '电脑申领'), node('d', '别处文档的快捷方式')],
     's2/': [node('z', '工资表')],
   };
   texts = {};
@@ -102,12 +102,10 @@ const titles = async (query = '') => ((await call('bob', `/api/v4/knowledge${que
 const state = async () => (await call('admin', '/api/v4/admin/knowledge')).body as { cards: number; last: Body };
 
 describe('同步', () => {
-  test('只收指定的空间；快捷方式收标题、不读正文；主题是上级节点；正文只留一句摘要', async () => {
+  test('只收指定的空间；主题是上级节点；正文只留一句摘要', async () => {
     texts.d_c = '电脑申领\n一、说明\n新同事入职当天到行政领取电脑，需要带工牌。\n第二段是不该存下来的正文';
     await knowledge.sync();
     assert.deepEqual(await titles(), ['入职', '电脑申领', '请假流程', '别处文档的快捷方式'].sort());
-    assert.ok(!reads.includes('d_d'));
-    assert.equal(((await call('bob', '/api/v4/knowledge?q=快捷方式')).body.cards as Body[])[0].summary, '');
     const card = ((await call('bob', '/api/v4/knowledge?q=申领')).body.cards as Body[])[0];
     assert.deepEqual([card.space, card.topic, card.summary, card.url], ['员工手册', '入职', '新同事入职当天到行政领取电脑，需要带工牌。', 'https://x.feishu.cn/wiki/c']);
     assert.ok(!JSON.stringify((await pool.query('select * from knowledge_card')).rows).includes('不该存下来'));
@@ -117,10 +115,10 @@ describe('同步', () => {
 
   test('文档删掉、换了空间，卡片跟着没；没改过的文档不重读', async () => {
     await knowledge.sync();
-    assert.equal(reads.length, 3);
+    assert.equal(reads.length, 4);
     tree['s1/'] = [node('a', '入职', { hasChild: true }), node('e', '报销流程')];
     await knowledge.sync();
-    assert.deepEqual(reads.slice(3), ['d_e']);
+    assert.deepEqual(reads.slice(4), ['d_e']);
     assert.deepEqual(await titles(), ['入职', '报销流程', '电脑申领', '别处文档的快捷方式'].sort());
     await createKnowledge(pool, from('s2')).sync();
     assert.deepEqual(await titles(), ['工资表']);
@@ -156,6 +154,13 @@ describe('同步', () => {
     assert.equal((await state()).last.message, '1 篇文档没读到摘要，下次再试');
   });
 
+  test('快捷方式的原文档已删：不收，并告诉管理者是哪篇', async () => {
+    texts.d_d = new WikiError('飞书返回错误（1770003）', { gone: true });
+    await knowledge.sync();
+    assert.deepEqual(await titles(), ['入职', '电脑申领', '请假流程'].sort());
+    assert.equal((await state()).last.message, '1 篇的原文档已经删除，没有收：别处文档的快捷方式');
+  });
+
   test('没开读文档的权限：卡片照收、只试一次、说明原因', async () => {
     texts = { d_a: new WikiError('没权限', { noScope: true }), d_b: new WikiError('没权限', { noScope: true }), d_c: new WikiError('没权限', { noScope: true }) };
     await knowledge.sync();
@@ -166,7 +171,7 @@ describe('同步', () => {
 
   test('同时触发只跑一次；刚成功过的不会一启动又跑', async () => {
     await Promise.all([knowledge.sync(), knowledge.sync()]);
-    assert.equal(reads.length, 3);
+    assert.equal(reads.length, 4);
     const again = createKnowledge(pool, { ...from('s1'), wiki: { ...wiki, spaceName: async () => { throw new Error('不该再跑'); } } });
     const stop = again.schedule();
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -196,10 +201,11 @@ describe('浏览、搜索、权限', () => {
   });
 });
 
-test('摘要：跳过标题和小标题，太长截断，空文档留空', () => {
+test('摘要：跳过标题、小标题和图片文件名，太长截断，空文档留空', () => {
   assert.equal(summaryOf('请假流程\n说明\n提前一天在飞书里提交审批。', '请假流程'), '提前一天在飞书里提交审批。');
   assert.equal(summaryOf('长'.repeat(300), 't').length, 100);
   assert.equal(summaryOf('\n请假流程\n', '请假流程'), '');
+  assert.equal(summaryOf('img_v3_0210i_ab9e64cf.jpg\n常规4月 价格图.PNG\n五月主推灵活学课时卡。', 't'), '五月主推灵活学课时卡。');
 });
 
 describe('飞书接口', () => {
@@ -224,8 +230,8 @@ describe('飞书接口', () => {
       { body: { code: 0, data: { has_more: false, items: [{ node_token: 'n2', obj_type: 'sheet', title: '二', node_type: 'shortcut' }, { title: '没编号' }] } } },
     ] });
     const nodes = await client.children('s1', 'up');
-    assert.deepEqual(nodes.map(n => [n.token, n.url, n.hasChild, n.isShortcut, n.editedAt?.toISOString() ?? null]), [
-      ['n1', 'https://feishu.cn/wiki/n1', true, false, new Date(1766196000_000).toISOString()], ['n2', 'https://feishu.cn/wiki/n2', false, true, null]]);
+    assert.deepEqual(nodes.map(n => [n.token, n.url, n.hasChild, n.editedAt?.toISOString() ?? null]), [
+      ['n1', 'https://feishu.cn/wiki/n1', true, new Date(1766196000_000).toISOString()], ['n2', 'https://feishu.cn/wiki/n2', false, null]]);
     assert.deepEqual(hits.map(h => h.url.replace('/open-apis', '')), ['/auth/v3/tenant_access_token/internal', `${path}?page_size=50&parent_node_token=up`, `${path}?page_size=50&parent_node_token=up&page_token=p2`]);
     assert.equal(hits[1].auth, 'Bearer t-1');
   });
@@ -234,11 +240,12 @@ describe('飞书接口', () => {
     const { client, slept } = fake({
       '/wiki/v2/spaces/s1': [{ status: 400, body: { code: 99991400 } }, { body: { code: 0, data: { space: { space_id: 's1', name: '手册', visibility: 'private' } } } }],
       '/wiki/v2/spaces/s1/nodes': [{ status: 400, body: { code: 131006, msg: 'permission denied' } }],
-      '/docx/v1/documents/d1/raw_content': [{ status: 400, body: { code: 99991672, msg: 'Access denied' } }],
+      '/docx/v1/documents/d1/raw_content': [{ status: 400, body: { code: 99991672, msg: 'Access denied' } }, { status: 400, body: { code: 1770003, msg: 'resource deleted' } }],
     });
     assert.equal(await client.spaceName('s1'), '手册');
     assert.ok(slept.includes(2000));
     await assert.rejects(client.children('s1', ''), (e: WikiError) => e.denied && !e.noScope);
     await assert.rejects(client.text('d1'), (e: WikiError) => e.noScope && !e.denied);
+    await assert.rejects(client.text('d1'), (e: WikiError) => e.gone && !e.denied);
   });
 });
