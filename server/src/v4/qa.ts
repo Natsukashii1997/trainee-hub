@@ -39,20 +39,38 @@ function timeOf(raw: unknown): Date {
   return new Date(raw);
 }
 
+/** Agent 答疑前先搜：只给全员可见的，字段精简。owner 是生成密钥的人，只用来满足查询，不带他的私有内容 */
+async function searchForAgent(pool: pg.Pool, url: URL, owner: string) {
+  const words = wordsOf(url);
+  if (!words.length) throw bad('搜索词不能为空');
+  const me: Member = { id: owner, name: '', avatarUrl: null, isAdmin: false };
+  const [knowledge, tools, qa] = await Promise.all([
+    listKnowledge(pool, { words, limit: 8 }), listPublished(pool, me, { words, limit: 5 }), listQa(pool, { words, limit: 5 }),
+  ]);
+  return {
+    knowledge: knowledge.cards.map(k => ({ title: k.title, summary: k.summary, topic: k.topic, url: k.url })), knowledgeTotal: knowledge.total,
+    tools: tools.resources.map(r => ({ type: r.type, title: r.title, summary: r.summary, author: r.authorName, path: `/v4/share/${r.id}` })), toolTotal: tools.total,
+    qa: qa.entries.map(e => ({ question: e.question, answer: e.answer.slice(0, 1000), resolution: e.resolution?.text ?? '', feedback: e.feedback, sources: e.sources, askedAt: e.askedAt })), qaTotal: qa.total,
+  };
+}
+
 /** Agent 接口：不走网页登录，只认 Bearer 密钥。处理了返回 true */
 export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, demo: boolean): Promise<boolean> {
   if (!url.pathname.startsWith('/api/v4/agent/')) return false;
   try {
     const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? '';
     // 演示身份生成的密钥只在演示模式有效，和测试会话一个规矩
-    const { rows } = await pool.query<{ id: string; name: string; tenant: string }>(
+    const { rows } = await pool.query<{ id: string; name: string; tenant: string; owner: string }>(
       `update agent_key k set last_used_at = now() from member m
-        where k.key_hash = $1 and k.revoked_at is null and m.id = k.created_by and ($2 or m.tenant_key <> $3) returning k.id, k.name, m.tenant_key as tenant`,
+        where k.key_hash = $1 and k.revoked_at is null and m.id = k.created_by and ($2 or m.tenant_key <> $3) returning k.id, k.name, m.tenant_key as tenant, m.id as owner`,
       [TOKEN_RE.test(token) ? sha256hex(token) : '', demo, DEMO_TENANT],
     );
     if (!rows[0]) throw new ApiError(401, '密钥无效或已停用');
     const key = rows[0];
-    if (url.pathname === '/api/v4/agent/qa') {
+    if (url.pathname === '/api/v4/agent/search') {
+      allow(req, 'GET');
+      send(res, 200, await searchForAgent(pool, url, key.owner));
+    } else if (url.pathname === '/api/v4/agent/qa') {
       allow(req, 'POST');
       const b = await bodyOf(req);
       const values = [
