@@ -255,6 +255,8 @@ describe('上传', () => {
   test('提交时登录过期：留在表单、内容不丢', async () => {
     open('/v4/share/new');
     await screen.findByRole('heading', { name: '上传分享' });
+    // 进页面时取的用途标签先取完：它要是碰上登录过期，门口会直接送去登录页
+    await screen.findByRole('button', { name: '写作与表达' });
     fill();
     me = null;
     click('存草稿');
