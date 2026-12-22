@@ -155,9 +155,10 @@ export interface NewsEvent extends NewsItem { story: { url: string; sources: num
 export interface Feed<T> { data: T | null; checkedAt: string | null; failed: boolean }
 export const fetchNews = () => json<{ selected: Feed<NewsEvent[]> }>('/discover/news');
 
-/** GitHub Tidings 上的一个项目；字段含义见 server/src/v4/projects.ts */
+/** GitHub Tidings 上的一个项目和它的封面；字段含义见 server/src/v4/projects.ts */
+export interface Cover { image: string; how: 'multiply' | 'screen' | 'fade' | 'crisp' | 'photo' | 'logo'; dark: boolean; bg: string; bg2: string; accent: string; ratio: number; whole: boolean; cut: boolean }
 export interface Project {
-  source: string; name: string; url: string; avatar: string | null; line: string; intro: string; uses: string[]; kind: string; group: string;
+  source: string; name: string; url: string; avatar: string | null; cover: Cover | null; line: string; intro: string; uses: string[]; kind: string; group: string;
   stars: number | null; gain: number | null; daily: (number | null)[]; installs: number | null; skills: number | null;
   /** 简介由哪个 AI、什么时候写的；GitHub 上的原描述为 null */
   ai: { by: string; at: string } | null;

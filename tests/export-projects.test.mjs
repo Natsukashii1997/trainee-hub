@@ -1,13 +1,14 @@
 // scripts/export-projects.mjs：拿一份仿的 github-tidings（只有脚本用到的那几个函数和数据）整个跑一遍，看导出的文件。
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { toBmp } from '../scripts/covers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '../scripts/export-projects.mjs');
 const run = promisify(execFile);
@@ -34,14 +35,26 @@ const CODE = {
   'src/listed.js': `export const knownProjects = () => new Map([[3, { id: 3, fullName: 'X/Find', ownerId: 33 }]]);`,
   'src/categories/index.js': `export const readCategories = () => ({ get: ({ fullName }) => (fullName === 'y/more' ? { id: 4 } : null) });`,
   'src/map-limit.js': 'export const mapLimit = (items, n, fn) => Promise.all(items.map(fn));',
-  // 替掉联网：头像站给「img:编号」；问编号的接口只认得 y
+  // 替掉联网：头像站给「img:编号」；问编号的接口只认得 y；c/pick 没传过封面；site.example 的首页写着三张图标，trick.example 的图标指到本机
   'fetch.mjs': `globalThis.fetch = async url => {
     if (process.env.OFFLINE) throw new Error('连不上');
     if (url === 'https://api.github.com/users/y') return Response.json({ id: 44 });
+    if (url === 'https://github.com/c/pick') return new Response('<meta property="og:image" content="https://opengraph.githubassets.com/1/c/pick"/>');
+    if (url === 'https://site.example/') return Object.defineProperty(new Response('<link rel="icon" href="/s.png" sizes="32x32"><link rel="icon" href="/l.png" sizes="512x512"><link href="img/m.png" rel="apple-touch-icon">'), 'url', { value: 'https://www.site.example/home/' });
+    if (url === 'https://www.site.example/home/img/m.png') return new Response('.PNG:m');
+    if (url === 'https://trick.example/') return Object.defineProperty(new Response('<link rel="icon" href="http://127.0.0.1:5325/x" sizes="180x180">'), 'url', { value: url });
+    if (url === 'http://127.0.0.1:5325/x') return new Response('.PNG:本机');
     const id = url.match(/^https:\\/\\/avatars\\.githubusercontent\\.com\\/u\\/(\\d+)\\?/)?.[1];
     return id ? new Response('img:' + id) : new Response('', { status: 404 });
   };`,
 };
+
+/** 假的 sips（真的只有 Mac 有）：什么图都读成一张黑底白块的标志，写出来的是「cover:格式」 */
+const LOGO = toBmp({ w: 40, h: 40, d: Uint8ClampedArray.from({ length: 6400 }, (_, i) => (i % 4 === 3 || (i > 2400 && i < 4000 && i % 160 >= 60 && i % 160 < 100) ? 255 : 0)) }).toString('base64');
+const SIPS = `#!${process.execPath}
+  const { writeFileSync } = require('node:fs'), args = process.argv.slice(2), to = args.at(-1), format = args[args.indexOf('format') + 1];
+  if (args[0] === '-g') console.log('  pixelWidth: 460');
+  else writeFileSync(to, format === 'bmp' ? Buffer.from('${LOGO}', 'base64') : 'cover:' + format);`;
 
 /** 搭一份仿的 github-tidings，返回写文件和导出两个函数 */
 function setup(t) {
@@ -56,6 +69,9 @@ function setup(t) {
   write('package.json', { type: 'module' });
   for (const [path, code] of Object.entries(CODE)) write(path, code);
   mkdirSync(join(tidings, 'data'));
+  mkdirSync(join(root, 'bin'));
+  writeFileSync(join(root, 'bin/sips'), SIPS);
+  chmodSync(join(root, 'bin/sips'), 0o755);
   const db = new DatabaseSync(join(tidings, 'data/center.db'));
   db.exec(`create table pick_tags(id integer primary key, name text, sort integer);
     create table pick_pool(project_id integer primary key, total integer, owner_id integer, updated_at text);
@@ -66,13 +82,20 @@ function setup(t) {
   db.close();
   return {
     write,
+    /** 改上一次导出的文件 */
+    edit(change) {
+      const body = JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'));
+      change(body);
+      writeFileSync(join(home, 'projects.json'), JSON.stringify(body));
+    },
     async exportAll(env = {}) {
-      const { stdout } = await run(process.execPath, ['--import', pathToFileURL(join(tidings, 'fetch.mjs')).href, SCRIPT], { env: { ...process.env, TIDINGS_DIR: tidings, TRAINEE_HUB_HOME: home, ...env } });
-      const { boards, avatars } = JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'));
+      const { stdout } = await run(process.execPath, ['--import', pathToFileURL(join(tidings, 'fetch.mjs')).href, SCRIPT], { env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, TIDINGS_DIR: tidings, TRAINEE_HUB_HOME: home, ...env } });
+      const { boards, avatars, covers } = JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'));
       return {
         log: stdout,
         boards: Object.fromEntries(boards.map(b => [b.id, b])),
         avatars: Object.fromEntries(Object.entries(avatars).map(([owner, image]) => [owner, Buffer.from(image, 'base64').toString()])),
+        covers: Object.fromEntries(Object.entries(covers).map(([source, c]) => [source, { ...c, image: Buffer.from(c.image, 'base64').toString() }])),
       };
     },
   };
@@ -120,19 +143,41 @@ test('精选的每日新增：用每天的总 Star 相减，缺的几天摊平�
   assert.deepEqual(await trend(), [[[], null]]);
 });
 
-test('历史榜：带上 Skill 名和安装量；在 GitHub 上的才取头像，断网时用上一次的', async t => {
+test('历史榜：带上 Skill 名和安装量；头像在 GitHub 上的按账号取，是网站的取它的图标，断网时用上一次的', async t => {
   const { write, exportAll } = setup(t);
   write('data/profiles/3.json', profile('找技能'));
   write('data/skills.json', { day: '2026-12-20', entries: [
     { skill: 'find', source: 'x/find', repo: 'x/find', installs: 90, count: 1 }, { skill: 'more', source: 'y/more', repo: 'y/more', installs: 80, count: 3 },
     { skill: 'alias', source: 'sentry/dev', repo: 'sentry/dev', installs: 70, count: 1 }, { skill: 'lark-doc', source: 'open.feishu.cn', repo: null, installs: 60, count: 28 },
+    { skill: 'site', source: 'site.example', repo: null, installs: 50, count: 1 }, { skill: 'gone', source: 'gone.example', repo: null, installs: 40, count: 1 },
+    { skill: 'trick', source: 'trick.example', repo: null, installs: 30, count: 1 },
   ] });
   const first = await exportAll();
   assert.deepEqual(first.boards.skills.items.map(i => [i.source, i.name, i.installs, i.skills, i.line]), [
     ['x/find', 'find', 90, 1, '找技能'], ['y/more', 'more', 80, 3, ''], ['sentry/dev', 'alias', 70, 1, ''], ['open.feishu.cn', 'lark-doc', 60, 28, ''],
+    ['site.example', 'site', 50, 1, ''], ['gone.example', 'gone', 40, 1, ''], ['trick.example', 'trick', 30, 1, ''],
   ]);
-  assert.deepEqual(first.avatars, { x: 'img:33', y: 'img:44', c: 'img:77' });
+  // 飞书和 Sentry 在 skills.sh 上不写账号，用查过的编号；网站挑够清楚的里面最小的，打不开的、图标指到本机的空着
+  assert.deepEqual(first.avatars, { x: 'img:33', y: 'img:44', c: 'img:77', sentry: 'img:1396951', 'open.feishu.cn': 'img:54944174', 'site.example': '.PNG:m' });
+  assert.match(first.log, /这次没取到 2 个：gone\.example.+trick\.example/);
   assert.deepEqual((await exportAll({ OFFLINE: '1' })).avatars, first.avatars);
+});
+
+test('精选的封面：没有合适的项目图用作者头像；一周内不重取，到期或算法改了才重取，取不到用上一次的', async t => {
+  const { edit, exportAll } = setup(t);
+  const first = await exportAll();
+  const { rule, at, ...look } = first.covers['c/pick'];
+  assert.deepEqual(look, { image: 'cover:png', how: 'logo', dark: true, bg: '#000000', bg2: '#000000', accent: '#5b7c9d', ratio: 1, whole: false, cut: false });
+  assert.match(first.log, /封面 1 张，新取 1 张/);
+  const again = await exportAll({ OFFLINE: '1' });
+  assert.deepEqual(again.covers, first.covers);
+  assert.match(again.log, /封面 1 张，新取 0 张\n/);
+  edit(body => { body.covers['c/pick'].at = new Date(Date.parse(at) - 8 * 864e5).toISOString(); });
+  const late = await exportAll({ OFFLINE: '1' });
+  assert.equal(late.covers['c/pick'].image, 'cover:png');
+  assert.match(late.log, /没取到 1 张：c\/pick（连不上）/);
+  edit(body => { Object.assign(body.covers['c/pick'], { rule: '旧的', at: new Date().toISOString() }); });
+  assert.equal((await exportAll()).covers['c/pick'].rule, rule);
 });
 
 test('成人内容不放进来，不管写在名字、描述还是中文简介里；没放哪几个写进日志，说到未成年人的不算', async t => {

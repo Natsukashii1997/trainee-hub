@@ -144,11 +144,12 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     return send(res, 200, await deps.projects.read());
   }
-  const avatar = pathname.match(/^\/api\/v4\/discover\/avatars\/([\w.-]+)$/);
-  if (avatar) {
+  const picture = pathname.match(/^\/api\/v4\/discover\/(avatars\/[\w.-]+|covers\/[\w.-]+\/[\w.-]+)$/)?.[1];
+  if (picture) {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
-    const image = await deps.projects.avatar(avatar[1]);
-    if (!image) return send(res, 404, { error: '没有这个头像' });
+    const name = picture.slice(picture.indexOf('/') + 1);
+    const image = await (picture.startsWith('covers/') ? deps.projects.cover(name) : deps.projects.avatar(name));
+    if (!image) return send(res, 404, { error: '没有这张图' });
     res.writeHead(200, { ...imageHeaders(image), 'cache-control': 'private, max-age=86400' });
     return void res.end(image.data);
   }

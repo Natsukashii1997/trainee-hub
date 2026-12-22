@@ -6,10 +6,8 @@ import { fetchProjects } from './api';
 import { Empty, Loaded } from './parts';
 import { ProjectBoards } from './ProjectBoards';
 import { ProjectFlow } from './ProjectFlow';
+import { isStill } from './projectParts';
 import { useLoad } from './session';
-
-/** 一个分类一种颜色，按先后排；颜色在 pages.css 的 [data-paint] */
-const PAINTS = ['sky', 'violet', 'green', 'yellow', 'blue'];
 
 export default function Projects() {
   const load = useLoad(fetchProjects, []);
@@ -18,7 +16,7 @@ export default function Projects() {
   const [chosen, setChosen] = useState('');
   const group = groups.includes(chosen) ? chosen : groups[0];
   // 系统设了减少动态效果时动画全关（app.css），外圈走不动，所以不自动往下放，也不给播放按钮
-  const [still] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+  const [still] = useState(isStill);
   const [playing, setPlaying] = useState(!still);
   return (
     <>
@@ -35,7 +33,7 @@ export default function Projects() {
         {({ boards, failed }) => boards.length === 0 ? <Empty>{failed ? '项目数据读不出来，请联系管理者。' : '还没有项目数据。'}</Empty> : (
           <>
             {failed && <p className="v4-alert">最新的数据没读出来，现在显示的是上一次的。</p>}
-            {picks && <ProjectFlow key={group} items={picks.items.filter(p => p.group === group)} paint={PAINTS[groups.indexOf(group) % PAINTS.length]} playing={playing} onPlaying={still ? undefined : setPlaying} />}
+            {picks && <ProjectFlow key={group} items={picks.items.filter(p => p.group === group)} playing={playing} onPlaying={still ? undefined : setPlaying} />}
             <ProjectBoards boards={boards} />
           </>
         )}

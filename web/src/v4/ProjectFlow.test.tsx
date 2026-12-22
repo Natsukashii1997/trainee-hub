@@ -6,33 +6,37 @@ import type { Project } from './api';
 import { offset, ProjectFlow } from './ProjectFlow';
 
 const make = (name: string, over: Partial<Project> = {}): Project => ({
-  source: `someone/${name}`, name, url: `https://github.com/someone/${name}`, avatar: null, line: `${name} 的一句话`, intro: `${name} 的介绍`, uses: [], kind: '工具', group: '写代码',
+  source: `someone/${name}`, name, url: `https://github.com/someone/${name}`, avatar: null, cover: null, line: `${name} 的一句话`, intro: `${name} 的介绍`, uses: [], kind: '工具', group: '写代码',
   stars: 23456, gain: 1200, daily: [100, null, 300], installs: null, skills: null, ai: { by: 'Codex', at: '2026-12-18T02:00:00Z' }, ...over,
 });
 const seven = 'abcdefg'.split('').map(n => make(n));
 
 function Flow({ items }: { items: Project[] }) {
   const [playing, setPlaying] = useState(true);
-  return <ProjectFlow items={items} paint="sky" playing={playing} onPlaying={setPlaying} />;
+  return <ProjectFlow items={items} playing={playing} onPlaying={setPlaying} />;
 }
 const card = () => document.querySelector('.v4-flow-card.on')!;
 const middle = () => card().querySelector('h2')!.textContent;
-const ring = () => document.querySelector('.v4-flow-dots .run circle + circle');
+const ring = () => document.querySelector('.v4-flow-dot .run circle + circle');
 const press = (key: string, init = {}, target: Element | Window = window) => fireEvent.keyDown(target, { key, ...init });
 afterEach(cleanup);
 
-test('七张首尾相接：两边各三张；不到七张不接，免得卡片从一头飞到另一头', () => {
+test('首尾相接：两边一样多；不到六张不接，按顺序排开，免得同一张露出两次', () => {
   expect([0, 1, 2, 3, 4, 5, 6].map(i => offset(i, 0, 7))).toEqual([0, 1, 2, 3, -3, -2, -1]);
   expect(offset(0, 6, 7)).toBe(1);
-  expect([0, 1, 2, 3].map(i => offset(i, 0, 4))).toEqual([0, 1, 2, 3]);
-  expect(offset(0, 3, 4)).toBe(-3);
+  render(<Flow items={seven.slice(0, 4)} />);
+  const spots = () => [...document.querySelectorAll<HTMLElement>('.v4-flow-card')].map(li => Number(li.style.getPropertyValue('--d')));
+  expect(spots()).toEqual([0, 1, 2, 3]);
+  press('ArrowLeft');
+  expect(spots()).toEqual([-3, -2, -1, 0]);
 });
 
 describe('换卡片', () => {
   test('点两侧的卡、点圆点、按左右键都能换，两头接着转；只有中间那张能点进去', () => {
     render(<Flow items={seven} />);
     expect(middle()).toBe('a');
-    expect(document.querySelectorAll('.v4-flow-info:not([inert])')).toHaveLength(1);
+    expect(card().querySelector('a')!.getAttribute('href')).toBe('https://github.com/someone/a');
+    expect(document.querySelectorAll('.v4-flow-card a')).toHaveLength(1);
     // 读屏只读中间那张
     expect(screen.getAllByRole('listitem')).toEqual([card()]);
     fireEvent.click(document.querySelectorAll('.v4-flow-card')[2]);
@@ -79,6 +83,42 @@ describe('换卡片', () => {
     expect(ring()).toBeTruthy();
   });
 
+  test('按住拖过去也能换，松手那一下不算点了旁边的卡；拖得太短不换', () => {
+    render(<Flow items={seven} />);
+    // jsdom 的 PointerEvent 不带坐标，拿鼠标事件顶
+    const drag = (from: number, to: number) => {
+      fireEvent(card(), new MouseEvent('pointerdown', { bubbles: true, clientX: from }));
+      fireEvent(card(), new MouseEvent('pointerup', { bubbles: true, clientX: to }));
+      fireEvent.click(document.querySelectorAll('.v4-flow-card')[3]);
+    };
+    drag(300, 200);
+    expect(middle()).toBe('b');
+    drag(200, 300);
+    expect(middle()).toBe('a');
+    drag(200, 210);
+    expect(middle()).toBe('d');
+  });
+
+  test('触控板横划：一下只换一张；上下滚不管', () => {
+    render(<Flow items={seven} />);
+    const wheel = (init: WheelEventInit) => { const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }); fireEvent(card(), e); return e.defaultPrevented; };
+    expect(wheel({ deltaY: 90, deltaX: 10 })).toBe(false);
+    expect([wheel({ deltaX: 30 }), middle()]).toEqual([true, 'a']);
+    wheel({ deltaX: 30 });
+    wheel({ deltaX: 200 });
+    expect(middle()).toBe('b');
+  });
+
+  test('换得最远时，露出来的几张都是本来就在两头等着的，不会从另一头飞过来', () => {
+    render(<Flow items={seven} />);
+    const shown = () => new Map([...document.querySelectorAll<HTMLElement>('.v4-flow-card:not(.off)')].map(li => [li, Number(li.style.getPropertyValue('--d'))]));
+    const before = shown();
+    fireEvent.click(screen.getByRole('button', { name: '第 4 个：d' }));
+    const after = shown();
+    expect([...after.values()].sort((a, b) => a - b)).toEqual([-3, -2, -1, 0, 1, 2, 3]);
+    for (const [li, d] of after) if (before.has(li)) expect(d).toBe(before.get(li)! - 3);
+  });
+
   test('只有一张时没有圆点和播放按钮', () => {
     render(<Flow items={seven.slice(0, 1)} />);
     expect(screen.queryByRole('button')).toBeNull();
@@ -86,16 +126,30 @@ describe('换卡片', () => {
   });
 });
 
-test('中间那张：名字链到 GitHub，写作者、类型、一句话、能做什么、总 Star、近几天新增；下面写简介是谁写的', () => {
+test('中间那张：名字链到 GitHub，写作者、类型、一句话、总 Star、近几天新增；下面写能做什么、简介是谁写的', () => {
   render(<Flow items={[make('tool', { uses: ['甲', '乙'] }), make('raw', { line: '', intro: '', kind: '', ai: null, stars: null, gain: null, daily: [] }), make('old', { ai: null, gain: -76 })]} />);
   const link = screen.getByRole('link', { name: 'tool' });
   expect([link.getAttribute('href'), link.getAttribute('title')]).toEqual(['https://github.com/someone/tool', 'tool 的介绍']);
-  expect(card().querySelector('.v4-flow-info')!.textContent).toBe('toolsomeone · 工具tool 的一句话甲乙2.3 万 Star近 3 天 +1,200');
+  const body = () => card().querySelector('.v4-flow-body')!.textContent;
+  const uses = () => [...document.querySelectorAll('.v4-flow-about li')].map(li => li.textContent);
+  expect([body(), uses()]).toEqual(['someone · 工具tooltool 的一句话2.3 万 Star近 3 天 +1,200', ['甲', '乙']]);
   expect(screen.getByText('简介由 Codex 写于 12.18')).toBeTruthy();
   press('ArrowRight');
-  expect(card().querySelector('.v4-flow-info')!.textContent).toBe('rawsomeone还没有简介');
+  expect([body(), uses()]).toEqual(['someoneraw还没有简介', []]);
+  expect(screen.getByRole('link', { name: '打开项目' }).getAttribute('href')).toBe('https://github.com/someone/raw');
   expect(screen.queryByText(/^简介/)).toBeNull();
   press('ArrowRight');
   expect(screen.getByText('简介是 GitHub 上的原文')).toBeTruthy();
-  expect(card().textContent).toContain('近 3 天 -76');
+  expect(body()).toContain('近 3 天 -76');
+});
+
+test('有封面用封面和它的颜色；没有用作者头像，头像也没有用首字母', () => {
+  const cover = { image: '/api/v4/discover/covers/someone/a?v=1', how: 'screen' as const, dark: true, bg: '#101820', bg2: '#101820', accent: '#3366ff', ratio: 2, whole: true, cut: false };
+  render(<Flow items={[make('a', { cover }), make('b', { avatar: '/api/v4/discover/avatars/someone' }), make('c')]} />);
+  expect([card().className, (card() as HTMLElement).dataset.how, card().querySelector('img')!.getAttribute('src')]).toEqual(['v4-flow-card on dark whole', 'screen', cover.image]);
+  expect((card() as HTMLElement).style.getPropertyValue('--bg')).toBe('#101820');
+  press('ArrowRight');
+  expect([(card() as HTMLElement).dataset.how, card().querySelector('img')!.getAttribute('src')]).toEqual(['logo', '/api/v4/discover/avatars/someone']);
+  press('ArrowRight');
+  expect(card().querySelector('.v4-flow-art')!.textContent).toBe('S');
 });

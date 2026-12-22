@@ -244,6 +244,25 @@ describe('GitHub 项目', () => {
     assert.equal((await call('bob', '/api/v4/discover/avatars/c')).status, 404);
   });
 
+  test('封面只给精选：图由平台给，换了图地址跟着换；颜色和铺法不认得的整个不要', async () => {
+    const look = { image: PNG.toString('base64'), how: 'screen', dark: true, bg: '#101820', bg2: '#101820', accent: '#3366ff', ratio: 2, whole: true, cut: false, rule: 'x', at: '2026-12-18T00:00:00Z' };
+    const covers = { 'a/b': look, 'c/d': { ...look, bg: 'red;background:url(//evil.example)' }, 'e/f': { ...look, how: '别的' }, 'g/h': { ...look, image: Buffer.from('<svg/>').toString('base64') } };
+    const save = (more: object = {}) => writeFile(file(), JSON.stringify({ boards: [board([good]), board(Object.keys(covers).map(source => ({ ...good, source })), '2026-12-18', 'picks')], covers: { ...covers, ...more } }));
+    const read = async () => ((await call('bob', '/api/v4/discover/projects')).body as { boards: { items: { cover: Body | null }[] }[] }).boards.map(b => b.items.map(i => i.cover));
+    await save();
+    const [[cover, ...bad], [plain]] = await read();
+    const { image, ...rest } = cover!;
+    assert.deepEqual(rest, { how: 'screen', dark: true, bg: '#101820', bg2: '#101820', accent: '#3366ff', ratio: 2, whole: true, cut: false });
+    assert.match(String(image), /^\/api\/v4\/discover\/covers\/a\/b\?v=[0-9a-f]{8}$/);
+    assert.deepEqual([bad, plain], [[null, null, null], null]);
+    const got = await call('bob', String(image));
+    assert.deepEqual([got.status, got.type], [200, 'image/png']);
+    assert.equal((await call(null, String(image))).status, 401);
+    assert.equal((await call('bob', '/api/v4/discover/covers/c/d')).status, 404);
+    await save({ 'a/b': { ...look, image: Buffer.concat([PNG, Buffer.from([1])]).toString('base64') } });
+    assert.notEqual((await read())[0][0]!.image, image);
+  });
+
   test('文件更新就换新的；新文件坏了继续给上次的并标出来，修好就恢复', async () => {
     const projects = createProjects(file());
     await writeFile(file(), JSON.stringify({ boards: [board([good])] }));

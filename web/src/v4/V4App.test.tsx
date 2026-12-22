@@ -716,7 +716,7 @@ describe('翻页、标签管理、GitHub 项目（issue #123）', () => {
   });
 
   test('GitHub Tidings：从地址进来，上面是精选，下面是两个榜', async () => {
-    const p = { source: 'a/tool', name: 'tool', url: 'https://github.com/a/tool', avatar: null, line: '一句话', intro: '中文简介', uses: [], kind: '', group: '写代码', stars: 23456, gain: 1200, daily: [], installs: null, skills: null, ai: null };
+    const p = { source: 'a/tool', name: 'tool', url: 'https://github.com/a/tool', avatar: null, cover: null, line: '一句话', intro: '中文简介', uses: [], kind: '', group: '写代码', stars: 23456, gain: 1200, daily: [], installs: null, skills: null, ai: null };
     override = c => (c.path === '/discover/projects' ? { body: { boards: [{ id: 'picks', day: '2026-12-20', items: [p] }, { id: 'd30', day: '2026-12-18', items: [p] }], failed: false } } : undefined);
     open('/v4/discover/github?tab=d30');
     expect(await screen.findByRole('region', { name: '精选项目' })).toBeTruthy();
