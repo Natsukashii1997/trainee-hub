@@ -13,7 +13,7 @@ export function sshArgs(home = HOME) {
     return m ? [[m[1], m[2].replace(/^(~|\$HOME)(?=\/)/, homedir())]] : [];
   }));
   if (!conf.DEPLOY_SSH || !conf.DEPLOY_KEY) throw new Error('deploy.env 里缺 DEPLOY_SSH 或 DEPLOY_KEY');
-  return ['-i', conf.DEPLOY_KEY, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', conf.DEPLOY_SSH];
+  return ['-i', conf.DEPLOY_KEY, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3', conf.DEPLOY_SSH];
 }
 
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

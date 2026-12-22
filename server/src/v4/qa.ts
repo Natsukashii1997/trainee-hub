@@ -165,7 +165,8 @@ export async function usage(pool: pg.Pool) {
 
 const listKeys = async (pool: pg.Pool) =>
   (await pool.query(
-    `select k.id, k.name, k.purpose, m.name as "createdBy", k.created_at as "createdAt", k.last_used_at as "lastUsedAt", k.revoked_at as "revokedAt"
+    `select k.id, k.name, k.purpose, m.name as "createdBy", k.created_at as "createdAt", k.last_used_at as "lastUsedAt", k.revoked_at as "revokedAt",
+            m.disabled_at is not null or not m.is_admin as "ownerGone"
        from agent_key k join member m on m.id = k.created_by order by k.revoked_at is not null, k.created_at desc limit 50`,
   )).rows;
 

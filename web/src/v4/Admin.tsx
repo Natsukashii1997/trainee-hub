@@ -204,10 +204,11 @@ function Keys() {
               {keys.map(k => (
                 <tr key={k.id}>
                   <td>{k.name}</td><td>{PURPOSE[k.purpose]}</td><td>{k.createdBy} · {fmtDateTime(k.createdAt)}</td><td>{k.lastUsedAt ? fmtDateTime(k.lastUsedAt) : '没用过'}</td>
-                  <td>{k.revokedAt ? '已停用' : (
+                  <td>{k.revokedAt ? '已停用' : <>
+                    {k.ownerGone && '已失效：生成的人不再是管理者 '}
                     <button type="button" className="v4-btn-s danger" disabled={busy} aria-label={`停用「${k.name}」的密钥`}
                       onClick={() => void act(async () => { const keys = await revokeAgentKey(k.id); load.setData(() => keys); return '已停用，立即失效'; })}>停用</button>
-                  )}</td>
+                  </>}</td>
                 </tr>
               ))}
             </tbody>

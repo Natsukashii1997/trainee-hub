@@ -1,14 +1,17 @@
 // 开公网前安全审查修掉的几处（issue #134）。连真测试库，写法同 resources.test.ts。
 import assert from 'node:assert/strict';
 import net, { type AddressInfo } from 'node:net';
-import type http from 'node:http';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import type pg from 'pg';
 import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
-import { createLimiter, createSlots, MAX_SENDS_EACH } from './limits.ts';
+import { createLimiter, createQueue, createSlots, MAX_SENDS_EACH } from './limits.ts';
+import { sendFile } from './resourceRoutes.ts';
 import { MAX_STORED } from './resources.ts';
 import { createSession, listMembers, SESSION_COOKIE, setDisabled, syncAdmins, upsertMember } from './session.ts';
 
@@ -92,24 +95,105 @@ test('文件加起来超过上限不收，没有文件的不受影响', async ()
   assert.equal((await call('bob', '/resources', 'POST', prompt())).status, 201);
 });
 
+/** 只发请求、不收内容；收到响应头就算占住了名额 */
+const hang = (method: string, path: string) => new Promise<net.Socket>(resolve => {
+  const s = net.connect(port, '127.0.0.1', () => s.write(`${method} /api/v4${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: ${cookies.alice}\r\nContent-Type: application/json\r\nContent-Length: ${method === 'POST' ? 2 : 0}\r\n\r\n${method === 'POST' ? '{}' : ''}`));
+  s.on('error', () => {});
+  s.once('readable', () => resolve(s));
+});
+
 test('下载：一个人挂住几个不收，后面的先回 503；断开就归还名额', async () => {
-  const id = (await call('alice', '/resources', 'POST', prompt())).body.resource.id;
-  // 大到系统缓冲区装不下，对方不收就发不完
-  await pool.query(`update resource_version set example_image = decode(repeat('00', 3 * 1024 * 1024), 'hex'), example_image_type = 'image/png' where resource_id = $1`, [id]);
-  const path = `/api/v4/resources/${id}/versions/1/image`;
-  const stuck = await Promise.all(Array.from({ length: MAX_SENDS_EACH }, () => new Promise<net.Socket>(resolve => {
-    const s = net.connect(port, '127.0.0.1', () => s.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: ${cookies.alice}\r\n\r\n`));
-    s.once('readable', () => resolve(s));
-  })));
-  assert.equal((await call('alice', path.slice(7))).status, 503);
+  // 用最大的 10 MB：系统缓冲区装不下，对方不收就发不完
+  const { rows } = await pool.query(`insert into resource (type, title, summary, author_name, owner_id) values ('skill', '大包', 'x', '成员alice', $1) returning id`, [ids.alice]);
+  await pool.query(
+    `with f as (select decode(repeat('00', 10485760), 'hex') as data),
+          v as (insert into resource_version (resource_id, no, content, created_by, package, package_name, package_size, package_sha256)
+                select $1, 1, '', $2, data, 'big.zip', 10485760, encode(sha256(data), 'hex') from f returning id)
+     update resource set current_version_id = (select id from v) where id = $1`, [rows[0].id, ids.alice]);
+  const path = `/resources/${rows[0].id}/download`;
+  const stuck = await Promise.all(Array.from({ length: MAX_SENDS_EACH }, () => hang('POST', path)));
+  assert.equal((await call('alice', path, 'POST', {})).status, 503);
   stuck.forEach(s => s.destroy());
   let status = 503;
-  for (let i = 0; i < 50 && status === 503; i++) {
+  for (let i = 0; i < 100 && status === 503; i++) {
     await new Promise(resolve => setTimeout(resolve, 20));
-    status = (await call('alice', path.slice(7))).status;
+    status = (await call('alice', path, 'POST', {})).status;
   }
   assert.equal(status, 200);
-  for (let i = 0; i < MAX_SENDS_EACH * 2; i++) assert.equal((await call('alice', path.slice(7))).status, 200);
+  for (let i = 0; i < MAX_SENDS_EACH * 2; i++) assert.equal((await call('alice', path, 'POST', {})).status, 200);
+});
+
+test('截图：一页几十张一起要，全部发出来，不因为名额变成坏图', async () => {
+  const id = (await call('alice', '/resources', 'POST', prompt())).body.resource.id;
+  await pool.query(`update resource_version set example_image = decode(repeat('00', 1024 * 1024), 'hex'), example_image_type = 'image/png' where resource_id = $1`, [id]);
+  const got = await Promise.all(Array.from({ length: 50 }, () => call('alice', `/resources/${id}/versions/1/image`)));
+  assert.deepEqual([...new Set(got.map(r => r.status))], [200]);
+});
+
+test('排队：空出来按先后给；一个人排太多、等太久、先走了都拿不到，也不占位置', async () => {
+  const never = new AbortController().signal;
+  const wait = createQueue(1, 1, 2, 60_000);
+  const first = (await wait('a', never))!;
+  const got: string[] = [];
+  const walker = new AbortController();
+  const gone = wait('a', walker.signal);
+  const second = wait('b', never).then(r => { got.push('b'); return r!; });
+  const third = wait('a', never).then(r => { got.push('a'); return r!; });
+  assert.equal(await wait('a', never), null);
+  walker.abort();
+  assert.equal(await gone, null);
+  assert.equal(await wait('c', walker.signal), null);
+  first();
+  first();
+  (await second)();
+  (await third)();
+  assert.deepEqual(got, ['b', 'a']);
+  assert.ok(await wait('c', never));
+  const hurry = createQueue(1, 1, 2, 10);
+  await hurry('a', never);
+  assert.equal(await hurry('b', never), null);
+});
+
+test('发文件：对方一直不收就断开', async () => {
+  let done = () => {};
+  const closed = new Promise<void>(resolve => { done = resolve; });
+  const s = http.createServer((_, res) => void sendFile(res, {}, Buffer.alloc(30 * 1024 * 1024), 200).then(done));
+  await new Promise<void>(resolve => s.listen(0, '127.0.0.1', resolve));
+  const lazy = net.connect((s.address() as AddressInfo).port, '127.0.0.1', () => lazy.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n'));
+  lazy.on('error', () => {});
+  await closed;
+  lazy.destroy();
+  s.close();
+});
+
+test('同一个人同时传两张大图，加起来超过上限的那张不收', async () => {
+  // bob 在上面已经存到离上限不到 3 MB
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(600 * 1024)]).toString('base64');
+  const { rows } = await pool.query<{ used: string }>('select sum(octet_length(example_image)) as used from resource_version where created_by = $1', [ids.bob]);
+  assert.ok(MAX_STORED - Number(rows[0].used) < 2 * 600 * 1024 + 16 && MAX_STORED - Number(rows[0].used) > 600 * 1024 + 8);
+  const both = await Promise.all([1, 2].map(() => call('bob', '/resources', 'POST', prompt({ exampleImage: png }))));
+  assert.deepEqual(both.map(r => r.status).sort(), [201, 413]);
+});
+
+test('后端启动时先按名单对齐管理者', async () => {
+  await pool.query('update member set is_admin = true where id = $1', [ids.bob]);
+  const env = {
+    PATH: process.env.PATH, DATABASE_URL: url, PORT: '0', FEISHU_APP_ID: 'cli_test', FEISHU_APP_SECRET: 'x', FEISHU_TENANT_KEY: 't',
+    FEISHU_REDIRECT_URI: 'http://127.0.0.1:5325/api/v4/auth/feishu/callback', FEISHU_ADMIN_OPEN_IDS: 'ou_admin,ou_boss',
+  };
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../index.ts', import.meta.url))], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let err = '';
+      child.stderr.on('data', d => { err += d; });
+      child.stdout.on('data', d => { if (String(d).includes('后端已启动')) resolve(); });
+      child.on('exit', code => reject(new Error(`没启动，退出码 ${code}：${err}`)));
+    });
+    const { rows } = await pool.query<{ open_id: string }>('select open_id as open_id from member where is_admin order by 1');
+    assert.deepEqual(rows.map(r => r.open_id), ['ou_admin', 'ou_boss']);
+  } finally {
+    child.kill();
+  }
 });
 
 test('名额按人算也按总数算，重复归还只算一次；限流到点清零，来源太多也拒绝', () => {
@@ -152,6 +236,7 @@ test('从名单里去掉的管理者：重启对齐后马上没权限，他生�
   const token = await newKey('boss');
   assert.equal((await call(null, '/agent/search?q=a', 'GET', undefined, bearer(token))).status, 200);
   await syncAdmins(pool, new Set(['ou_admin']));
+  assert.deepEqual((await call('admin', '/admin/agent-keys')).body.keys.filter((k: { ownerGone: boolean }) => k.ownerGone).map((k: { createdBy: string }) => k.createdBy), ['成员boss']);
   assert.equal((await call('boss', '/admin/agent-keys')).status, 403);
   assert.equal((await call(null, '/agent/search?q=a', 'GET', undefined, bearer(token))).status, 401);
   assert.equal((await call('admin', '/admin/agent-keys')).status, 200);

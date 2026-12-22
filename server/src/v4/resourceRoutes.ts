@@ -11,7 +11,7 @@ import {
 import { offsetOf, wordsOf } from './paging.ts';
 import type { Member } from './session.ts';
 import { downloadHeaders, parsePackage } from './skillPackage.ts';
-import { takeSendSlot, takeUploadSlot } from './limits.ts';
+import { takeSendSlot, takeUploadSlot, waitImageSlot } from './limits.ts';
 
 type Body = Record<string, unknown>;
 const bad = (message: string) => new ApiError(400, message);
@@ -82,11 +82,19 @@ async function listFilter(pool: pg.Pool, url: URL, limit: number) {
 /** 对方这么久一点都没收，就断开 */
 const SEND_IDLE_MS = 60_000;
 /** 等对方收完或断开才返回：名额要占到那时候 */
-async function sendFile(res: http.ServerResponse, headers: http.OutgoingHttpHeaders, data: Buffer) {
-  res.setTimeout(SEND_IDLE_MS, () => res.destroy());
+export async function sendFile(res: http.ServerResponse, headers: http.OutgoingHttpHeaders, data: Buffer, idleMs = SEND_IDLE_MS) {
+  res.setTimeout(idleMs, () => res.destroy());
   res.writeHead(200, headers);
   res.end(data);
   await finished(res).catch(() => {});
+}
+
+/** 对方断开连接时触发 */
+function leaving(res: http.ServerResponse): AbortSignal {
+  const left = new AbortController();
+  if (res.destroyed) left.abort();
+  res.once('close', () => left.abort());
+  return left.signal;
 }
 
 const ID = '([0-9a-f-]{36})';
@@ -128,10 +136,12 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
   const allow = (...methods: string[]) => {
     if (!methods.includes(method)) throw new ApiError(405, `只支持 ${methods.join('、')}`);
   };
-  // 带文件包的请求（新建、发版本）、发文件（下载、截图）先占名额，满了回 503
+  // 带文件包的请求（新建、发版本）、下载先占名额，满了回 503；截图满了排队等
   const upload = method === 'POST' && (name === 'list' || (name === 'action' && match[2] === 'versions'));
-  const sending = name === 'image' || (name === 'action' && match[2] === 'download');
-  const release = upload ? takeUploadSlot(member.id) : sending ? takeSendSlot(member.id) : () => {};
+  const release = upload ? takeUploadSlot(member.id)
+    : name === 'action' && match[2] === 'download' ? takeSendSlot(member.id)
+    : name === 'image' ? await waitImageSlot(member.id, leaving(res))
+    : () => {};
   if (!release) {
     send(res, 503, { error: upload ? '同时上传的太多，请稍后再试' : '同时下载的太多，请稍后再试' });
     return true;

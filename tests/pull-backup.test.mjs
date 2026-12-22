@@ -17,6 +17,10 @@ test('挑最新一份；没有、太旧都报错；奇怪的文件名不认', ()
   assert.equal(newest([line(30, 'daily-20261221-033000.dump'), line(3, DUMP), line(1, 'x; rm -rf.dump')].join('\n'), now), DUMP);
   assert.throws(() => newest('', now), /没有备份/);
   assert.throws(() => newest(line(72, DUMP), now), /72 小时前/);
+  const release = line(1, 'release-20261224-100000.dump');
+  assert.equal(newest([line(9, DUMP), release].join('\n'), now), 'release-20261224-100000.dump');
+  assert.throws(() => newest([line(72, DUMP), release].join('\n'), now), /72 小时前/);
+  assert.throws(() => newest(release, now), /没有每日备份/);
 });
 
 test('拉下来核对校验值，只有自己能读；拉过的跳过；传坏、读不出目录的不留；只留 30 份', () => {

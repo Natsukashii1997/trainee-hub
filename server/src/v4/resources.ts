@@ -123,6 +123,8 @@ async function currentImage(c: pg.PoolClient, resourceId: string): Promise<Examp
 export const MAX_STORED = 100 * 1024 * 1024;
 async function checkStored(c: pg.PoolClient, m: Member, adding: number) {
   if (!adding) return;
+  // 同一个人同时传的排队算，不然两个都按传之前的总量放行。no key：不和别处引用成员的外键检查互相等
+  await c.query('select 1 from member where id = $1 for no key update', [m.id]);
   const { rows } = await c.query<{ used: string }>(
     'select coalesce(sum(coalesce(package_size, 0) + coalesce(octet_length(example_image), 0)), 0) as used from resource_version where created_by = $1', [m.id]);
   if (Number(rows[0].used) + adding > MAX_STORED) throw new ApiError(413, '你上传的文件加起来超过 100 MB 了，请联系管理者');
