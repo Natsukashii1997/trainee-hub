@@ -54,14 +54,3 @@ export function isoWeek(iso: string): number {
   const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
   return 1 + Math.round(((d.getTime() - firstThu.getTime()) / 86400000 - 3 + ((firstThu.getUTCDay() + 6) % 7)) / 7);
 }
-
-/** 按时间分组用的名字：今天 / 本周 / 本月 / 11 月 / 2025 年 11 月（一周从周一算） */
-export function fmtSince(iso: string, nowIso: string): string {
-  const p = parts(iso);
-  const n = parts(nowIso);
-  const days = dayIndex(n) - dayIndex(p);
-  if (days <= 0) return '今天';
-  if (days <= (n.wd + 6) % 7) return '本周';
-  if (p.y !== n.y) return `${p.y} 年 ${p.mo} 月`;
-  return p.mo === n.mo ? '本月' : `${p.mo} 月`;
-}

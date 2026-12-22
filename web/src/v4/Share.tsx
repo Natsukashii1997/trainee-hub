@@ -1,9 +1,8 @@
 // v4 分享页（PRD v4.0 第 4.2 节，issue #114、#140）：按类型、用途标签、关键词找资源。条件都在地址里，能分享、能后退。
-// 列表是交错瀑布流，按上架时间分组；搜索结果按相关度排，不分组。
+// 列表是一整片交错瀑布流，新上架的在前，不按时间分段、不显示日期；搜索结果按相关度排。
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fetchResources, fetchTags, type ResourceSummary } from './api';
-import { fmtSince } from '../lib/time';
+import { fetchResources, fetchTags } from './api';
 import { paintsOf } from './cover';
 import { Masonry } from './Masonry';
 import { Empty, Loaded, More } from './parts';
@@ -11,30 +10,6 @@ import { useLoad, usePages } from './session';
 import ShareCard from './ShareCard';
 
 const TYPES = [['', '全部'], ['prompt', 'Prompt'], ['skill', 'Skill']] as const;
-
-/** 一组至少放这么多，四列才铺得满、不留空洞 */
-const GROUP_MIN = 8;
-/**
- * 按上架时间分组（列表已经倒序）。前一组太少就把后面的并进来，名字跟着变宽：
- * 今天并进本周叫「本周」，再并进本月叫「本月」；跨了月的，第一组叫「最近」，后面的写起止（9 月 – 11 月），
- * 从本周、本月起头的叫「更早」。名字不会重复。
- */
-export function groupsOf(rows: ResourceSummary[], now: string): { name: string; rows: ResourceSummary[] }[] {
-  const groups: { name: string; rows: ResourceSummary[]; first: string; last: string }[] = [];
-  for (const r of rows) {
-    const since = fmtSince(r.publishedAt ?? r.updatedAt, now);
-    const g = groups.at(-1);
-    if (g && since === g.last) g.rows.push(r);
-    else if (g && g.rows.length < GROUP_MIN) {
-      g.rows.push(r);
-      g.last = since;
-      if (since === '本周' || since === '本月') g.name = since;
-      else if (groups.length === 1) g.name = '最近';
-      else g.name = /^本/.test(g.first) ? '更早' : `${since} – ${g.first}`;
-    } else groups.push({ name: since, rows: [r], first: since, last: since });
-  }
-  return groups;
-}
 
 export default function Share() {
   const [params, setParams] = useSearchParams();
@@ -91,15 +66,10 @@ export default function Share() {
             ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => setParams({})}>清空条件</button>}>没有符合条件的资源。</Empty>
             : <Empty action={<Link className="v4-btn-s primary" to="/v4/share/new">上传第一个</Link>}>还没有人分享。</Empty>
         ) : (
-          <div aria-busy={load.loading}>
-            {(q ? [{ name: '', rows }] : groupsOf(rows, new Date().toISOString())).map(g => (
-              <section key={g.rows[0].id} className="v4-group" aria-label={g.name || '搜索结果'}>
-                <h2 className={g.name ? 'v4-group-name' : 'v4-hidden'}>{g.name || '搜索结果'}</h2>
-                <Masonry>
-                  {g.rows.map(r => <ShareCard key={r.id} resource={r} paint={paints.get(r.id)!} onFavorite={on => load.setRow(r.id, { favorited: on })} />)}
-                </Masonry>
-              </section>
-            ))}
+          <div className="v4-wall" aria-busy={load.loading}>
+            <Masonry>
+              {rows.map(r => <ShareCard key={r.id} resource={r} paint={paints.get(r.id)!} onFavorite={on => load.setRow(r.id, { favorited: on })} />)}
+            </Masonry>
             <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
           </div>
         )}

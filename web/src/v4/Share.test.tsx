@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ResourceSummary } from './api';
 import { FavoriteButton, TakeButton } from './parts';
 import { V4Provider } from './session';
-import Share, { groupsOf } from './Share';
+import Share from './Share';
 
 const make = (over: Partial<ResourceSummary> = {}): ResourceSummary => ({
   id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
@@ -28,7 +28,7 @@ beforeEach(() => {
     return new Response(JSON.stringify({ ok: true }));
   }));
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const open = (path = '/v4/share') => render(<MemoryRouter initialEntries={[path]}><V4Provider><Share /></V4Provider></MemoryRouter>);
 
@@ -81,42 +81,30 @@ describe('瀑布流卡片（issue #140）', () => {
     expect(card.dataset.paint).toBeTruthy();
   });
 
-  test('分组：满 8 个另起一组，不满就把后面的并进来、名字变宽；搜索结果不分组', async () => {
-    const now = '2026-12-22T04:00:00Z'; // 周二
-    const at = (iso: string, n: number) => Array.from({ length: n }, (_, i) => make({ id: `${iso}-${i}`, publishedAt: iso }));
-    const names = (rows: ResourceSummary[]) => groupsOf(rows, now).map(g => `${g.name} ${g.rows.length}`);
-    const today = '2026-12-22T01:00:00Z';
-    const monday = '2026-12-21T01:00:00Z';
-    const early = '2026-12-02T01:00:00Z';
-    const november = '2026-11-20T01:00:00Z';
-    expect(names([...at(today, 8), ...at(monday, 2), ...at(early, 1)])).toEqual(['今天 8', '本月 3']);
-    expect(names([...at(today, 2), ...at(monday, 6), ...at(november, 1)])).toEqual(['本周 8', '11 月 1']);
-    expect(names([...at(today, 2), ...at(november, 3)])).toEqual(['最近 5']);
-    // 每个月都不满 8 个：只有第一组叫「最近」，后面的写起止，不重名
-    const month = (m: number, n: number) => at(`2026-${String(m).padStart(2, '0')}-20T01:00:00Z`, n);
-    expect(names([...at(today, 2), ...month(11, 6), ...month(10, 2), ...month(9, 1)])).toEqual(['最近 8', '9 月 – 10 月 3']);
-    expect(names([...at(today, 8), ...month(11, 3), ...month(10, 6), ...month(9, 2), ...month(8, 1)])).toEqual(['今天 8', '10 月 – 11 月 9', '8 月 – 9 月 3']);
-    expect(names([...at(today, 8), ...at(monday, 2), ...month(11, 6), ...month(10, 1)])).toEqual(['今天 8', '更早 8', '10 月 1']);
-    store = [make()];
-    open('/v4/share?q=周报');
-    await screen.findByRole('article');
-    expect(screen.getByRole('region', { name: '搜索结果' }).textContent).not.toMatch(/最近|今天|本月/);
+  test('不同日期上架的排在同一片里，不分段、不显示日期', async () => {
+    store = ['2026-12-22', '2026-12-02', '2025-11-20'].map((d, i) => make({ id: `r${i}`, title: `第${i}个`, publishedAt: `${d}T01:00:00Z` }));
+    const { container } = open();
+    const cards = await screen.findAllByRole('article');
+    expect(cards.map(c => within(c).getByRole('heading').textContent)).toEqual(['Prompt 第0个', 'Prompt 第1个', 'Prompt 第2个']);
+    expect(new Set(cards.map(c => c.closest('.v4-masonry'))).size).toBe(1);
+    expect(screen.getAllByRole('heading').map(h => h.tagName)).toEqual(['H1', 'H2', 'H2', 'H2']);
+    expect(container.textContent).not.toMatch(/今天|本周|本月|最近|更早|\d+ 月|202[56]/);
   });
-});
 
-test('加载更多让最后一组改了名，已经在页面上的卡片不重建', async () => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T04:00:00Z') });
-  const all = [make({ publishedAt: '2026-12-22T01:00:00Z' }), make({ id: 'r2', title: '第二个', publishedAt: '2026-12-21T01:00:00Z' })];
-  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-    if (!input.includes('/resources')) return new Response(JSON.stringify({ tags: [], me: null }));
-    return new Response(JSON.stringify({ resources: input.includes('offset') ? all.slice(1) : all.slice(0, 1), total: 2 }));
-  }));
-  open();
-  const card = await screen.findByRole('article');
-  expect(screen.getByRole('region', { name: '今天' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /加载更多/ }));
-  expect(await screen.findByRole('region', { name: '本周' })).toBeTruthy();
-  expect(screen.getAllByRole('article')[0]).toBe(card);
+  test('加载更多接在同一片后面，已经在页面上的卡片不重建', async () => {
+    const all = [make(), make({ id: 'r2', title: '第二个', publishedAt: '2026-11-21T01:00:00Z' })];
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (!input.includes('/resources')) return new Response(JSON.stringify({ tags: [], me: null }));
+      return new Response(JSON.stringify({ resources: input.includes('offset') ? all.slice(1) : all.slice(0, 1), total: 2 }));
+    }));
+    open();
+    const card = await screen.findByRole('article');
+    fireEvent.click(screen.getByRole('button', { name: /加载更多/ }));
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2));
+    const [first, second] = screen.getAllByRole('article');
+    expect(first).toBe(card);
+    expect(second.closest('.v4-masonry')).toBe(card.closest('.v4-masonry'));
+  });
 });
 
 describe('取用和收藏按钮', () => {

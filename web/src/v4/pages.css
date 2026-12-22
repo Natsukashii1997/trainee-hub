@@ -193,10 +193,7 @@ textarea.v4-input { display: block; resize: vertical; }
 .v4-uses button:hover { color: var(--v4-blue); }
 .v4-uses button[aria-pressed="true"] { color: var(--v4-blue); font-weight: 600; }
 
-.v4-group { margin-top: 24px; }
-.v4-group + .v4-group { margin-top: 44px; }
-.v4-group-name { margin-bottom: 12px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--v4-title); }
-
+.v4-wall { margin-top: 24px; }
 .v4-masonry { position: relative; }
 .v4-masonry > * { position: absolute; left: 0; top: 0; width: calc((100% - 48px) / 4); }
 
@@ -226,7 +223,7 @@ textarea.v4-input { display: block; resize: vertical; }
 
 .v4-tile-cap { position: absolute; inset: auto 0 0; isolation: isolate; padding: 44px 18px 16px; pointer-events: none; }
 .v4-tile-cap::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(var(--cap) / 0.96), rgb(var(--cap) / 0.86) 55%, transparent); }
-.v4-tile:not([data-paint]) .v4-tile-cap::before { background: linear-gradient(to top, rgb(var(--cap) / 0.9), rgb(var(--cap) / 0.74) 65%, transparent); backdrop-filter: blur(14px); mask-image: linear-gradient(to top, #000 62%, transparent); }
+.v4-tile:not([data-paint]) .v4-tile-cap::before { background: linear-gradient(to top, rgb(var(--cap)) 12px, rgb(var(--cap) / 0.86) 28px, rgb(var(--cap) / 0.74) 65%, transparent); backdrop-filter: blur(14px); mask-image: linear-gradient(to top, #000 62%, transparent); }
 .v4-tile-title { font-size: 16px; line-height: 23px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .v4-tile-title a:focus-visible { outline: none; }
 .v4-tile-hit { position: absolute; inset: 0; }
