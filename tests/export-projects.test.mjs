@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '../scripts/export-projects.mjs');
@@ -26,6 +26,21 @@ const CODE = {
     import { readJson } from '../store.js';
     export const readProfile = (data, id) => readJson(join(data, 'profiles', id + '.json'));
     export const shownGenerated = p => p?.generated ?? null;`,
+  'src/web/project-card.js': 'export const dailySeries = (weeks, day) => [day, ...weeks];',
+  'src/boards/skills.js': `
+    import { join } from 'node:path';
+    import { readJson } from '../store.js';
+    export const readSkillsBoard = data => readJson(join(data, 'skills.json'));`,
+  'src/listed.js': `export const knownProjects = () => new Map([[3, { id: 3, fullName: 'X/Find', ownerId: 33 }]]);`,
+  'src/categories/index.js': `export const readCategories = () => ({ get: ({ fullName }) => (fullName === 'y/more' ? { id: 4 } : null) });`,
+  'src/map-limit.js': 'export const mapLimit = (items, n, fn) => Promise.all(items.map(fn));',
+  // 替掉联网：头像站给「img:编号」；问编号的接口只认得 y
+  'fetch.mjs': `globalThis.fetch = async url => {
+    if (process.env.OFFLINE) throw new Error('连不上');
+    if (url === 'https://api.github.com/users/y') return Response.json({ id: 44 });
+    const id = url.match(/^https:\\/\\/avatars\\.githubusercontent\\.com\\/u\\/(\\d+)\\?/)?.[1];
+    return id ? new Response('img:' + id) : new Response('', { status: 404 });
+  };`,
 };
 
 /** 搭一份仿的 github-tidings，返回写文件和导出两个函数 */
@@ -43,35 +58,85 @@ function setup(t) {
   mkdirSync(join(tidings, 'data'));
   const db = new DatabaseSync(join(tidings, 'data/center.db'));
   db.exec(`create table pick_tags(id integer primary key, name text, sort integer);
-    create table pick_pool(project_id integer primary key, total integer, updated_at text);
+    create table pick_pool(project_id integer primary key, total integer, owner_id integer, updated_at text);
     create table picks(tag_id integer, slot integer, project_id integer, full_name text);
     insert into pick_tags values (1, '编程技能', 1);
-    insert into pick_pool values (7, 5000, '2026-12-20T17:00:00Z');
+    insert into pick_pool values (7, 5000, 77, '2026-12-20T17:00:00Z');
     insert into picks values (1, 1, 7, 'c/pick');`);
   db.close();
   return {
     write,
     async exportAll(env = {}) {
-      await run(process.execPath, [SCRIPT], { env: { ...process.env, TIDINGS_DIR: tidings, TRAINEE_HUB_HOME: home, ...env } });
-      const { boards, ...rest } = JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'));
-      return { ...rest, boards: Object.fromEntries(boards.map(b => [b.id, b])) };
+      await run(process.execPath, ['--import', pathToFileURL(join(tidings, 'fetch.mjs')).href, SCRIPT], { env: { ...process.env, TIDINGS_DIR: tidings, TRAINEE_HUB_HOME: home, ...env } });
+      const { boards, avatars } = JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'));
+      return {
+        boards: Object.fromEntries(boards.map(b => [b.id, b])),
+        avatars: Object.fromEntries(Object.entries(avatars).map(([owner, image]) => [owner, Buffer.from(image, 'base64').toString()])),
+      };
     },
   };
 }
 const profile = (line, more = {}) => ({ description: 'English', generated: { line, what: `${line}的介绍`, ai: { by: 'codex', at: '2026-12-18T02:00:00Z' }, ...more } });
 
-test('涨星榜和精选：带上简介、星数、分类和简介出处；没有中文简介就用 GitHub 上的描述', async t => {
+test('涨星榜和精选：带上简介、用途、星数、分类和简介出处；没有中文简介就用 GitHub 上的描述', async t => {
   const { write, exportAll } = setup(t);
-  write('data/profiles/1.json', profile('一个工具'));
+  write('data/profiles/1.json', profile('一个工具', { type: 'Agent', use: ['甲', '乙', '丙', '丁'] }));
   write('data/profiles/2.json', { description: 'Only English' });
-  write('data/snapshots/d7/2026-12-18.json', { statDay: '2026-12-18', entries: [{ fullName: 'a/tool', projectId: 1, gain: 300, total: 9000 }, { fullName: 'b/raw', projectId: 2, gain: 200, total: 800 }] });
-  const { boards } = await exportAll();
+  // 精选那个是早先写的，没记是哪个 AI
+  write('data/profiles/7.json', { generated: { line: '早先写的', at: '2026-11-03T02:00:00Z' } });
+  write('data/raw/1.json', [5, null, 7]);
+  write('data/raw/owner.json', { owner: { id: 11 } });
+  write('data/snapshots/d7/2026-12-18.json', { statDay: '2026-12-18', entries: [
+    { fullName: 'A/tool', projectId: 1, gain: 300, total: 9000, evidence: { history: { path: 'raw/1.json' }, project: { path: 'raw/owner.json' } } },
+    { fullName: 'b/raw', projectId: 2, gain: 200, total: 800 },
+  ] });
+  const { boards, avatars } = await exportAll();
   assert.equal(boards.d7.day, '2026-12-18');
-  assert.deepEqual(boards.d7.items.map(i => [i.gain, i.stars, i.intro, i.ai]), [
-    [300, 9000, '一个工具的介绍', { by: 'Codex', at: '2026-12-18T02:00:00Z' }],
-    [200, 800, 'Only English', null],
+  assert.deepEqual(boards.d7.items, [
+    { source: 'A/tool', line: '一个工具', intro: '一个工具的介绍', uses: ['甲', '乙', '丙'], kind: 'Agent', gain: 300, stars: 9000, daily: ['2026-12-18', 5, null, 7], ai: { by: 'Codex', at: '2026-12-18T02:00:00Z' } },
+    { source: 'b/raw', line: 'Only English', intro: 'Only English', uses: [], kind: '', gain: 200, stars: 800, daily: [], ai: null },
   ]);
   // 更新时间按北京时间算是第二天
   assert.equal(boards.picks.day, '2026-12-21');
-  assert.deepEqual(boards.picks.items.map(i => [i.group, i.stars]), [['编程技能', 5000]]);
+  assert.deepEqual(boards.picks.items.map(i => [i.group, i.stars, i.daily, i.gain, i.ai]), [['编程技能', 5000, [], null, { by: 'AI', at: '2026-11-03T02:00:00Z' }]]);
+  // 编号本地有就直接取；问不到编号的（b）空着
+  assert.deepEqual(avatars, { a: 'img:11', c: 'img:77' });
+});
+
+test('精选的每日新增：用每天的总 Star 相减，缺的几天摊平，只看最近 30 天', async t => {
+  const { write, exportAll } = setup(t);
+  const day = (d, total) => write(`data/snapshots/history/${d}.json`, { entries: total === null ? [] : [{ id: 7, total }] });
+  day('2026-11-01', 1);
+  day('2026-12-15', 1000);
+  day('2026-12-16', 1010);
+  // 17 日没存；18 日存了但这个项目不在前 100
+  day('2026-12-18', null);
+  day('2026-12-19', 1100);
+  assert.deepEqual((await exportAll()).boards.picks.items.map(i => [i.daily, i.gain]), [[[10, 30, 30, 30], 100]]);
+});
+
+test('历史榜：带上 Skill 名和安装量；在 GitHub 上的才取头像，断网时用上一次的', async t => {
+  const { write, exportAll } = setup(t);
+  write('data/profiles/3.json', profile('找技能'));
+  write('data/skills.json', { day: '2026-12-20', entries: [
+    { skill: 'find', source: 'x/find', repo: 'x/find', installs: 90, count: 1 }, { skill: 'more', source: 'y/more', repo: 'y/more', installs: 80, count: 3 },
+    { skill: 'alias', source: 'sentry/dev', repo: 'sentry/dev', installs: 70, count: 1 }, { skill: 'lark-doc', source: 'open.feishu.cn', repo: null, installs: 60, count: 28 },
+  ] });
+  const first = await exportAll();
+  assert.deepEqual(first.boards.skills.items.map(i => [i.source, i.name, i.installs, i.skills, i.line]), [
+    ['x/find', 'find', 90, 1, '找技能'], ['y/more', 'more', 80, 3, ''], ['sentry/dev', 'alias', 70, 1, ''], ['open.feishu.cn', 'lark-doc', 60, 28, ''],
+  ]);
+  assert.deepEqual(first.avatars, { x: 'img:33', y: 'img:44', c: 'img:77' });
+  assert.deepEqual((await exportAll({ OFFLINE: '1' })).avatars, first.avatars);
+});
+
+test('成人内容不放进来，不管写在名字、描述还是中文简介里', async t => {
+  const { write, exportAll } = setup(t);
+  write('data/profiles/1.json', profile('正常工具'));
+  write('data/profiles/2.json', profile('聚合客户端', { tag: '成人内容' }));
+  write('data/profiles/3.json', { description: 'An NSFW gallery' });
+  write('data/snapshots/d30/2026-12-18.json', { statDay: '2026-12-18', entries: [['a/ok', 1], ['b/x', 2], ['c/y', 3], ['d/Hentai-Park', 4]].map(([fullName, projectId]) => ({ fullName, projectId, gain: 1, total: 2 })) });
+  const { boards, avatars } = await exportAll();
+  assert.deepEqual(boards.d30.items.map(i => i.source), ['a/ok']);
+  assert.ok(!('b' in avatars));
 });

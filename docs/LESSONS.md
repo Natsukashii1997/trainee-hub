@@ -111,3 +111,11 @@
 - 正确做法：定时任务里连外面的那一步，连不上就等一会儿再试几次；命令本身失败的不重试。
 - 证据：`scripts/server.mjs` 的 `ssh()`；`~/Library/Application Support/trainee-hub/logs/projects.log` 2026-12-22 01:22（UTC）那次。
 - 升级：〔提醒〕未升级。
+
+## L-11 GitHub 头像站按用户名取，查不到也返回 200 和一张默认图（2026-12-22）
+
+- 现象：用 `https://avatars.githubusercontent.com/<用户名>` 取头像，microsoft、vercel-labs、stablyai 和一个不存在的用户拿到的是同一张 5065 字节的默认图，状态码都是 200，看不出错。
+- 根因：头像站只认数字编号，按名字取只对一部分用户有效；`https://github.com/<用户名>.png` 会跳到对的地址，但 `github.com` 在没有代理的环境里连不上（定时任务里没有代理，Node 的 fetch 也不走代理变量）。
+- 正确做法：按编号取 `https://avatars.githubusercontent.com/u/<编号>`；没有编号先问 `https://api.github.com/users/<用户名>`（不登录每小时 60 次）。取完比一下有没有几张一模一样的。
+- 证据：`scripts/export-projects.mjs` 的 `avatars()`；2026-12-22 直连实测，79 个头像没有重复的。
+- 升级：〔提醒〕未升级。

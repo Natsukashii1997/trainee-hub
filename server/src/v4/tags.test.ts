@@ -52,7 +52,7 @@ after(async () => {
 });
 
 type Body = Record<string, unknown>;
-async function call(who: string | null, path: string, method = 'GET', body?: unknown): Promise<{ status: number; body: Body }> {
+async function call(who: string | null, path: string, method = 'GET', body?: unknown): Promise<{ status: number; type: string; body: Body }> {
   const server = createApp(pool, { feishu: { config: null }, projects: createProjects(join(dir, 'projects.json')) });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -61,7 +61,8 @@ async function call(who: string | null, path: string, method = 'GET', body?: unk
     if (who) headers.cookie = cookies[who];
     if (body !== undefined) headers['content-type'] = 'application/json';
     const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    return { status: res.status, body: (await res.json()) as Body };
+    const type = res.headers.get('content-type') ?? '';
+    return { status: res.status, type, body: (type.startsWith('application/json') ? await res.json() : {}) as Body };
   } finally {
     server.close();
   }
@@ -205,20 +206,42 @@ describe('搜索和翻页', () => {
 
 describe('GitHub 项目', () => {
   const file = () => join(dir, 'projects.json');
-  const board = (items: unknown[], day = '2026-12-18') => ({ id: 'd1', day, items });
-  const good = { repo: 'a/b', intro: '简介', lang: 'Rust', stars: 10, gain: 3, ai: { by: 'Codex', at: '2026-12-18T00:00:00Z' } };
+  const board = (items: unknown[], day = '2026-12-18', id = 'd7') => ({ id, day, items });
+  const good = { source: 'a/b', line: '一句话', uses: ['甲', '乙', '丙', '丁'], stars: 10, gain: 3, daily: [1, null, 2], ai: { by: 'Codex', at: '2026-12-18T00:00:00Z' } };
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]);
 
   test('没有文件是空的，不算出错；要登录才能看', async () => {
     assert.equal((await call(null, '/api/v4/discover/projects')).status, 401);
+    assert.equal((await call(null, '/api/v4/discover/avatars/a')).status, 401);
     assert.deepEqual((await call('bob', '/api/v4/discover/projects')).body, { boards: [], failed: false });
   });
 
   test('只收认得的榜和像仓库名的项目，链接自己拼；缺的字段给空', async () => {
-    await writeFile(file(), JSON.stringify({ boards: [board([good, { repo: 'javascript:alert(1)' }, { repo: 'c/d', url: 'https://evil.example' }]), { id: '别的', day: '2026-12-18', items: [good] }] }));
+    await writeFile(file(), JSON.stringify({ boards: [
+      board([{ source: 'x/find', name: 'find-skills', installs: 90, skills: 2 }, { source: 'open.feishu.cn', name: 'lark-doc' }, { source: 'javascript:alert(1)' }], '2026-12-20', 'skills'),
+      board([good, { source: 'javascript:alert(1)' }, { source: 'open.feishu.cn' }, { source: 'c/d', url: 'https://evil.example' }]), board([good], '2026-12-18', '别的'),
+    ] }));
     const r = (await call('bob', '/api/v4/discover/projects')).body as { boards: { id: string; items: Body[] }[] };
-    assert.deepEqual(r.boards.map(b => b.id), ['d1']);
-    assert.deepEqual(r.boards[0].items.map(i => i.url), ['https://github.com/a/b', 'https://github.com/c/d']);
-    assert.deepEqual([r.boards[0].items[1].stars, r.boards[0].items[1].ai], [null, null]);
+    assert.deepEqual(r.boards.map(b => [b.id, ...b.items.map(i => [i.name, i.url])]), [
+      ['d7', ['b', 'https://github.com/a/b'], ['d', 'https://github.com/c/d']],
+      ['skills', ['find-skills', 'https://www.skills.sh/x/find'], ['lark-doc', 'https://www.skills.sh/site/open.feishu.cn']],
+    ]);
+    const [full, bare] = r.boards[0].items;
+    assert.deepEqual([full.uses, full.daily], [['甲', '乙', '丙'], [1, null, 2]]);
+    assert.deepEqual([bare.stars, bare.ai, bare.avatar, bare.daily], [null, null, null, []]);
+  });
+
+  test('头像由平台给：只认图片，没有的不给地址', async () => {
+    const avatars = { a: PNG.toString('base64'), c: Buffer.from('<svg onload="alert(1)"/>').toString('base64') };
+    await writeFile(file(), JSON.stringify({ boards: [board([{ ...good, source: 'A/b' }, { ...good, source: 'c/d' }])], avatars }));
+    // 页面打开着、服务刚重启时会先要头像
+    const projects = createProjects(file());
+    assert.deepEqual(await Promise.all([projects.avatar('a'), projects.avatar('a')]).then(r => r.map(i => i?.type)), ['image/png', 'image/png']);
+    const { boards } = (await call('bob', '/api/v4/discover/projects')).body as { boards: { items: Body[] }[] };
+    assert.deepEqual(boards[0].items.map(i => i.avatar), ['/api/v4/discover/avatars/a', null]);
+    const image = await call('bob', '/api/v4/discover/avatars/a');
+    assert.deepEqual([image.status, image.type], [200, 'image/png']);
+    assert.equal((await call('bob', '/api/v4/discover/avatars/c')).status, 404);
   });
 
   test('文件更新就换新的；新文件坏了继续给上次的并标出来，修好就恢复', async () => {

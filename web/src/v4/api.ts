@@ -155,12 +155,14 @@ export interface NewsEvent extends NewsItem { story: { url: string; sources: num
 export interface Feed<T> { data: T | null; checkedAt: string | null; failed: boolean }
 export const fetchNews = () => json<{ selected: Feed<NewsEvent[]> }>('/discover/news');
 
+/** GitHub Tidings 上的一个项目；字段含义见 server/src/v4/projects.ts */
 export interface Project {
-  repo: string; url: string; intro: string; lang: string; stars: number | null; gain: number | null; heat: number | null; group: string;
+  source: string; name: string; url: string; avatar: string | null; line: string; intro: string; uses: string[]; kind: string; group: string;
+  stars: number | null; gain: number | null; daily: (number | null)[]; installs: number | null; skills: number | null;
   /** 简介由哪个 AI、什么时候写的；GitHub 上的原描述为 null */
   ai: { by: string; at: string } | null;
 }
-export type BoardId = 'd1' | 'd7' | 'd30' | 'hot' | 'picks';
+export type BoardId = 'picks' | 'd7' | 'd30' | 'skills';
 export interface Board { id: BoardId; day: string; items: Project[] }
 /** failed：最新的数据文件读不了，boards 是上次的 */
 export const fetchProjects = () => json<{ boards: Board[]; failed: boolean }>('/discover/projects');
