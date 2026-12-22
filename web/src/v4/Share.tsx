@@ -1,6 +1,6 @@
 // v4 分享页（PRD v4.0 第 4.2 节，issue #114、#140）：按类型、用途标签、关键词找资源。条件都在地址里，能分享、能后退。
 // 列表是一整片交错瀑布流，新上架的在前，不按时间分段、不显示日期；搜索结果按相关度排。
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchResources, fetchTags } from './api';
 import { paintsOf } from './cover';
@@ -17,6 +17,7 @@ export default function Share() {
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
   const [text, setText] = useState(q);
+  const box = useRef<HTMLInputElement>(null);
   useEffect(() => setText(q), [q]);
   const load = usePages(offset => fetchResources({ type, tag, q }, offset), [type, tag, q]);
   // 标签没取到不挡着看列表
@@ -30,7 +31,8 @@ export default function Share() {
   });
   const search = (e: FormEvent) => {
     e.preventDefault();
-    set('q', text.trim());
+    if (!text && !q) box.current?.focus(); // 还没展开：点图标就是要输字
+    else set('q', text.trim());
   };
   const rows = load.data?.rows ?? [];
   const paints = new Map(paintsOf(rows.map(r => (r.exampleImage ? null : r.id))).map((p, i) => [rows[i].id, p]));
@@ -47,11 +49,11 @@ export default function Share() {
           ))}
         </div>
         <p className="v4-bar-count">{load.data && `共 ${load.data.total} 个`}</p>
-        <form className="v4-bar-find" role="search" onSubmit={search}>
-          <button type="submit" aria-label="搜索">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4.5 4.5" /></svg>
+        <form className={`v4-bar-find${text || q ? ' open' : ''}`} role="search" onSubmit={search}>
+          <input ref={box} type="search" aria-label="搜索资源" placeholder="搜标题、正文、作者" maxLength={100} value={text} onChange={e => setText(e.target.value)} />
+          <button type="submit" aria-label="搜索" title="搜索">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4.5 4.5" /></svg>
           </button>
-          <input type="search" aria-label="搜索资源" placeholder="搜标题、正文、作者" maxLength={100} value={text} onChange={e => setText(e.target.value)} />
         </form>
       </div>
       <div className="v4-uses" role="group" aria-label="用途标签">

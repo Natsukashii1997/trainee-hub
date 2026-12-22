@@ -42,6 +42,27 @@ describe('分享页', () => {
     expect((await screen.findByRole('link', { name: '上传第一个' })).getAttribute('href')).toBe('/v4/share/new');
   });
 
+  test('搜索平时收成图标：点一下去输字，搜着的时候一直展开，清空再点就取消搜索', async () => {
+    store = [make()];
+    open();
+    await screen.findByRole('article');
+    const box = screen.getByLabelText('搜索资源');
+    const icon = screen.getByRole('button', { name: '搜索' });
+    const opened = () => screen.getByRole('search').classList.contains('open');
+    const asked = calls.length;
+    fireEvent.click(icon);
+    expect(document.activeElement).toBe(box);
+    expect(calls.length).toBe(asked);
+    fireEvent.change(box, { target: { value: ' 周报 ' } });
+    fireEvent.click(icon);
+    await waitFor(() => expect(calls.at(-1)).toBe('GET /resources?q=周报'));
+    fireEvent.change(box, { target: { value: '' } });
+    expect(opened()).toBe(true);
+    fireEvent.click(icon);
+    await waitFor(() => expect(opened()).toBe(false));
+    expect(calls.at(-1)).toBe('GET /resources');
+  });
+
   test('卡片：标题进详情，能取用、填表、收藏，带作者、标签和帮到几人', async () => {
     store = [make({ fillable: true }), make({ id: 'r2', type: 'skill', title: '数据清洗包', example: '', helpCount: 0 })];
     open();
