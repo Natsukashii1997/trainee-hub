@@ -206,11 +206,11 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
   };
 }
 
-/** 从飞书收录来的：原消息、哪个 Agent 提取的、谁什么时候确认的、有没有通知原作者；不是收录来的给 null */
+/** 从飞书收录来的：原消息、哪个 Agent 提取的、谁什么时候确认的；不是收录来的给 null */
 async function collectedOf(pool: pg.Pool, id: string) {
   const { rows } = await pool.query(
     `select c.message_url as "messageUrl", c.agent_name as agent, c.model, m.name as by, c.decided_at as at,
-            r.author_feishu_id is not null as "ofOthers", r.author_notified_at as "notifiedAt"
+            r.author_feishu_id is not null as "ofOthers"
        from capture c join member m on m.id = c.collector_id join resource r on r.id = c.resource_id
       where c.resource_id = $1 and c.target_id is distinct from c.resource_id limit 1`,
     [id],

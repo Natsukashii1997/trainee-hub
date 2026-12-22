@@ -38,10 +38,9 @@ export function createFeishuApp(config: AppCredentials, fail: (message: string) 
 
   return {
     authorization,
-    /** 带应用令牌调一次；json 有值就是 POST */
-    async request(path: string, json?: Obj): Promise<FeishuReply> {
-      const headers = { authorization: await authorization() };
-      return call(path, json ? { method: 'POST', headers: { ...headers, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(json) } : { headers });
+    /** 带应用令牌读一次 */
+    async request(path: string): Promise<FeishuReply> {
+      return call(path, { headers: { authorization: await authorization() } });
     },
   };
 }

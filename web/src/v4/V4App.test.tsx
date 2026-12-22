@@ -831,7 +831,7 @@ describe('从飞书收录（issue #128）', () => {
   });
 
   test('详情写明来历；原作者撤下的，所有者看到原因、没有恢复按钮；署我名字的不能点「帮到我了」', async () => {
-    const collected = { messageUrl: 'https://applink.feishu.cn/m/1', agent: '亚古兽', model: 'gpt', by: '林夏', at, ofOthers: true, notifiedAt: null };
+    const collected = { messageUrl: 'https://applink.feishu.cn/m/1', agent: '亚古兽', model: 'gpt', by: '林夏', at, ofOthers: true };
     store = [
       make({ isOwner: true, status: 'unpublished', collected, unpublished: { by: '许诺', reason: '', at, byAuthor: true } }),
       make({ id: 'r2', title: '署我名字', byMe: true, canManage: true, collected }),

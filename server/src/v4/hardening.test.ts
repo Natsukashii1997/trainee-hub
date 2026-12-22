@@ -231,7 +231,7 @@ test('两种密钥不通用；用途乱写 400', async () => {
   const ai = await newKey('admin', 'ai');
   assert.equal((await call(null, '/agent/ai/next', 'POST', {}, bearer(feishu))).status, 403);
   assert.equal((await call(null, '/agent/search?q=a', 'GET', undefined, bearer(ai))).status, 403);
-  assert.equal((await call(null, '/agent/notices', 'GET', undefined, bearer(ai))).status, 403);
+  assert.equal((await call(null, '/agent/captures', 'POST', {}, bearer(ai))).status, 403);
   assert.equal((await call(null, '/agent/search?q=a', 'GET', undefined, bearer(feishu))).status, 200);
   assert.equal((await call('admin', '/admin/agent-keys', 'POST', { name: 'x', purpose: 'all' })).status, 400);
 });

@@ -1,4 +1,4 @@
-// 从飞书收录（issue #128）：Agent 写候选、收录人确认、原作者撤下和恢复、待通知。连真测试库，写法同 resources.test.ts。
+// 从飞书收录（issue #128）：Agent 写候选、收录人确认、原作者撤下和恢复。连真测试库，写法同 resources.test.ts。
 import assert from 'node:assert/strict';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -135,7 +135,7 @@ describe('确认', () => {
     const mine = (await detail('alice', id)).body.resource as Body;
     assert.deepEqual([mine.status, mine.authorName, mine.isOwner, mine.original, (mine.version as Body).content], ['draft', '成员bob', true, false, '改过的正文']);
     const from = mine.collected as Body;
-    assert.deepEqual([from.agent, from.model, from.by, from.messageUrl, from.ofOthers, from.notifiedAt], ['亚古兽', 'gpt', '成员alice', 'https://applink.feishu.cn/client/message/1', true, null]);
+    assert.deepEqual([from.agent, from.model, from.by, from.messageUrl, from.ofOthers], ['亚古兽', 'gpt', '成员alice', 'https://applink.feishu.cn/client/message/1', true]);
     assert.equal((await detail('bob', id)).status, 404);
     assert.deepEqual((await call('bob', '/api/v4/me/authored')).body.resources, []);
     assert.equal((await act('alice', id, 'publish')).status, 409);
@@ -207,30 +207,5 @@ describe('原作者', () => {
     assert.equal((await call('bob', `/api/v4/resources/${id}/versions`, 'POST', { content: 'x' })).status, 403);
     assert.equal((await call('bob', `/api/v4/resources/${id}/help`, 'PUT', { note: '' })).status, 403);
     assert.equal((await call('carol', `/api/v4/resources/${id}/help`, 'PUT', { note: '' })).status, 200);
-  });
-
-  test('上架后 Agent 能取到要通知谁，回报后不再出现；草稿、撤下的、自己写的不出现', async () => {
-    await pool.query('update resource set author_notified_at = now()');
-    const notices = async () => (await call(null, '/api/v4/agent/notices', 'GET', undefined, token)).body.notices as Body[];
-    await confirm((await write()).body.id);
-    assert.deepEqual(await notices(), []);
-    const id = await shared();
-    const gone = await shared();
-    await act('bob', gone, 'unpublish');
-    const [one, ...rest] = await notices();
-    assert.deepEqual([one.resourceId, one.authorId, one.collectorName, one.path, rest.length], [id, 'on_bob', '成员alice', `/v4/share/${id}`, 0]);
-    const tell = (over: Body = {}) => call(null, '/api/v4/agent/notices', 'POST', { resourceId: id, ...over }, token);
-    // 说发不到的，一天内不再给，过一天又出现；详情页仍是没通知
-    assert.equal((await tell({ failed: true })).status, 200);
-    assert.deepEqual(await notices(), []);
-    assert.equal((((await detail('alice', id)).body.resource as Body).collected as Body).notifiedAt, null);
-    await pool.query(`update resource set author_notify_failed_at = now() - interval '25 hours' where id = $1`, [id]);
-    assert.equal((await notices()).length, 1);
-    // 两个进程一起发，一个说发不到、一个发成了：算已通知
-    assert.equal((await tell({ failed: true })).status, 200);
-    assert.equal((await tell()).status, 200);
-    assert.equal((await tell()).status, 404);
-    assert.deepEqual(await notices(), []);
-    assert.ok((((await detail('alice', id)).body.resource as Body).collected as Body).notifiedAt);
   });
 });

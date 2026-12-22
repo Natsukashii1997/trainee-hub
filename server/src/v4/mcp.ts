@@ -5,7 +5,6 @@
 import { createInterface } from 'node:readline';
 import { obj } from './feishuApp.ts';
 import { chatUrl, createImClient, type ImClient } from './feishuIm.ts';
-import { createNotifier, NOTIFY_EVERY_MS, type PendingNotice } from './notifier.ts';
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -72,24 +71,6 @@ function createApi({ base, key, get = fetch }: Pick<McpOptions, 'base' | 'key' |
     return data;
   }
   return { root, api };
-}
-
-/** 通知原作者要用的平台那一半 */
-export function noticeSource(options: Pick<McpOptions, 'base' | 'key' | 'get'>) {
-  const { root, api } = createApi(options);
-  return {
-    async list(): Promise<PendingNotice[]> {
-      const { notices } = await api('GET', '/notices');
-      return (Array.isArray(notices) ? notices : []).map(obj)
-        .map(n => ({ resourceId: str(n.resourceId), title: str(n.title), authorId: str(n.authorId), collectorName: str(n.collectorName), url: root + str(n.path) }));
-    },
-    async done(resourceId: string) {
-      await api('POST', '/notices', { resourceId });
-    },
-    async failed(resourceId: string) {
-      await api('POST', '/notices', { resourceId, failed: true });
-    },
-  };
 }
 
 export function createMcp({ base, key, get, now = () => new Date(), im }: McpOptions) {
@@ -170,19 +151,12 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
 }
 
 if (import.meta.main) {
-  const { TRAINEE_HUB_URL: base = '', TRAINEE_HUB_AGENT_KEY: key = '', FEISHU_APP_ID: appId = '', FEISHU_APP_SECRET: appSecret = '', TRAINEE_HUB_NOTIFY: notify = '' } = process.env;
+  const { TRAINEE_HUB_URL: base = '', TRAINEE_HUB_AGENT_KEY: key = '', FEISHU_APP_ID: appId = '', FEISHU_APP_SECRET: appSecret = '' } = process.env;
   if (!base || !key || !appId || !appSecret) {
     console.error('缺环境变量：TRAINEE_HUB_URL、TRAINEE_HUB_AGENT_KEY、FEISHU_APP_ID、FEISHU_APP_SECRET');
     process.exit(1);
   }
-  const im = createImClient({ appId, appSecret });
-  const handle = createMcp({ base, key, im });
-  if (notify === '1') {
-    // stdout 只能走协议，日志写 stderr；unref：Hermes 关掉输入后进程照常退出
-    const tick = createNotifier({ ...noticeSource({ base, key }), im, log: line => console.error(line) });
-    setInterval(() => void tick(), NOTIFY_EVERY_MS).unref();
-    void tick();
-  }
+  const handle = createMcp({ base, key, im: createImClient({ appId, appSecret }) });
   const send = (message: Obj) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   createInterface({ input: process.stdin }).on('line', async line => {
     if (!line.trim()) return;

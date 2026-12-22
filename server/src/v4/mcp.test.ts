@@ -11,7 +11,7 @@ import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
 import { ImError, type ImClient } from './feishuIm.ts';
-import { createMcp, noticeSource } from './mcp.ts';
+import { createMcp } from './mcp.ts';
 import { changeStatus, createResource } from './resources.ts';
 import { createSession, type Member, SESSION_COOKIE, upsertMember } from './session.ts';
 
@@ -72,7 +72,6 @@ const im: ImClient = {
     return { chatId: 'oc_team', senderId: quotes[id] };
   },
   memberName: async (_chat, id) => people[id] ?? '',
-  notify: async () => {},
 };
 const rows = async () => (await pool.query('select external_id, question, answer, model, asker_open_id, feedback, agent_name from qa_entry order by external_id')).rows;
 
@@ -165,15 +164,6 @@ describe('收录', () => {
     assert.match(await why(from('om_c5', { unionId: '' })), /拿不到收录人/);
     assert.match(await why(), /拿不到提问人/);
     assert.deepEqual(await saved(), before);
-  });
-
-  test('待通知：给完整网址；回报后不再出现', async () => {
-    await pool.query(`insert into resource (id, type, title, summary, author_name, owner_id, original, author_feishu_id, status, published_at) values ('0d0e0f00-0000-4000-8000-000000000001', 'prompt', '周报', 's', '小白', $1, false, 'on_bob', 'published', now())`, [admin.id]);
-    const source = noticeSource({ base, key });
-    const list = await source.list();
-    assert.deepEqual(list, [{ resourceId: '0d0e0f00-0000-4000-8000-000000000001', title: '周报', authorId: 'on_bob', collectorName: '管理者', url: `${base}/v4/share/0d0e0f00-0000-4000-8000-000000000001` }]);
-    await source.done(list[0].resourceId);
-    assert.deepEqual(await source.list(), []);
   });
 });
 

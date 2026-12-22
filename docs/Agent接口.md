@@ -57,11 +57,4 @@
 
 **飞书编号**：`open_id`（`ou_` 开头）和 `union_id`（`on_` 开头）都认。同一个人在不同应用里的 `open_id` 不同，Agent 和平台用的不是同一个飞书应用时，要给 `union_id`。
 
-## 通知原作者：`/api/v4/agent/notices`
-
-平台自己不发飞书消息。收录的内容上架后，Agent 来取要通知谁，发完再回报。
-
-- `GET`：返回 `{ "notices": [{ "resourceId", "title", "authorId", "authorName", "collectorName", "publishedAt", "path" }] }`，最早上架的在前，最多 50 条。`authorId` 就是写候选时给的那个。
-- `POST`，内容 `{ "resourceId": "…" }`：这条已经通知了，不再出现。加上 `"failed": true` 表示这个人发不到，一天内不再给出，之后再试。没有这条返回 404。
-
-隔几分钟取一次就行；亚古兽的 MCP 里已经有现成的（`notifier.ts`，默认关）。没通知前，收录人在详情页能看到「还没通知原作者」。
+收录别人的内容不通知原作者（常浩 2026-12-22 定），平台没有待通知的接口。
