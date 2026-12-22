@@ -118,6 +118,27 @@ export async function memberOfSession(pool: pg.Pool, token: string | undefined, 
   return rows[0] ? toMember(rows[0]) : null;
 }
 
+/**
+ * 启动时按名单重算管理者（#134）：名单在环境变量里，改了要重启才生效，正好这时把库里的标记对齐，
+ * 从名单里去掉的人不用等他重新登录就不再是管理者。测试身份不动。
+ */
+export async function syncAdmins(pool: pg.Pool, openIds: ReadonlySet<string>): Promise<void> {
+  await pool.query('update member set is_admin = open_id = any($1) where tenant_key <> $2 and is_admin <> (open_id = any($1))', [[...openIds], DEMO_TENANT]);
+}
+
+export const listMembers = async (pool: pg.Pool) =>
+  (await pool.query<{ id: string; name: string; admin: boolean; disabled: boolean }>(
+    'select id, name, is_admin as admin, disabled_at is not null as disabled from member where tenant_key <> $1 order by disabled, name, id', [DEMO_TENANT])).rows;
+
+/** 停用或恢复一个成员，返回姓名；没有这个人返回 null。停用时连同会话一起吊销，恢复后要重新登录 */
+export async function setDisabled(pool: pg.Pool, id: string, disabled: boolean): Promise<string | null> {
+  const { rows } = await pool.query<{ name: string }>(
+    `with m as (update member set disabled_at = case when $2 then coalesce(disabled_at, now()) end where id = $1 returning id, name),
+          s as (update member_session set revoked_at = now() where $2 and revoked_at is null and member_id in (select id from m))
+     select name from m`, [id, disabled]);
+  return rows[0]?.name ?? null;
+}
+
 export async function revokeSession(pool: pg.Pool, token: string | undefined): Promise<void> {
   if (!token) return;
   await pool.query('update member_session set revoked_at = now() where token_hash = $1 and revoked_at is null', [sha256hex(token)]);

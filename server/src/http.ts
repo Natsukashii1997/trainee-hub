@@ -6,7 +6,18 @@ export function send(res: http.ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-/** 读 JSON 请求体，最多 limit 字节（默认 64 KB）；超长或不是合法 JSON 对象返回 null */
+/**
+ * 请求体里最多几个 {、[、逗号：十几 MB 的空对象解析后要占几百 MB，一个请求就能撑爆进程（#134）。
+ * 正常请求到不了：文件是 base64，不含这三种字符；文字字段加起来不到 8 万字。
+ */
+const MAX_JSON_PARTS = 200_000;
+function tooManyParts(raw: Buffer): boolean {
+  let n = 0;
+  for (const byte of raw) if ((byte === 0x7b || byte === 0x5b || byte === 0x2c) && ++n > MAX_JSON_PARTS) return true;
+  return false;
+}
+
+/** 读 JSON 请求体，最多 limit 字节（默认 64 KB）；超长、结构太碎或不是合法 JSON 对象返回 null */
 export async function readJson(req: http.IncomingMessage, limit = 64 * 1024): Promise<Record<string, unknown> | null> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -15,8 +26,10 @@ export async function readJson(req: http.IncomingMessage, limit = 64 * 1024): Pr
     if (size > limit) return null;
     chunks.push(chunk as Buffer);
   }
+  const raw = Buffer.concat(chunks);
+  if (tooManyParts(raw)) return null;
   try {
-    const v: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    const v: unknown = JSON.parse(raw.toString('utf8') || '{}');
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
     return null;

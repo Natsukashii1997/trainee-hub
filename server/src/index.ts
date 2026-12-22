@@ -5,6 +5,7 @@ import { createPool } from './db.ts';
 import { resolveDemo } from './demo.ts';
 import { readFeishuConfig } from './v4/feishu.ts';
 import { createKnowledge } from './v4/knowledge.ts';
+import { syncAdmins } from './v4/session.ts';
 import { createWikiClient } from './v4/wiki.ts';
 
 const port = Number(process.env.PORT ?? 5325);
@@ -19,6 +20,15 @@ try {
 }
 const pool = createPool();
 const feishu = readFeishuConfig(process.env);
+if (feishu) {
+  try {
+    await syncAdmins(pool, feishu.adminOpenIds);
+  } catch (e) {
+    // 对不齐就不启动：不能让已经去掉的管理者还留着权限（systemd 会自动再试）
+    console.error(`管理者名单没对齐，不启动：${(e as Error).message}`);
+    process.exit(1);
+  }
+}
 // 同步哪个知识空间、跳过哪些目录：docs/飞书知识库.md
 const spaceId = process.env.FEISHU_WIKI_SPACE_ID?.trim();
 const skip = new Set((process.env.FEISHU_WIKI_SKIP ?? '').split(',').map(t => t.trim()).filter(Boolean));

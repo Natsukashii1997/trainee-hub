@@ -1,14 +1,13 @@
 // 把 Mac 上 github-tidings 的榜单导出成一份 JSON，给发现页的 GitHub 项目用（issue #123，docs/部署.md「GitHub 项目数据」）。
 // 用法：node scripts/export-projects.mjs [--server]。--server 再传到服务器（连接配置和 scripts/deploy.sh 共用）。
-// 只读 github-tidings 的数据，不改它；不联网取数。每天自动跑由 scripts/schedule-projects.sh 装。
+// 只读 github-tidings 的数据，不改它；不联网取数。每天自动跑由 scripts/schedule.sh 装。
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { HOME, ssh } from './server.mjs';
 
-const HOME = process.env.TRAINEE_HUB_HOME ?? join(homedir(), 'Library/Application Support/trainee-hub');
 const OUT = join(HOME, 'projects.json');
 const here = dirname(fileURLToPath(import.meta.url));
 // 工作树里跑也要找到主仓库旁边的 github-tidings
@@ -70,13 +69,11 @@ renameSync(`${OUT}.part`, OUT);
 log(`已导出 ${OUT}：${boards.map(b => `${b.id} ${b.day} ${b.items.length} 个`).join('，')}`);
 
 if (process.argv.includes('--server')) {
-  const conf = Object.fromEntries(readFileSync(join(HOME, 'deploy.env'), 'utf8').split('\n').flatMap(l => {
-    const m = l.match(/^(\w+)=["']?(.*?)["']?$/);
-    return m ? [[m[1], m[2].replace(/^(~|\$HOME)(?=\/)/, homedir())]] : [];
-  }));
-  if (!conf.DEPLOY_SSH || !conf.DEPLOY_KEY) fail('deploy.env 里缺 DEPLOY_SSH 或 DEPLOY_KEY');
   const dest = '/srv/trainee-hub/shared/projects.json';
-  execFileSync('ssh', ['-i', conf.DEPLOY_KEY, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', conf.DEPLOY_SSH,
-    `umask 022 && cat > ${dest}.part && mv ${dest}.part ${dest}`], { input: readFileSync(OUT), stdio: ['pipe', 'inherit', 'inherit'] });
+  try {
+    ssh(`umask 022 && cat > ${dest}.part && mv ${dest}.part ${dest}`, { input: readFileSync(OUT) });
+  } catch (e) {
+    fail(e.message);
+  }
   log('已传到服务器');
 }

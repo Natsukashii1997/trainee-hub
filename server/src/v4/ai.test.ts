@@ -41,7 +41,7 @@ before(async () => {
   server = createApp(pool, { feishu: { config: null } });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  key = (await call('admin', '/admin/agent-keys', 'POST', { name: 'AI 助手' })).body.token;
+  key = (await call('admin', '/admin/agent-keys', 'POST', { name: 'AI 助手', purpose: 'ai' })).body.token;
 });
 after(async () => {
   server.close();

@@ -568,14 +568,17 @@ describe('问答、搜索、管理（issue #119）', () => {
     expect(calls.some(c => c.path.startsWith('/admin'))).toBe(false);
     member.unmount();
     me = ZHOU;
-    const key = { id: 'k1', name: '亚古兽', createdBy: '周颖', createdAt: at, lastUsedAt: null, revokedAt: null };
+    const key = { id: 'k1', name: '亚古兽', purpose: 'feishu', createdBy: '周颖', createdAt: at, lastUsedAt: null, revokedAt: null };
     override = c => (c.path === '/admin/usage' ? { body: { members: 4, weeks: [{ week: '2026-12-21', opened: 1, uses: 2, helps: 3, published: 4, publishers: 5, asked: 0, useless: 0 }] } }
       : c.path === '/admin/agent-keys' ? { body: c.method === 'POST' ? { token: 'th_agent_once', keys: [key] } : { keys: [] } } : undefined);
     open('/v4/admin');
     expect(await screen.findByText('1（25%）')).toBeTruthy();
     fireEvent.change(await screen.findByLabelText('Agent 名字'), { target: { value: '亚古兽' } });
+    expect((screen.getByLabelText('给谁用') as HTMLSelectElement).value).toBe('feishu');
+    fireEvent.change(screen.getByLabelText('给谁用'), { target: { value: 'ai' } });
     click('生成密钥');
     expect(await screen.findByText('th_agent_once')).toBeTruthy();
+    expect(calls.find(c => c.path === '/admin/agent-keys' && c.method === 'POST')?.body).toEqual({ name: '亚古兽', purpose: 'ai' });
     click('我已保存');
     expect(screen.queryByText('th_agent_once')).toBeNull();
     expect(screen.getByRole('button', { name: '停用「亚古兽」的密钥' })).toBeTruthy();

@@ -119,9 +119,19 @@ async function currentImage(c: pg.PoolClient, resourceId: string): Promise<Examp
   return rows[0] ?? null;
 }
 
+/** 每人的文件包和截图加起来最多 100 MB：文件都存在库里，每天和每次发布的备份还要各留 14 份 */
+export const MAX_STORED = 100 * 1024 * 1024;
+async function checkStored(c: pg.PoolClient, m: Member, adding: number) {
+  if (!adding) return;
+  const { rows } = await c.query<{ used: string }>(
+    'select coalesce(sum(coalesce(package_size, 0) + coalesce(octet_length(example_image), 0)), 0) as used from resource_version where created_by = $1', [m.id]);
+  if (Number(rows[0].used) + adding > MAX_STORED) throw new ApiError(413, '你上传的文件加起来超过 100 MB 了，请联系管理者');
+}
+
 async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v: VersionInput) {
   const p = v.package;
   const image = v.exampleImage === 'keep' ? await currentImage(c, resourceId) : v.exampleImage ?? null;
+  await checkStored(c, m, (p?.data.length ?? 0) + (image?.data.length ?? 0));
   const { rows } = await c.query<{ id: string; no: number }>(
     `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id)
      values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -178,15 +188,18 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
     [id, m.id],
   );
   if (!rows[0] || !canSee(rows[0], m)) throw NOT_FOUND();
-  const versions = await pool.query<VersionRow & { id: string }>(`select id, ${VERSION_COLS} from resource_version where resource_id = $1 order by no desc`, [id]);
-  const cur = versions.rows.find(v => v.id === rows[0].current_version_id)!;
+  // 历史版本只取列表要的几列：全文都读出来，版本一多，打开一次详情就能撑爆内存（#134）
+  const [current, versions] = await Promise.all([
+    pool.query<VersionRow>(`select ${VERSION_COLS} from resource_version where id = $1`, [rows[0].current_version_id]),
+    pool.query<{ no: number; changelog: string; createdAt: Date }>('select no, changelog, created_at as "createdAt" from resource_version where resource_id = $1 order by no desc', [id]),
+  ]);
   return {
     ...toSummary(rows[0], m),
     unpublished: rows[0].status === 'unpublished' ? { ...(await lastUnpublish(pool, id))!, byAuthor: rows[0].withdrawn_by_author } : null,
     collected: await collectedOf(pool, id),
     help: await helpOf(pool, m, id),
-    version: toVersion(id, cur),
-    versions: versions.rows.map(v => ({ no: v.no, changelog: v.changelog, createdAt: v.created_at })),
+    version: toVersion(id, current.rows[0]),
+    versions: versions.rows,
   };
 }
 

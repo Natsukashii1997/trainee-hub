@@ -1,5 +1,6 @@
 // v4.0 资源库接口（issue #107）：解析路径、校验请求体，再交给 resources.ts。调用前已确认登录。
 import type http from 'node:http';
+import { finished } from 'node:stream/promises';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
 import { imageHeaders, parseImage } from './exampleImage.ts';
@@ -10,7 +11,7 @@ import {
 import { offsetOf, wordsOf } from './paging.ts';
 import type { Member } from './session.ts';
 import { downloadHeaders, parsePackage } from './skillPackage.ts';
-import { takeUploadSlot } from './uploadSlots.ts';
+import { takeSendSlot, takeUploadSlot } from './limits.ts';
 
 type Body = Record<string, unknown>;
 const bad = (message: string) => new ApiError(400, message);
@@ -78,6 +79,16 @@ async function listFilter(pool: pg.Pool, url: URL, limit: number) {
   return { type, tag, words: wordsOf(url), limit, offset: offsetOf(url) };
 }
 
+/** 对方这么久一点都没收，就断开 */
+const SEND_IDLE_MS = 60_000;
+/** 等对方收完或断开才返回：名额要占到那时候 */
+async function sendFile(res: http.ServerResponse, headers: http.OutgoingHttpHeaders, data: Buffer) {
+  res.setTimeout(SEND_IDLE_MS, () => res.destroy());
+  res.writeHead(200, headers);
+  res.end(data);
+  await finished(res).catch(() => {});
+}
+
 const ID = '([0-9a-f-]{36})';
 const ROUTES: [string, RegExp][] = [
   ['list', /^\/api\/v4\/resources$/],
@@ -117,11 +128,12 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
   const allow = (...methods: string[]) => {
     if (!methods.includes(method)) throw new ApiError(405, `只支持 ${methods.join('、')}`);
   };
-  // 带文件包的请求（新建、发版本）先占上传名额，满了回 503
+  // 带文件包的请求（新建、发版本）、发文件（下载、截图）先占名额，满了回 503
   const upload = method === 'POST' && (name === 'list' || (name === 'action' && match[2] === 'versions'));
-  const release = upload ? takeUploadSlot() : () => {};
+  const sending = name === 'image' || (name === 'action' && match[2] === 'download');
+  const release = upload ? takeUploadSlot(member.id) : sending ? takeSendSlot(member.id) : () => {};
   if (!release) {
-    send(res, 503, { error: '同时上传的人太多，请稍后再试' });
+    send(res, 503, { error: upload ? '同时上传的太多，请稍后再试' : '同时下载的太多，请稍后再试' });
     return true;
   }
   try {
@@ -168,8 +180,7 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
       case 'image': {
         allow('GET');
         const image = await getExampleImage(pool, member, id, Number(match[2]));
-        res.writeHead(200, imageHeaders(image));
-        res.end(image.data);
+        await sendFile(res, imageHeaders(image), image.data);
         break;
       }
       case 'help':
@@ -187,8 +198,7 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
         const body = await bodyOf(req, action === 'versions');
         if (action === 'download') {
           const file = await downloadPackage(pool, member, id);
-          res.writeHead(200, downloadHeaders(file.name, file.data.length));
-          res.end(file.data);
+          await sendFile(res, downloadHeaders(file.name, file.data.length), file.data);
         } else if (action === 'versions') send(res, 201, { version: await addVersion(pool, member, id, versionInput(body)) });
         else if (action === 'edit') send(res, 200, { resource: await editResource(pool, member, id, resourceInput(body)) });
         else if (action === 'use') {
