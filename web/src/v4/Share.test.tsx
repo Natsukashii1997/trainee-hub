@@ -92,11 +92,31 @@ describe('瀑布流卡片（issue #140）', () => {
     expect(names([...at(today, 8), ...at(monday, 2), ...at(early, 1)])).toEqual(['今天 8', '本月 3']);
     expect(names([...at(today, 2), ...at(monday, 6), ...at(november, 1)])).toEqual(['本周 8', '11 月 1']);
     expect(names([...at(today, 2), ...at(november, 3)])).toEqual(['最近 5']);
+    // 每个月都不满 8 个：只有第一组叫「最近」，后面的写起止，不重名
+    const month = (m: number, n: number) => at(`2026-${String(m).padStart(2, '0')}-20T01:00:00Z`, n);
+    expect(names([...at(today, 2), ...month(11, 6), ...month(10, 2), ...month(9, 1)])).toEqual(['最近 8', '9 月 – 10 月 3']);
+    expect(names([...at(today, 8), ...month(11, 3), ...month(10, 6), ...month(9, 2), ...month(8, 1)])).toEqual(['今天 8', '10 月 – 11 月 9', '8 月 – 9 月 3']);
     store = [make()];
     open('/v4/share?q=周报');
     await screen.findByRole('article');
     expect(screen.getByRole('region', { name: '搜索结果' }).textContent).not.toMatch(/最近|今天|本月/);
   });
+});
+
+test('加载更多让最后一组改了名，已经在页面上的卡片不重建', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T04:00:00Z') });
+  const all = [make({ publishedAt: '2026-12-22T01:00:00Z' }), make({ id: 'r2', title: '第二个', publishedAt: '2026-12-21T01:00:00Z' })];
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    if (!input.includes('/resources')) return new Response(JSON.stringify({ tags: [], me: null }));
+    return new Response(JSON.stringify({ resources: input.includes('offset') ? all.slice(1) : all.slice(0, 1), total: 2 }));
+  }));
+  open();
+  const card = await screen.findByRole('article');
+  expect(screen.getByRole('region', { name: '今天' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /加载更多/ }));
+  expect(await screen.findByRole('region', { name: '本周' })).toBeTruthy();
+  expect(screen.getAllByRole('article')[0]).toBe(card);
+  vi.useRealTimers();
 });
 
 describe('取用和收藏按钮', () => {
