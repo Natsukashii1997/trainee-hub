@@ -26,6 +26,8 @@ export interface V4Deps {
   news: News;
   projects: Projects;
   knowledge: Knowledge;
+  /** 发起登录、登录回调的限流：不登录就能调，每次都要写库 */
+  loginLimit: (source: string) => boolean;
   /** 演示模式：开了才有测试身份登录 */
   demo: boolean;
 }
@@ -83,6 +85,12 @@ async function callback(pool: pg.Pool, req: http.IncomingMessage, res: http.Serv
 export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, deps: V4Deps): Promise<void> {
   const { pathname } = url;
   const method = req.method ?? 'GET';
+
+  if (pathname.startsWith('/api/v4/auth/feishu/')) {
+    // 后端只听本机，经 Caddy 进来的才有这个头；Caddy 不信外面带来的，写的是真实来源。最后一个就是它
+    const source = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim();
+    if (source && !deps.loginLimit(source)) return send(res, 429, { error: '登录太频繁，请一分钟后再试' });
+  }
 
   // 登录页用：有哪些登录办法
   if (pathname === '/api/v4/auth/options') {

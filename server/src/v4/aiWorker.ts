@@ -1,7 +1,7 @@
 // AI 助手（PRD v4.0 第 11 节，issue #132）：在有 Claude、Codex 登录的 Mac 上跑，到平台取任务，用本机 CLI 做完交回。
 // 任务里有同事写的文字，可能夹带「去读某个文件」之类的话，所以两家都关掉工具；Codex 关不干净，再套一层系统沙箱，读不到个人目录。
 // 用法和安装见 docs/AI助手.md。
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,17 +21,32 @@ const CHECK_MS = 5 * 60_000;
 const KEEP = ['PATH', 'HOME', 'USER', 'LANG', 'TMPDIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy'];
 const cleanEnv = () => Object.fromEntries(KEEP.flatMap(k => (process.env[k] ? [[k, process.env[k]]] : [])));
 
-export const runCli: Run = (command, args, { cwd, input, timeout }) => new Promise(resolve => {
-  const child = spawn(command, args, { cwd, env: cleanEnv(), timeout, killSignal: 'SIGKILL' });
-  let out = '';
-  let err = '';
-  child.stdout.on('data', d => { out += String(d); });
-  child.stderr.on('data', d => { err = (err + String(d)).slice(-4000); });
-  child.on('error', e => resolve({ code: null, out, err: (e as NodeJS.ErrnoException).code === 'ENOENT' ? '没有安装' : e.message }));
-  child.on('close', (code, signal) => resolve({ code, out, err: signal ? '超时了' : err }));
-  child.stdin.on('error', () => {});
-  child.stdin.end(input);
+/** launchd 拉起时没有代理变量，照 macOS 系统设置补上；每次现读，中途开关代理也跟得上 */
+export function proxyOf(scutil: string): Record<string, string> {
+  const at = (k: string) => scutil.match(new RegExp(`^\\s*${k} : (\\S+)$`, 'm'))?.[1];
+  if (at('HTTPSEnable') !== '1' || !at('HTTPSProxy') || !at('HTTPSPort')) return {};
+  const url = `http://${at('HTTPSProxy')}:${at('HTTPSPort')}`;
+  return { HTTPS_PROXY: url, HTTP_PROXY: url, NO_PROXY: 'localhost,127.0.0.1,::1' };
+}
+const systemProxy = () => new Promise<Record<string, string>>(resolve => {
+  if (process.platform !== 'darwin' || process.env.HTTPS_PROXY || process.env.https_proxy) return resolve({});
+  execFile('/usr/sbin/scutil', ['--proxy'], { timeout: 5000 }, (e, out) => resolve(e ? {} : proxyOf(out)));
 });
+
+export const runCli: Run = async (command, args, { cwd, input, timeout }) => {
+  const env = { ...(await systemProxy()), ...cleanEnv() };
+  return new Promise(resolve => {
+    const child = spawn(command, args, { cwd, env, timeout, killSignal: 'SIGKILL' });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', d => { out += String(d); });
+    child.stderr.on('data', d => { err = (err + String(d)).slice(-4000); });
+    child.on('error', e => resolve({ code: null, out, err: (e as NodeJS.ErrnoException).code === 'ENOENT' ? '没有安装' : e.message }));
+    child.on('close', (code, signal) => resolve({ code, out, err: signal ? '超时了' : err }));
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+};
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const parse = (s: string): unknown => {
@@ -110,7 +125,11 @@ export async function work(run: Run, t: Task): Promise<Outcome> {
   }
 }
 
-export function createWorker({ base, key, run = runCli, get = fetch }: { base: string; key: string; run?: Run; get?: typeof fetch }) {
+/** 平台收到了但不收（4xx）：再交也没用 */
+class Refused extends Error {}
+const HAND_IN_TRIES = 12;
+
+export function createWorker({ base, key, run = runCli, get = fetch, retryMs = 15_000 }: { base: string; key: string; run?: Run; get?: typeof fetch; retryMs?: number }) {
   let executors: Record<Executor, Health> | null = null;
   let checkedAt = 0;
   async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
@@ -118,7 +137,7 @@ export function createWorker({ base, key, run = runCli, get = fetch }: { base: s
       method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
     });
     const data = obj(await res.json().catch(() => null));
-    if (!res.ok) throw new Error(`平台回了 ${res.status}：${typeof data.error === 'string' ? data.error : ''}`);
+    if (!res.ok) throw new (res.status < 500 ? Refused : Error)(`平台回了 ${res.status}：${typeof data.error === 'string' ? data.error : ''}`);
     return data;
   }
   /** 报一次状态、取一个任务；做了返回 true */
@@ -134,7 +153,16 @@ export function createWorker({ base, key, run = runCli, get = fetch }: { base: s
     const outcome = await work(run, task).finally(() => clearInterval(beat));
     // 跑失败可能是刚掉了登录，下一轮马上重查
     if ('error' in outcome) checkedAt = 0;
-    await post('done', { id: task.id, ...outcome });
+    // 额度已经用掉了：交的时候正好断网就隔一会儿再交，任务过期后平台会拒收
+    for (let n = 1; ; n++) {
+      try {
+        await post('done', { id: task.id, ...outcome });
+        break;
+      } catch (e) {
+        if (e instanceof Refused || n >= HAND_IN_TRIES) throw e;
+        await new Promise(resolve => setTimeout(resolve, retryMs));
+      }
+    }
     console.log(`${new Date().toISOString()} ${task.executor} ${'error' in outcome ? `失败：${outcome.error}` : '完成'}`);
     return true;
   };

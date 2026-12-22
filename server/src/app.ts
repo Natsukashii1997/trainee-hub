@@ -11,6 +11,7 @@ import { currentMigration } from './migrate.ts';
 import { runView } from './views/index.ts';
 import { type FeishuClient, type FeishuConfig, httpFeishuClient, readFeishuConfig } from './v4/feishu.ts';
 import { createKnowledge, type Knowledge } from './v4/knowledge.ts';
+import { createLimiter } from './v4/limits.ts';
 import { createNews, type News } from './v4/news.ts';
 import { createProjects, type Projects } from './v4/projects.ts';
 import { handleV4 } from './v4/router.ts';
@@ -140,6 +141,8 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
   const demo = options.demo === true;
   const v4 = {
     demo,
+    // 同一个办公室出口是一个地址，留够一起登录的量：一次登录算两次
+    loginLimit: createLimiter(60, 60_000),
     feishu: options.feishu?.client ?? httpFeishuClient,
     news: options.news ?? createNews(),
     knowledge: options.knowledge ?? createKnowledge(pool, null),

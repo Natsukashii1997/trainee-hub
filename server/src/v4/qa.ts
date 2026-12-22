@@ -61,13 +61,16 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
   try {
     const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? '';
     // 演示身份生成的密钥只在演示模式有效，和测试会话一个规矩
-    const { rows } = await pool.query<{ id: string; name: string; tenant: string; owner: string }>(
+    // 生成密钥的人停用了、或不再是管理者，他的密钥一起失效：明文他看过
+    const { rows } = await pool.query<{ id: string; name: string; tenant: string; owner: string; purpose: string }>(
       `update agent_key k set last_used_at = now() from member m
-        where k.key_hash = $1 and k.revoked_at is null and m.id = k.created_by and ($2 or m.tenant_key <> $3) returning k.id, k.name, m.tenant_key as tenant, m.id as owner`,
+        where k.key_hash = $1 and k.revoked_at is null and m.id = k.created_by and m.disabled_at is null and m.is_admin and ($2 or m.tenant_key <> $3) returning k.id, k.name, k.purpose, m.tenant_key as tenant, m.id as owner`,
       [TOKEN_RE.test(token) ? sha256hex(token) : '', demo, DEMO_TENANT],
     );
     if (!rows[0]) throw new ApiError(401, '密钥无效或已停用');
     const key = rows[0];
+    const forAi = url.pathname.startsWith('/api/v4/agent/ai/');
+    if (forAi !== (key.purpose === 'ai')) throw new ApiError(403, forAi ? '这把密钥不是给 AI 助手用的' : '这把密钥只能给 AI 助手用');
     if (url.pathname === '/api/v4/agent/search') {
       allow(req, 'GET');
       send(res, 200, await searchForAgent(pool, url, key.owner));
@@ -162,7 +165,8 @@ export async function usage(pool: pg.Pool) {
 
 const listKeys = async (pool: pg.Pool) =>
   (await pool.query(
-    `select k.id, k.name, m.name as "createdBy", k.created_at as "createdAt", k.last_used_at as "lastUsedAt", k.revoked_at as "revokedAt"
+    `select k.id, k.name, k.purpose, m.name as "createdBy", k.created_at as "createdAt", k.last_used_at as "lastUsedAt", k.revoked_at as "revokedAt",
+            m.disabled_at is not null or not m.is_admin as "ownerGone"
        from agent_key k join member m on m.id = k.created_by order by k.revoked_at is not null, k.created_at desc limit 50`,
   )).rows;
 
@@ -202,8 +206,11 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
     } else if (pathname === '/api/v4/admin/agent-keys') {
       needAdmin(member);
       if (req.method === 'POST') {
+        const body = await bodyOf(req);
+        const purpose = body.purpose ?? 'feishu';
+        if (purpose !== 'feishu' && purpose !== 'ai') throw bad('用途只能是 feishu 或 ai');
         const token = `th_agent_${randomBytes(32).toString('base64url')}`;
-        await pool.query('insert into agent_key (name, key_hash, created_by) values ($1, $2, $3)', [text(await bodyOf(req), 'name', '名字', 50, true), sha256hex(token), member.id]);
+        await pool.query('insert into agent_key (name, key_hash, created_by, purpose) values ($1, $2, $3, $4)', [text(body, 'name', '名字', 50, true), sha256hex(token), member.id, purpose]);
         // 明文只在这一次返回
         send(res, 201, { token, keys: await listKeys(pool) });
       } else {

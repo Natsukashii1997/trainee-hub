@@ -12,7 +12,7 @@
 
 ## 本机运行
 
-先在管理页「Agent 密钥」生成一把，存进只有自己能读的文件（不进仓库、不发聊天），再运行：
+先在管理页「Agent 密钥」生成一把，给谁用选「AI 助手」（2026-12-22 以前生成的都算飞书 Agent 的，要重新生成），存进只有自己能读的文件（不进仓库、不发聊天），再运行：
 
 ```sh
 TRAINEE_HUB_URL=http://127.0.0.1:5325 TRAINEE_HUB_AGENT_KEY=<密钥> node server/src/v4/aiWorker.ts
@@ -20,7 +20,14 @@ TRAINEE_HUB_URL=http://127.0.0.1:5325 TRAINEE_HUB_AGENT_KEY=<密钥> node server
 
 用到的命令行要先登录：`claude auth status`、`codex login status` 能看到状态。AI 助手每 5 分钟查一次，任务失败后马上重查，结果显示在管理页「AI 接入」。
 
-接线上要等开公网：现在服务器只在本机监听，Mac 连不上。开公网时一起做三件事：生成线上密钥、把 AI 助手装成开机常驻、用真实 Skill 试一次。前两件动手前要常浩同意。
+## 常驻，接线上
+
+常浩 2026-12-22 同意生成线上密钥、装成常驻。`scripts/ai-online.mjs` 自己开一条到服务器的 SSH 隧道（本机 5331，和手动看线上用的 5330 分开），再跑 AI 助手；隧道断了 15 秒后重连，AI 助手退出由 launchd 重新拉起。不用等开公网。
+
+1. 线上生成一把「AI 助手」密钥，写进 `~/Library/Application Support/trainee-hub/ai.env`，一行 `TRAINEE_HUB_AGENT_KEY=<密钥>`，权限 600（别人能读就不启动）。
+2. `bash scripts/schedule.sh ai install`；看状态用 `ai status`，停用用 `ai uninstall`，同时在管理页把密钥停用。日志在 `~/Library/Application Support/trainee-hub/logs/ai.log`。
+
+它直接跑主目录的代码，改了 `aiWorker.ts` 或 `ai-online.mjs` 并拉齐后要重新 `install` 一次才生效。Mac 睡着或关机时不工作，页面会显示「AI 助手不在线」。用的是本机 Claude、Codex 的额度。
 
 ## 切换执行方
 

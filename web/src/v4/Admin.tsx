@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { fmtDate, fmtDateTime } from '../lib/time';
 import {
   addTag, copyText, createAgentKey, fetchAgentKeys, fetchKnowledgeState, fetchTagRows, fetchUsage, orderTags, removeTag, renameTag, revokeAgentKey,
-  syncKnowledge, type TagRow,
+  type KeyPurpose, syncKnowledge, type TagRow,
 } from './api';
 import AiAccess from './AiAccess';
 import { Empty, Loaded } from './parts';
@@ -164,10 +164,13 @@ function KnowledgeSync() {
   );
 }
 
+const PURPOSE: Record<KeyPurpose, string> = { feishu: '飞书 Agent', ai: 'AI 助手' };
+
 function Keys() {
   const load = useLoad(fetchAgentKeys, []);
   const { busy, act } = useAct();
   const [name, setName] = useState('');
+  const [purpose, setPurpose] = useState<KeyPurpose>('feishu');
   const [token, setToken] = useState('');
   return (
     <section className="v4-section" aria-label="Agent 密钥">
@@ -175,9 +178,12 @@ function Keys() {
       <p className="v4-hint">飞书里的 Agent 和 AI 助手用它连平台。</p>
       <form className="v4-help-note" onSubmit={e => {
         e.preventDefault();
-        void act(async () => { const made = await createAgentKey(name.trim()); setToken(made.token); load.setData(() => made.keys); setName(''); });
+        void act(async () => { const made = await createAgentKey(name.trim(), purpose); setToken(made.token); load.setData(() => made.keys); setName(''); });
       }}>
         <input className="v4-input" aria-label="Agent 名字" placeholder="Agent 名字" maxLength={50} value={name} onChange={e => setName(e.target.value)} />
+        <select className="v4-input" aria-label="给谁用" value={purpose} onChange={e => setPurpose(e.target.value as KeyPurpose)}>
+          {(Object.keys(PURPOSE) as KeyPurpose[]).map(p => <option key={p} value={p}>{PURPOSE[p]}</option>)}
+        </select>
         <button type="submit" className="v4-btn-s" disabled={busy || !name.trim()}>生成密钥</button>
       </form>
       {token && (
@@ -193,15 +199,16 @@ function Keys() {
       <Loaded load={load}>
         {keys => keys.length === 0 ? <p className="v4-hint">还没有密钥。</p> : (
           <table className="v4-table">
-            <thead><tr><th>名字</th><th>生成</th><th>最近使用</th><th>状态</th></tr></thead>
+            <thead><tr><th>名字</th><th>给谁用</th><th>生成</th><th>最近使用</th><th>状态</th></tr></thead>
             <tbody>
               {keys.map(k => (
                 <tr key={k.id}>
-                  <td>{k.name}</td><td>{k.createdBy} · {fmtDateTime(k.createdAt)}</td><td>{k.lastUsedAt ? fmtDateTime(k.lastUsedAt) : '没用过'}</td>
-                  <td>{k.revokedAt ? '已停用' : (
+                  <td>{k.name}</td><td>{PURPOSE[k.purpose]}</td><td>{k.createdBy} · {fmtDateTime(k.createdAt)}</td><td>{k.lastUsedAt ? fmtDateTime(k.lastUsedAt) : '没用过'}</td>
+                  <td>{k.revokedAt ? '已停用' : <>
+                    {k.ownerGone && '已失效：生成的人不再是管理者 '}
                     <button type="button" className="v4-btn-s danger" disabled={busy} aria-label={`停用「${k.name}」的密钥`}
                       onClick={() => void act(async () => { const keys = await revokeAgentKey(k.id); load.setData(() => keys); return '已停用，立即失效'; })}>停用</button>
-                  )}</td>
+                  </>}</td>
                 </tr>
               ))}
             </tbody>

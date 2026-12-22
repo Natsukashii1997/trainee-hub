@@ -199,7 +199,9 @@ export const confirmCapture = (id: string, input: { destination: Destination; ti
 export const dismissCapture = (id: string) => json(`/captures/${id}/dismiss`, 'POST', {});
 
 export interface UsageWeek { week: string; opened: number; uses: number; helps: number; published: number; publishers: number; asked: number; useless: number }
-export interface AgentKey { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
+/** 密钥给谁用：飞书 Agent 写问答和收录，AI 助手取 AI 任务，两种不通用 */
+export type KeyPurpose = 'feishu' | 'ai';
+export interface AgentKey { id: string; name: string; purpose: KeyPurpose; createdBy: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null; /** 生成的人停用了或不再是管理者，密钥已经失效 */ ownerGone: boolean }
 export const fetchUsage = () => json<{ members: number; weeks: UsageWeek[] }>('/admin/usage');
 export interface TagRow { name: string; used: number }
 const tags = (path = '', body?: unknown) => json<{ tags: TagRow[] }>(`/admin/tags${path}`, body ? 'POST' : 'GET', body).then(r => r.tags);
@@ -209,7 +211,7 @@ export const renameTag = (from: string, to: string) => tags('/rename', { from, t
 export const removeTag = (name: string, into: string | null) => tags('/remove', { name, into });
 export const orderTags = (names: string[]) => tags('/order', { names });
 export const fetchAgentKeys = () => json<{ keys: AgentKey[] }>('/admin/agent-keys').then(r => r.keys);
-export const createAgentKey = (name: string) => json<{ token: string; keys: AgentKey[] }>('/admin/agent-keys', 'POST', { name });
+export const createAgentKey = (name: string, purpose: KeyPurpose) => json<{ token: string; keys: AgentKey[] }>('/admin/agent-keys', 'POST', { name, purpose });
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
 
 export type Executor = 'claude' | 'codex';

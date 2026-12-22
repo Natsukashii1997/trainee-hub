@@ -11,7 +11,7 @@ import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
 import { createSession, SESSION_COOKIE, upsertMember } from './session.ts';
-import { MAX_UPLOADS, takeUploadSlot } from './uploadSlots.ts';
+import { MAX_UPLOADS, takeUploadSlot } from './limits.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const refused = checkTestUrl(url);
@@ -235,8 +235,8 @@ describe('Skill 上传即用', () => {
   });
 
   test('同时上传的人太多时先回 503，空出来就能传', async () => {
-    const held = Array.from({ length: MAX_UPLOADS }, () => takeUploadSlot()!);
-    assert.equal(takeUploadSlot(), null);
+    const held = Array.from({ length: MAX_UPLOADS }, (_, i) => takeUploadSlot(`别人${i}`)!);
+    assert.equal(takeUploadSlot('再来一个'), null);
     const r = await call('alice', '/api/v4/resources', 'POST', skill());
     assert.equal(r.status, 503);
     held.forEach(release => release());
