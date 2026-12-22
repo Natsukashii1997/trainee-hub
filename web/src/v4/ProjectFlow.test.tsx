@@ -109,6 +109,28 @@ describe('换卡片', () => {
     expect(middle()).toBe('b');
   });
 
+  test('触控板快划：松手后的惯性不多换，抬手回抖、页面卡了一下也不多换；惯性没停又划一下、掉头划，都照样换', () => {
+    render(<Flow items={seven} />);
+    let clock = 0;
+    const wheel = (deltaX: number, after = 16) => fireEvent(card(), Object.defineProperty(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX }), 'timeStamp', { value: clock += after }));
+    /** 手指 0.1 秒加到最快，松手后越滚越慢，一秒多才停；until 是滚到第几下被打断 */
+    const flick = (way: 1 | -1, until = 100, from = 0, after?: (i: number) => number) => [1, 2, 6, 14, 26, 38, ...Array.from({ length: 94 }, (_, i) => 48 * 0.96 ** i)].slice(from, until).forEach((x, i) => wheel(way * x, after?.(i)));
+    flick(1, 12);
+    wheel(-2); // 抬手时往回抖了一下
+    flick(1, 100, 12);
+    expect(middle()).toBe('b');
+    clock += 1000;
+    flick(1, 22); // 0.35 秒后又划
+    flick(1);
+    expect(middle()).toBe('d');
+    flick(-1, 100, 0, i => (i === 20 ? 170 : i > 20 && i < 30 ? 0.5 : 16)); // 卡了 0.17 秒，攒下的一起到
+    expect(middle()).toBe('c');
+    // 隔得远的两次小漂移不加在一起
+    wheel(30, 1000);
+    wheel(30, 1000);
+    expect(middle()).toBe('c');
+  });
+
   test('换得最远时，露出来的几张都是本来就在两头等着的，不会从另一头飞过来', () => {
     render(<Flow items={seven} />);
     const shown = () => new Map([...document.querySelectorAll<HTMLElement>('.v4-flow-card:not(.off)')].map(li => [li, Number(li.style.getPropertyValue('--d'))]));

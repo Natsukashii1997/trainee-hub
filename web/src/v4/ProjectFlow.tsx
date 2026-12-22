@@ -113,14 +113,40 @@ function Card({ project: p, d, was, onPick }: { project: Project; d: number; was
 /** 连字符、下划线后面可以换行 */
 const Name = ({ children }: { children: string }) => children.split(/(?<=[-_])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>);
 
+/**
+ * 把触控板连着来的一串横向滚动认成一下一下的横划，返回往哪边换，0 是不换。
+ * 松手后的惯性还要滚一秒多，都算同一下；惯性只会越来越慢，所以停过一会儿、掉头、或者又明显快起来，才是手又划了一下
+ */
+function swipes() {
+  let at = 0, slid = 0;
+  let way = 0, since = 0, slowest = 0; // 这一下已经往哪边换过（0 是还没换）、什么时候换的、换过以后最慢到多少
+  return (x: number, time: number) => {
+    const gap = Math.max(0, time - at);
+    at = time;
+    if (gap > 200) [slid, way] = [0, 0];
+    if (x * way > 0) {
+      slid = 0;
+      // 页面一卡，几下会并成一下，或者攒在一起才到，间隔就不准了：算最慢往快里估，算又快起来往慢里估
+      const size = Math.abs(x);
+      const most = size / Math.min(gap, 16);
+      slowest = time - since < 200 ? most : Math.min(slowest, most); // 刚换的时候手还在加速
+      if (size / Math.max(gap, 16) <= slowest * 2.5) return 0;
+      way = 0;
+    }
+    slid += x;
+    if (Math.abs(slid) < 40) return 0;
+    [way, since, slid, slowest] = [Math.sign(slid), time, 0, Infinity];
+    return way;
+  };
+}
+
 /** 左右键、拖动、触控板横划都能换。返回的是「刚拖过」：松手那一下不算点击 */
 function useSteer(stage: RefObject<HTMLElement | null>, go: (step: number) => void) {
   const dragged = useRef(false);
   useEffect(() => {
     const el = stage.current!;
+    const swipe = swipes();
     let start: number | null = null;
-    let slid = 0;
-    let quiet = 0;
     // 焦点原来在卡片里的跟着走；正在打字、按着组合键时不管
     function onKey(e: KeyboardEvent) {
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -145,12 +171,8 @@ function useSteer(stage: RefObject<HTMLElement | null>, go: (step: number) => vo
     function onWheel(e: WheelEvent) {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
       e.preventDefault(); // 不然浏览器当成前进后退
-      if (e.timeStamp < quiet) return;
-      slid += e.deltaX;
-      if (Math.abs(slid) < 40) return;
-      go(Math.sign(slid));
-      slid = 0;
-      quiet = e.timeStamp + 520;
+      const step = swipe(e.deltaX, e.timeStamp);
+      if (step) go(step);
     }
     window.addEventListener('keydown', onKey);
     el.addEventListener('pointerdown', onDown);
