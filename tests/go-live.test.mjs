@@ -5,8 +5,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../scripts/go-live.sh', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../scripts/go-live.sh', import.meta.url));
 
 /** 文件 open 在，就是公网开着；fail 是哪一步出错 */
 async function run(t, action, { open = false, fail = '', signal = false } = {}) {
