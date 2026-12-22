@@ -1,8 +1,11 @@
 // v4 管理页（PRD v4.0 第 6、7 节），只给管理者：最近 8 周的使用数据、Agent 写入密钥。
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fmtDate, fmtDateTime } from '../lib/time';
-import { addTag, copyText, createAgentKey, fetchAgentKeys, fetchTagRows, fetchUsage, orderTags, removeTag, renameTag, revokeAgentKey, type TagRow } from './api';
+import {
+  addTag, copyText, createAgentKey, fetchAgentKeys, fetchKnowledgeState, fetchTagRows, fetchUsage, orderTags, removeTag, renameTag, revokeAgentKey,
+  syncKnowledge, type TagRow,
+} from './api';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
@@ -14,6 +17,7 @@ export default function Admin() {
       <h1 className="v4-h1">管理</h1>
       <Usage />
       <Tags />
+      <KnowledgeSync />
       <Keys />
       <section className="v4-section" aria-label="下架的资源"><h2 className="v4-h2">下架的资源</h2><p><Link className="v4-link" to="/v4/me?tab=unpublished">查看全部已下架</Link></p></section>
     </>
@@ -125,6 +129,36 @@ function RemoveTag({ tag, others, busy, onSave, onCancel }: { tag: TagRow; other
       <button type="submit" className="v4-btn-s danger" disabled={busy || (tag.used > 0 && !into)}>确认删除</button>
       <button type="button" className="v4-btn-s" onClick={onCancel}>取消</button>
     </form>
+  );
+}
+
+/** 同步没出错但一篇都没有时，说清缺哪一步（docs/飞书知识库.md） */
+function KnowledgeSync() {
+  const load = useLoad(fetchKnowledgeState, []);
+  const { busy, act } = useAct();
+  const running = load.data?.running ?? false;
+  const { reload } = load;
+  // 同步在后端跑，跑的时候隔几秒看一眼
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => void reload(), 3000);
+    return () => window.clearInterval(timer);
+  }, [running, reload]);
+  return (
+    <section className="v4-section" aria-label="飞书知识库">
+      <h2 className="v4-h2">飞书知识库</h2>
+      <Loaded load={load}>
+        {({ configured, cards, last }) => !configured ? <p className="v4-hint">服务端没配飞书应用或知识库编号，不能同步。</p> : (
+          <>
+            <p>{running ? '正在同步…' : last ? `${fmtDateTime(last.finishedAt)} ${last.ok ? '同步完成' : '同步失败'}，现有 ${cards} 篇` : '还没有同步过'}</p>
+            {!running && last && last.message && <p className="v4-alert">{last.message}</p>}
+            <div className="v4-row v4-sync">
+              <button type="button" className="v4-btn-s" disabled={busy || running} onClick={() => void act(async () => { const next = await syncKnowledge(); load.setData(() => next); })}>立即同步</button>
+            </div>
+          </>
+        )}
+      </Loaded>
+    </section>
   );
 }
 

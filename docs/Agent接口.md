@@ -1,6 +1,6 @@
 # Agent 接口（v4.0）
 
-飞书里的 Agent 用它把答过的问题写进平台的问答记录（PRD v4.0 第 5.3 节）。代码在 `server/src/v4/qa.ts`。
+飞书里的 Agent 用它做两件事：把答过的问题写进问答记录（PRD v4.0 第 5.3 节，`server/src/v4/qa.ts`），把飞书消息收录进平台（第 5.6 节，`server/src/v4/captures.ts`）。
 
 ## 密钥
 
@@ -27,3 +27,33 @@
 ## 补反馈：`POST /api/v4/agent/qa/feedback`
 
 `{ "externalId": "…", "feedback": "useful" }`；传 `null` 是撤回反馈。没有这条返回 404。
+
+## 写一条收录候选：`POST /api/v4/agent/captures`
+
+用户在飞书里回复一条消息并 @Agent（或点卡片按钮）后，Agent 提取内容写进来。写进来只是候选：收录人在网站「我的资源 → 待确认」里改好、确认，才会存成资源、收藏或问答。
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `externalId` | 是 | Agent 那边的编号，如飞书消息 ID。没处理前用同一个编号再写是更新；处理过的返回 409 |
+| `collectorId` | 是 | 收录人的飞书编号。没登录过平台的返回 404，让他先登录一次 |
+| `messageUrl` | 是 | 原消息链接 |
+| `authorId`、`authorName` | 是 | 原消息是谁发的：飞书编号和名字。上架后署他的名字，他能撤下 |
+| `destination` | 是 | `favorite` 收藏到我的工具箱、`share` 提交为团队分享、`faq` 收为常见问题、`experience` 标记为有价值的经验。用户在网站上还能改 |
+| `title` | 否 | 标题，存成资源时最多 100 字；去向是 `faq` 时填问题 |
+| `summary` | 否 | 一句话介绍，最多 300 字 |
+| `content` | 是 | 正文，最多 50000 字；去向是 `faq` 时填答案（最多 20000 字）。收录 GitHub 链接时只写链接和摘要 |
+| `resourceId` | 否 | 消息说的就是平台上某个资源时，填它的编号（网址 `/v4/share/` 后面那段），确认收藏时直接收藏它；这时 `content` 可空 |
+| `model` | 否 | 提取用的模型，页面上会显示 |
+
+返回 `{ "id": "…", "path": "/v4/me?tab=captures" }`，Agent 可以把这个地址拼成链接发给收录人。只能存成 Prompt；Skill 要文件包，得在网站上传。
+
+**飞书编号**：`open_id`（`ou_` 开头）和 `union_id`（`on_` 开头）都认。同一个人在不同应用里的 `open_id` 不同，Agent 和平台用的不是同一个飞书应用时，要给 `union_id`。
+
+## 通知原作者：`/api/v4/agent/notices`
+
+平台自己不发飞书消息。收录的内容上架后，Agent 来取要通知谁，发完再回报。
+
+- `GET`：返回 `{ "notices": [{ "resourceId", "title", "authorId", "authorName", "collectorName", "publishedAt", "path" }] }`，最早上架的在前，最多 50 条。`authorId` 就是写候选时给的那个。
+- `POST`，内容 `{ "resourceId": "…" }`：这条已经通知了，不再出现。没有这条返回 404。
+
+隔几分钟取一次就行。没通知前，收录人在详情页能看到「还没通知原作者」。

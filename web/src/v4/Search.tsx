@@ -2,6 +2,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { searchAll } from './api';
+import { KnowledgeGrid } from './Knowledge';
 import { Loaded, ResourceCard } from './parts';
 import { QaList } from './Qa';
 import { useLoad } from './session';
@@ -11,7 +12,7 @@ export default function Search() {
   const q = params.get('q')?.trim() ?? '';
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
-  const load = useLoad(async () => (q ? searchAll(q) : { tools: [], toolTotal: 0, qa: [], qaTotal: 0 }), [q]);
+  const load = useLoad(async () => (q ? searchAll(q) : { knowledge: [], knowledgeTotal: 0, tools: [], toolTotal: 0, qa: [], qaTotal: 0 }), [q]);
   const more = (to: string, shown: number, total: number) => total > shown && <Link className="v4-link" to={`${to}?${new URLSearchParams({ q })}`}>看全部 {total} 条</Link>;
 
   return (
@@ -23,11 +24,11 @@ export default function Search() {
       </form>
       {q && (
         <Loaded load={load}>
-          {({ tools, toolTotal, qa, qaTotal }) => (
+          {({ knowledge, knowledgeTotal, tools, toolTotal, qa, qaTotal }) => (
             <div aria-busy={load.loading}>
               <section className="v4-section" aria-label="企业知识">
-                <h2 className="v4-h2">企业知识</h2>
-                <p className="v4-hint">飞书知识库还没接上。</p>
+                <div className="v4-section-head"><h2 className="v4-h2">企业知识</h2>{more('/v4/knowledge', knowledge.length, knowledgeTotal)}</div>
+                {knowledge.length ? <KnowledgeGrid cards={knowledge} /> : <p className="v4-hint">没有相关的文档。</p>}
               </section>
               <section className="v4-section" aria-label="历史问答">
                 <div className="v4-section-head"><h2 className="v4-h2">历史问答</h2>{more('/v4/knowledge/qa', qa.length, qaTotal)}</div>

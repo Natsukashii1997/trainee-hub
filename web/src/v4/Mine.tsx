@@ -1,6 +1,7 @@
-// v4 我的资源（issue #114）：我上传的（含草稿和已下架）、我的常用（收藏在前，其次最近取用）；管理者多一栏全部已下架。
+// v4 我的资源（issue #114）：我上传的（含草稿和已下架）、我的常用（收藏在前，其次最近取用）、待确认的飞书收录、署我名字的；管理者多一栏全部已下架。
 import { Link, useSearchParams } from 'react-router-dom';
-import { changeStatus, fetchCommon, fetchMine, fetchUnpublished, type Help, type ResourceSummary } from './api';
+import Captures from './Captures';
+import { changeStatus, fetchAuthored, fetchCommon, fetchMine, fetchUnpublished, type Help, type ResourceSummary } from './api';
 import { Empty, helpText, Loaded, ResourceCard } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
@@ -9,28 +10,32 @@ const rowsOf = (load: () => Promise<ResourceSummary[]>) => async (): Promise<Row
 const TABS = {
   mine: { label: '我上传的', load: fetchMine as () => Promise<Rows>, empty: '你还没有上传过资源。' },
   common: { label: '我的常用', load: rowsOf(fetchCommon), empty: '收藏或取用过的资源会出现在这里。' },
+  authored: { label: '署我名字的', load: rowsOf(fetchAuthored), empty: '别人从飞书收录你说的话、上架后会出现在这里，你可以随时撤下。' },
   unpublished: { label: '全部已下架', load: rowsOf(fetchUnpublished), empty: '没有已下架的资源。' },
 } as const;
-type Tab = keyof typeof TABS;
+type List = keyof typeof TABS;
+type Tab = List | 'captures';
+const ORDER: Tab[] = ['mine', 'common', 'captures', 'authored', 'unpublished'];
+const labelOf = (t: Tab) => (t === 'captures' ? '待确认' : TABS[t].label);
 
 export default function Mine() {
   const { me } = useV4();
   const [params, setParams] = useSearchParams();
-  const tabs = (Object.keys(TABS) as Tab[]).filter(t => t !== 'unpublished' || me?.isAdmin);
+  const tabs = ORDER.filter(t => t !== 'unpublished' || me?.isAdmin);
   const tab = tabs.find(t => t === params.get('tab')) ?? 'mine';
   return (
     <>
       <h1 className="v4-h1">我的资源</h1>
       <div className="v4-filter" role="group" aria-label="分类">
-        {tabs.map(t => <button key={t} type="button" className="v4-chip" aria-pressed={t === tab} onClick={() => setParams(t === 'mine' ? {} : { tab: t })}>{TABS[t].label}</button>)}
+        {tabs.map(t => <button key={t} type="button" className="v4-chip" aria-pressed={t === tab} onClick={() => setParams(t === 'mine' ? {} : { tab: t })}>{labelOf(t)}</button>)}
       </div>
       {/* 换一栏就重建，不让上一栏的内容留在下一栏里 */}
-      <TabList key={tab} tab={tab} />
+      {tab === 'captures' ? <Captures /> : <TabList key={tab} tab={tab} />}
     </>
   );
 }
 
-function TabList({ tab }: { tab: Tab }) {
+function TabList({ tab }: { tab: List }) {
   const load = useLoad(TABS[tab].load, [tab]);
   const { busy, act } = useAct();
   const change = (next: (old: ResourceSummary[]) => ResourceSummary[]) => load.setData(old => ({ ...old, resources: next(old.resources) }));
@@ -47,7 +52,7 @@ function TabList({ tab }: { tab: Tab }) {
           {rows.map(r => (
             <ResourceCard key={r.id} resource={r} showStatus={tab === 'mine' || r.status !== 'published'}
               onFavorite={on => change(old => old.map(x => (x.id === r.id ? { ...x, favorited: on } : x)))}
-              extra={tab === 'unpublished' && (
+              extra={tab === 'unpublished' && r.canManage && (
                 <button type="button" className="v4-btn-s" disabled={busy} aria-label={`恢复上架「${r.title}」`}
                   onClick={() => void act(async () => {
                     await changeStatus(r.id, 'restore');

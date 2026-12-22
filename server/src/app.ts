@@ -10,6 +10,7 @@ import { DEMO_COOKIE } from './demo.ts';
 import { currentMigration } from './migrate.ts';
 import { runView } from './views/index.ts';
 import { type FeishuClient, type FeishuConfig, httpFeishuClient, readFeishuConfig } from './v4/feishu.ts';
+import { createKnowledge, type Knowledge } from './v4/knowledge.ts';
 import { createNews, type News } from './v4/news.ts';
 import { createProjects, type Projects } from './v4/projects.ts';
 import { handleV4 } from './v4/router.ts';
@@ -128,6 +129,8 @@ export interface AppOptions {
   news?: News;
   /** v4.0 发现页的 GitHub 项目：默认读 PROJECTS_FILE 指的文件；测试里换替身 */
   projects?: Projects;
+  /** v4.0 飞书知识库：index.ts 传进来并定时同步；不传就只读库里已有的卡片 */
+  knowledge?: Knowledge;
 }
 
 /** 本机和 scripts/export-projects.mjs 的默认位置一致；服务器上由 deploy/trainee-hub.service 指定 */
@@ -139,6 +142,7 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
     demo,
     feishu: options.feishu?.client ?? httpFeishuClient,
     news: options.news ?? createNews(),
+    knowledge: options.knowledge ?? createKnowledge(pool, null),
     projects: options.projects ?? createProjects(process.env.PROJECTS_FILE || PROJECTS_FILE),
     config: options.feishu && 'config' in options.feishu ? options.feishu.config ?? null : readFeishuConfig(process.env),
   };

@@ -64,7 +64,9 @@ export function QaList({ entries, onChange }: { entries: QaEntry[]; onChange?: (
             {e.resolution && <p className="v4-alert">{e.resolution.text}<br /><span className="v4-hint">{e.resolution.by} 处理 · {fmtDateTime(e.resolution.at)}</span></p>}
             {me?.isAdmin && onChange && <Resolve entry={e} onChange={onChange} />}
           </details>
-          <p className="v4-hint">{[`${e.answer ? 'AI 回答' : '提问给'}：${e.agent}`, e.model, fmtDateTime(e.askedAt)].filter(Boolean).join(' · ')}</p>
+          <p className="v4-hint">{(e.collected
+            ? [`飞书收录：${e.collected.author}说的，${e.collected.by}确认`, `由 ${[e.agent, e.model].filter(Boolean).join('、')} 提取`, fmtDateTime(e.askedAt)]
+            : [`${e.answer ? 'AI 回答' : '提问给'}：${e.agent}`, e.model, fmtDateTime(e.askedAt)]).filter(Boolean).join(' · ')}</p>
         </li>
       ))}
     </ul>

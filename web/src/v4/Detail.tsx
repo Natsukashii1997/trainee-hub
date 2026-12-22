@@ -37,14 +37,20 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
       </p>
       {r.unpublished && (
         <p className="v4-alert">
-          {r.unpublished.by} 在 {fmtCn(r.unpublished.at)}下架了它{r.unpublished.reason ? `，原因：${r.unpublished.reason}` : '，没写原因'}。其他成员现在看不到。
+          {r.unpublished.by} 在 {fmtCn(r.unpublished.at)}下架了它{r.unpublished.reason ? `，原因：${r.unpublished.reason}` : '，没写原因'}。其他成员现在看不到。{r.unpublished.byAuthor && !r.canManage ? '这是原作者撤下的，只有原作者能恢复。' : ''}
+        </p>
+      )}
+      {r.collected && (
+        <p className="v4-hint v4-collected">
+          收录自<a className="v4-link" href={r.collected.messageUrl} target="_blank" rel="noreferrer">飞书原消息</a>，由 {[r.collected.agent, r.collected.model].filter(Boolean).join('、')} 提取，{r.collected.by} 确认于 {fmtFull(r.collected.at)}
+          {r.isOwner && r.collected.ofOthers && r.status === 'published' && (r.collected.notifiedAt ? `，${fmtFull(r.collected.notifiedAt)} 已通知原作者` : '，还没通知原作者')}。
         </p>
       )}
       {r.status === 'draft' && <p className="v4-alert">这是草稿，其他成员看不到。</p>}
 
       <div className="v4-row">
         <TakeButton resource={r} primary={!r.fillable} />
-        {r.status === 'published' && !r.isOwner && <HelpButton resource={r} onChange={onChange} />}
+        {r.status === 'published' && !r.isOwner && !r.byMe && <HelpButton resource={r} onChange={onChange} />}
         <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={on => onChange(old => ({ ...old, favorited: on }))} />
         {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/edit`}>改信息</Link>}
         {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/version`}>发新版本</Link>}

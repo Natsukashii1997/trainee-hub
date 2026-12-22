@@ -31,6 +31,9 @@ export interface ResourceSummary {
   /** 点过「帮到我了」的人数 */
   helpCount: number;
   isOwner: boolean;
+  /** 别人收录的，署的是我的名字 */
+  byMe: boolean;
+  /** 能下架（已上架时）或恢复（已下架时） */
   canManage: boolean;
 }
 export interface ResourceVersion {
@@ -55,7 +58,9 @@ export interface ResourceDetail extends ResourceSummary {
   versions: { no: number; changelog: string; createdAt: string }[];
   help: Help;
   /** 已下架时：谁、什么时候、为什么 */
-  unpublished: { by: string; reason: string; at: string } | null;
+  unpublished: { by: string; reason: string; at: string; byAuthor: boolean } | null;
+  /** 从飞书收录来的；ofOthers：署的是别人的名字 */
+  collected: { messageUrl: string; agent: string; model: string; by: string; at: string; ofOthers: boolean; notifiedAt: string | null } | null;
 }
 export interface InfoInput { title: string; summary: string; tags: string[]; original: boolean }
 export interface VersionInput {
@@ -115,6 +120,8 @@ export const fetchResources = (filter: { type: string; tag: string; q: string },
 export const fetchTags = () => json<{ tags: string[] }>('/tags').then(r => r.tags);
 /** 我上传的，外加它们本周帮到几位同事 */
 export const fetchMine = () => json<{ resources: ResourceSummary[]; helped: Help['week'] }>('/resources/mine');
+/** 别人从飞书收录、署我名字的 */
+export const fetchAuthored = () => list('/me/authored');
 export const fetchCommon = () => list('/me/common');
 export const fetchUnpublished = () => list('/admin/unpublished');
 export const fetchResource = (id: string) => one(`/resources/${id}`);
@@ -147,11 +154,38 @@ export const fetchProjects = () => json<{ boards: Board[]; failed: boolean }>('/
 export interface QaEntry {
   id: string; agent: string; model: string; question: string; answer: string; sources: { title: string; url: string }[];
   feedback: 'useful' | 'useless' | null; askedAt: string; resolution: { text: string; by: string; at: string } | null;
+  /** 从飞书收录的：谁确认的、原话是谁说的；null 是 Agent 答的 */
+  collected: { by: string; author: string } | null;
 }
 export const fetchQa = (q: string, filter: string, offset: number): Promise<Page<QaEntry>> =>
   json<{ entries: QaEntry[]; total: number }>(`/qa${query({ q, filter, offset })}`).then(r => ({ rows: r.entries, total: r.total }));
 export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
-export const searchAll = (q: string) => json<{ tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
+/** 飞书知识库里一篇文档的卡片，正文在飞书 */
+export interface KnowledgeCard { id: string; space: string; title: string; url: string; summary: string; topic: string; editedAt: string | null }
+export interface KnowledgeSpace { id: string; name: string; count: number; topics: { name: string; count: number }[] }
+export const fetchKnowledge = (filter: { q: string; space: string; topic: string }, offset: number): Promise<Page<KnowledgeCard>> =>
+  json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
+export const fetchKnowledgeSpaces = () => json<{ spaces: KnowledgeSpace[] }>('/knowledge/spaces').then(r => r.spaces);
+/** last：最近一次同步的结果 */
+export interface KnowledgeState {
+  configured: boolean; running: boolean; cards: number;
+  last: { finishedAt: string; ok: boolean; message: string } | null;
+}
+export const fetchKnowledgeState = () => json<KnowledgeState>('/admin/knowledge');
+export const syncKnowledge = () => json<KnowledgeState>('/admin/knowledge/sync', 'POST', {});
+export const searchAll = (q: string) => json<{ knowledge: KnowledgeCard[]; knowledgeTotal: number; tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
+
+export type Destination = 'favorite' | 'share' | 'faq' | 'experience';
+export const DESTINATION_TEXT: Record<Destination, string> = { favorite: '收藏到我的工具箱', share: '提交为团队分享', faq: '收为常见问题', experience: '标记为有价值的经验' };
+/** 待确认的飞书收录；target：说的就是平台上这个资源 */
+export interface Capture {
+  id: string; agent: string; model: string; messageUrl: string; authorName: string; destination: Destination; title: string; summary: string; content: string;
+  target: { id: string; title: string } | null; createdAt: string;
+}
+export const fetchCaptures = () => json<{ captures: Capture[] }>('/captures').then(r => r.captures);
+export const confirmCapture = (id: string, input: { destination: Destination; title: string; summary: string; content: string; tags: string[]; exampleOutput: string }) =>
+  json<{ resourceId: string | null; qaId: string | null }>(`/captures/${id}/confirm`, 'POST', input);
+export const dismissCapture = (id: string) => json(`/captures/${id}/dismiss`, 'POST', {});
 
 export interface UsageWeek { week: string; opened: number; uses: number; helps: number; published: number; publishers: number; asked: number; useless: number }
 export interface AgentKey { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
