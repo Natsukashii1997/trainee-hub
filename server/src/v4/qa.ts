@@ -6,7 +6,7 @@ import type pg from 'pg';
 import { send } from '../http.ts';
 import { agentAi } from './ai.ts';
 import { agentCaptures } from './captures.ts';
-import { allow, bad, type Body, bodyOf, needAdmin, text } from './input.ts';
+import { allow, bad, type Body, bodyOf, jsonOf, needAdmin, text } from './input.ts';
 import { listKnowledge } from './knowledge.ts';
 import { hasWords, offsetOf, wordsOf } from './paging.ts';
 import { ApiError, listPublished } from './resources.ts';
@@ -79,7 +79,7 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
       const b = await bodyOf(req);
       const values = [
         key.name, text(b, 'externalId', '编号', 200, true), key.id, text(b, 'model', '模型', 100), text(b, 'question', '提问', 5000, true), text(b, 'answer', '答案', 20000),
-        JSON.stringify(sourcesOf(b.sources)), text(b, 'askerOpenId', '提问人', 100), feedbackOf(b.feedback), timeOf(b.askedAt),
+        jsonOf(sourcesOf(b.sources)), text(b, 'askerOpenId', '提问人', 100), feedbackOf(b.feedback), timeOf(b.askedAt),
       ];
       // 重写时没带反馈就保留原来的；处理结果是管理者写的，Agent 动不了
       const saved = await pool.query<{ id: string; created: boolean }>(

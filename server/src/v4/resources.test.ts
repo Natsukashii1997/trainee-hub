@@ -246,6 +246,18 @@ describe('取用、收藏、我的常用', () => {
     await call('admin', `/api/v4/resources/${c}/unpublish`, 'POST', {});
     assert.deepEqual(((await call('carol', '/api/v4/me/common')).body.resources as { id: string }[]).map(x => x.id), [a, b, d]);
   });
+
+  test('收藏多了，早收藏的也还在「我的常用」里：收藏只有这一处能看', async () => {
+    await addMember('dave');
+    const kept: string[] = [];
+    for (let i = 1; i <= 26; i++) {
+      const id = await create('alice', { title: `收藏 ${i}` });
+      await publish('alice', id);
+      await call('dave', `/api/v4/favorites/${id}`, 'PUT');
+      kept.unshift(id);
+    }
+    assert.deepEqual(((await call('dave', '/api/v4/me/common')).body.resources as { id: string }[]).map(x => x.id), kept);
+  });
 });
 
 describe('并发：取用与下架、发新版本互不穿插（审查 TH109-P1-01）', () => {

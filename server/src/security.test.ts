@@ -45,6 +45,16 @@ test('安全 S02：HTTP 异常日志不包含数据库 message、detail、SQL �
   assert.ok(!messages.some(args => args.some(value => value instanceof Error)), '不得直接记录完整异常对象');
 });
 
+test('安全 S02：出错日志写明接口、错误类型和代码位置，不带错误说明和查询词（#152）', async t => {
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => logged.push(args.join(' ')));
+  const pool = { query: async () => { throw new TypeError(secret); } } as unknown as pg.Pool;
+  assert.equal((await request(pool, `/api/me?q=${encodeURIComponent(secret)}`, 'th_demo_user=audit-trainee')).status, 500);
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /^服务内部出错 UNKNOWN TypeError GET \/api\/me security\.test\.ts:\d+:\d+ .*app\.ts:\d+:\d+/);
+  assert.doesNotMatch(logged[0], /synthetic|private|\?/);
+});
+
 test('安全 S03：数据库连接池空闲异常日志不泄露连接细节', async t => {
   const messages: unknown[][] = [];
   t.mock.method(console, 'error', (...args: unknown[]) => messages.push(args));

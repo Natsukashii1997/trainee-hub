@@ -5,7 +5,7 @@ import type http from 'node:http';
 import type pg from 'pg';
 import { send } from '../http.ts';
 import type { AgentKey } from './captures.ts';
-import { allow, bad, type Body, bodyOf, needAdmin, text } from './input.ts';
+import { allow, bad, type Body, bodyOf, jsonOf, needAdmin, text } from './input.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
 
@@ -153,7 +153,7 @@ async function createTask(pool: pg.Pool, m: Member, b: Body) {
     if (n.hour >= PER_HOUR) throw new ApiError(429, `一小时最多用 ${PER_HOUR} 次，请稍后再试`);
     const { rows } = await c.query<{ id: string }>(
       'insert into ai_task (member_id, feature, wanted, executor, backup, handover, input) values ($1, $2, $3, $4, $5, $6, $7) returning id',
-      [m.id, feature, plan.wanted, plan.executor, plan.backup, plan.handover, JSON.stringify(input)]);
+      [m.id, feature, plan.wanted, plan.executor, plan.backup, plan.handover, jsonOf(input)]);
     return rows[0].id;
   });
 }
@@ -231,7 +231,7 @@ async function finish(pool: pg.Pool, key: AgentKey, b: Body) {
     const { feature, input, executor, backup } = rows[0];
     const result = b.output === undefined ? null : SPECS[feature].check(obj(b.output), input, await tagNames(c));
     if (result) {
-      await c.query(`update ai_task set status = 'done', result = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, JSON.stringify(result), model]);
+      await c.query(`update ai_task set status = 'done', result = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, jsonOf(result), model]);
       return;
     }
     const error = (str(b.error) || `${NAME[executor]} 返回的内容不合格式`).slice(0, 300);

@@ -128,6 +128,15 @@ describe('AI 任务', () => {
     assert.deepEqual([late.status, late.error], ['failed', 'AI 助手太久没有回应，请重试']);
   });
 
+  test('超长的文件名、使用说明正好从表情中间截断：照样排得上、存得下（#152）', async () => {
+    await report();
+    const asked = await call('alice', '/ai/tasks', 'POST', { feature: 'skill_info', skill: '---\nname: a\n---', files: [`${'长'.repeat(299)}😀.md`], needs: [] });
+    assert.equal(asked.status, 201);
+    await report();
+    assert.equal((await call(null, '/agent/ai/done', 'POST', { id: asked.body.id, output: { usage: `${'说'.repeat(4999)}😀`, tags: [] } })).status, 200);
+    assert.equal((await call('alice', `/ai/tasks/${asked.body.id}`)).body.task.result.usage, `${'说'.repeat(4999)}\ufffd`);
+  });
+
   test('切换：下一次调用生效；没设备用不换家；设了备用只转一次，留痕写明原因', async () => {
     await report(true, true);
     const set = (body: Obj) => call('admin', '/admin/ai', 'PUT', body);
