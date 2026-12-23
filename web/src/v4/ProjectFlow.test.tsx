@@ -179,11 +179,14 @@ test('中间那张单卡自洽：含类型徽章、作者、项目名、介绍�
   expect(uses()).toEqual(['甲', '乙']);
   expect(card().querySelector('.v4-flow-body')!.textContent).toContain('2.3 万 Star');
   expect(card().querySelector('.v4-flow-body')!.textContent).toContain('近 3 天 +1,200');
+  expect(['.v4-flow-by', '.v4-flow-line'].map(c => card().querySelector(c)!.textContent)).toEqual(['someone', 'tool 的一句话']);
   expect(card().querySelector('.v4-flow-trend')).toBeNull();
   expect(screen.queryByText(/简介由|简介是/)).toBeNull();
   press('ArrowRight');
   expect(card().querySelector('.v4-flow-kind')).toBeNull();
   expect(uses()).toEqual([]);
+  expect(screen.getByRole('link', { name: 'raw' }).getAttribute('href')).toBe('https://github.com/someone/raw');
+  expect(card().querySelector('.v4-flow-body')!.textContent).not.toMatch(/Star|近 3 天/);
   expect(card().querySelector('.v4-flow-line')!.textContent).toBe('还没有简介');
   press('ArrowRight');
   expect(card().querySelector('.v4-flow-body')!.textContent).toContain('近 3 天 -76');

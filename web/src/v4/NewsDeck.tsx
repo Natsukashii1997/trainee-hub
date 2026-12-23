@@ -163,6 +163,9 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
   const filterRef = useRef<HTMLDivElement>(null);
   const filterThumbRef = useRef<HTMLSpanElement>(null);
   const exitTimerRef = useRef<number | null>(null);
+  const stageRef = useRef<HTMLElement>(null);
+  /** 翻页前焦点在主卡的哪个按钮上：主卡每次都重建，建好后还给新卡上的同一个 */
+  const refocusRef = useRef('');
   const railInitRef = useRef(true);
   const filterInitRef = useRef(true);
 
@@ -185,6 +188,9 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
       }, 280);
     }
 
+    const focused = document.activeElement;
+    refocusRef.current = !focused || !stageRef.current?.contains(focused) ? ''
+      : ['.v4-deck-prev', '.v4-deck-next', '.v4-deck-original', '.v4-deck-title a'].find(c => focused.matches(c)) ?? '.v4-deck-dot-btn.active';
     setAt(nextIdx);
     setMotion({ dir, gen: nextGen });
     setSeen(s => new Set(s).add(top[nextIdx].id));
@@ -194,6 +200,11 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
   useEffect(() => () => {
     if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
   }, []);
+
+  useLayoutEffect(() => {
+    if (refocusRef.current) stageRef.current?.querySelector<HTMLElement>(`.v4-deck-active ${refocusRef.current}`)?.focus({ preventScroll: true });
+    refocusRef.current = '';
+  }, [motion.gen]);
 
   // 左右键循环翻页；正在打字或按着组合键时不管
   useEffect(() => {
@@ -302,7 +313,7 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
                 style={{ '--active-glow': glowColor } as CSSProperties}
                 aria-hidden="true"
               />
-              <section className="v4-deck-stage" aria-label="速读">
+              <section className="v4-deck-stage" aria-label="速读" ref={stageRef}>
                 {total > 2 && (
                   <div
                     className="v4-deck-card v4-deck-next-2"

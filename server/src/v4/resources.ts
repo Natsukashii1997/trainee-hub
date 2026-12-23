@@ -358,7 +358,11 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
     if (action !== 'publish' && r.owner_id !== m.id && !m.isAdmin && !byAuthor) throw new ApiError(403, '只有所有者或管理者能下架、恢复');
     if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
     if (action === 'publish') {
-      // 效果样例选填（常浩 2026-12-24 确认的上传页没有这一项，#158）
+      // 自己上传的，效果样例选填（2026-12-24 的新上传页没有这一项，#158）；从飞书收录来的 Prompt 还是要有
+      const { rows } = await c.query<{ lacking: boolean }>(
+        `select exists (select 1 from capture c where c.resource_id = $1 and c.target_id is null)
+           and trim(v.example_output) = '' and v.example_image is null and v.image_from is null as lacking from resource_version v where v.id = $2`, [id, r.current_version_id]);
+      if (rows[0]?.lacking) throw new ApiError(409, '收录的内容上架前要有效果样例（输出的文字或截图）');
       await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
     } else if (action === 'unpublish') {
       await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now(), withdrawn_by_author = $2 where id = $1`, [id, r.by_me]);

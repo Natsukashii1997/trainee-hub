@@ -326,7 +326,11 @@ describe('上传', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/AI 正在归类/);
     expect(sent('POST', '/resources')).toHaveLength(0);
     expect(await screen.findByText('AI 助手不在线，请自己选标签')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    // 在标题里按回车不发布，只有点按钮才公开
+    fireEvent.submit(document.querySelector('.v4-studio-form')!);
+    expect(sent('POST', '/resources')).toHaveLength(0);
+    expect((screen.getByRole('button', { name: '发布分享' }) as HTMLButtonElement).type).toBe('button');
     click('发布分享');
     expect(await screen.findByText('已发布，全员可见')).toBeTruthy();
     expect(sent('POST', '/resources')[0].body).toMatchObject({ summary: '', tags: [], exampleOutput: '' });
@@ -616,7 +620,7 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
   const trace = { executor: 'codex', model: 'gpt-x', at: '2026-12-21T06:17:00.000Z', wanted: 'codex', handover: '' };
   const done = (result: unknown, over = {}) => ({ body: { task: { id: 't1', status: 'done', error: '', result, trace: { ...trace, ...over } } } });
 
-  test('发新版本沿用上一版的截图，去掉就不带；不是图片的当场拒绝', async () => {
+  test('发新版本沿用上一版的截图，去掉就不带；不是图片的当场拒绝；新选的有预览、跟着发出去', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
     store = [make({ isOwner: true, canManage: true, version: { ...make().version, exampleImage: '/api/v4/resources/r1/versions/1/image' } })];
     for (const [drop, want] of [[false, 'keep'], [true, undefined]] as const) {
@@ -634,6 +638,12 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
     click('去掉截图');
     fireEvent.change(screen.getByLabelText('选择效果样例截图'), { target: { files: [new File(['x'], 'a.gif', { type: 'image/gif' })] } });
     expect((await screen.findByRole('alert')).textContent).toContain('只收 PNG、JPEG、WebP');
+    fireEvent.change(screen.getByLabelText('选择效果样例截图'), { target: { files: [new File(['图'], 'a.png', { type: 'image/png' })] } });
+    expect((await screen.findByAltText('选好的截图')).getAttribute('src')).toBe('blob:x');
+    calls = [];
+    click('保存新版本');
+    await waitFor(() => expect(sent('POST', '/resources/r1/versions')).toHaveLength(1));
+    expect(sent('POST', '/resources/r1/versions')[0].body.exampleImage).toBe('5Zu+');
   });
 
   test('详情：显示样例截图、包里的文件、AI 留痕；分享页卡片统一采用设计色卡形态', async () => {
@@ -680,6 +690,7 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
     click('保存新版本');
     await waitFor(() => expect(sent('POST', '/resources/r1/versions')).toHaveLength(1));
     expect(sent('POST', '/resources/r1/versions')[0].body.aiTaskId).toBe('t1');
+    expect(sent('POST', '/ai/tasks')[0].body).toEqual({ feature: 'prompt_vars', content: '分析小米，写三页' });
   });
 
   test('发新版本 Skill 起草：读包里的说明和依赖交过去；用了才写进使用说明；失败写明原因', async () => {
@@ -688,13 +699,16 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
     override = c => (c.path === '/ai' ? ai() : c.path === '/ai/tasks' ? { status: 201, body: { id: 't1' } } : c.path === '/ai/tasks/t1' ? reply : undefined);
     open('/v4/share/r1/version');
     const bytes = (s: string) => new TextEncoder().encode(s);
-    const zip = makeZip('weekly', [{ path: 'weekly/SKILL.md', data: bytes('---\nname: weekly\n---\n写周报') }, { path: 'weekly/run.py', data: bytes('import pandas\n') }]);
+    const skill = '---\nname: weekly\nallowed-tools: Read Bash\n---\n写周报';
+    const zip = makeZip('weekly', [{ path: 'weekly/SKILL.md', data: bytes(skill) }, { path: 'weekly/run.py', data: bytes('import pandas\n') }]);
     fireEvent.change(await screen.findByLabelText('选择 Skill 的 ZIP'), { target: { files: [zip] } });
     expect(await screen.findByText(/脚本里用到：pandas/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: '让 AI 起草使用说明和标签' }));
+    expect(screen.getByText(/包里有 2 个文件，声明要用的工具：Read、Bash/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '让 AI 起草使用说明' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Codex 没跑成：额度用尽');
+    expect(sent('POST', '/ai/tasks')[0].body).toEqual({ feature: 'skill_info', skill, needs: ['pandas'], files: ['weekly/SKILL.md', 'weekly/run.py'] });
     reply = done({ usage: '适合什么时候用：写周报', tags: ['数据处理'] });
-    click('让 AI 起草使用说明和标签');
+    click('让 AI 起草使用说明');
     fireEvent.click(await screen.findByRole('button', { name: '用这份' }));
     expect((screen.getByLabelText(/^使用说明/) as HTMLTextAreaElement).value).toBe('适合什么时候用：写周报');
   });
@@ -994,22 +1008,21 @@ describe('从飞书收录（issue #128）', () => {
     };
   });
 
-  test('改好再确认并上架：样例和介绍可以不填；写明由谁提取、署谁的名', async () => {
+  test('改好再确认并上架：没样例先拦住；写明由谁提取、署谁的名', async () => {
     open('/v4/me?tab=captures');
     expect((await screen.findByText(/许诺说的/)).textContent).toBe('许诺说的 · 由 亚古兽、gpt 提取于 12.21 10:30 · 飞书原消息');
     click('处理「周报提示词」');
     expect(screen.queryByLabelText('这是我原创的')).toBeNull();
     expect(screen.getByText('上架后署名 许诺，对方可以随时撤下。')).toBeTruthy();
-    type(/^标题/, '');
     click('确认并上架');
-    expect(screen.getByRole('alert').textContent).toBe('标题还没填');
+    expect(screen.getByRole('alert').textContent).toBe('上架要有效果样例；还没有的话先存草稿');
     expect(sent('POST', '/captures/c1/confirm')).toHaveLength(0);
     type(/^正文/, '改过的正文');
-    type(/^标题/, '周报提示词');
+    type('效果样例', '本周完成三件事');
     fireEvent.click(await screen.findByRole('button', { name: '写作与表达' }));
     click('确认并上架');
     await waitFor(() => expect(where()).toBe('/v4/share/r7'));
-    expect(sent('POST', '/captures/c1/confirm')[0].body).toEqual({ destination: 'share', title: '周报提示词', summary: '三句话写周报', tags: ['写作与表达'], content: '改过的正文', exampleOutput: '' });
+    expect(sent('POST', '/captures/c1/confirm')[0].body).toEqual({ destination: 'share', title: '周报提示词', summary: '三句话写周报', tags: ['写作与表达'], content: '改过的正文', exampleOutput: '本周完成三件事' });
     expect(store[0].status).toBe('published');
   });
 

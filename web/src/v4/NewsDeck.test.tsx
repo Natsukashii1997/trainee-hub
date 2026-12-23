@@ -54,6 +54,24 @@ describe('速读循环牌组', () => {
     expect(within(deckRegion()).getByText('01 / 10')).toBeTruthy();
   });
 
+  test('键盘翻页后焦点还在新卡片的同一个按钮上，能接着按；焦点在别处不抢', () => {
+    render(<><input aria-label="别处" /><NewsDeck items={many(4)} /></>);
+    const active = () => document.querySelector('.v4-deck-active')!;
+    const inCard = (name: string) => within(active() as HTMLElement).getByRole('button', { name });
+    for (const [name, want] of [['下一条', '第2条'], ['下一条', '第3条'], ['上一条', '第2条']]) {
+      inCard(name).focus();
+      fireEvent.click(document.activeElement!);
+      expect(activeHeading()).toBe(want);
+      expect(document.activeElement).toBe(inCard(name));
+    }
+    inCard('第 4 条').focus();
+    fireEvent.click(document.activeElement!);
+    expect(document.activeElement).toBe(inCard('第 4 条'));
+    screen.getByLabelText('别处').focus();
+    fireEvent.click(queueButtons()[0]);
+    expect(document.activeElement).toBe(screen.getByLabelText('别处'));
+  });
+
   test('左右键循环翻页，焦点在右侧目录里时同步移动；打字和组合键不受影响', () => {
     render(<><input aria-label="别处" /><NewsDeck items={many(3)} /></>);
     press('ArrowRight');
@@ -87,7 +105,9 @@ describe('速读循环牌组', () => {
     const list = within(archive).getByRole('list');
     expect(within(list).getByText('Anthropic · Research')).toBeTruthy();
     expect(within(list).getByText('TechCrunch · AI')).toBeTruthy();
-    expect(within(list).getByText('其他')).toBeTruthy();
+    // 按给的顺序排，每条的类别对得上
+    expect(within(list).getAllByRole('listitem').map(r => [r.querySelector('h3')!.textContent, r.querySelector('.v4-ed-cat')!.textContent])).toEqual([['第11条', '论文'], ['第12条', '其他'], ['第13条', '模型']]);
+    expect(within(list).getAllByText('12.21 14:17')).toHaveLength(3);
 
     fireEvent.click(within(archive).getByRole('button', { name: /论文/ }));
     expect(within(archive).getByText('1 条')).toBeTruthy();

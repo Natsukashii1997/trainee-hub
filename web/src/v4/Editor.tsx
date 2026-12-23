@@ -250,7 +250,7 @@ export function NewResource() {
         </div>
 
         <div className="v4-studio-grid">
-          <form className="v4-studio-form" onSubmit={e => { e.preventDefault(); publish(); }} noValidate>
+          <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
             {type === 'prompt' ? (
               <div className="v4-studio-field">
                 <label className="v4-studio-label" htmlFor="v4-studio-prompt">
@@ -471,7 +471,7 @@ export function NewResource() {
             {problem && <p className="v4-studio-error" role="alert">{problem}</p>}
 
             <div className="v4-studio-actions">
-              <button type="submit" className="v4-studio-publish" disabled={busy}>
+              <button type="button" className="v4-studio-publish" disabled={busy} onClick={publish}>
                 <span>{busy ? '正在发布…' : '发布分享'}</span>
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14M13 6l6 6-6 6" />
@@ -659,8 +659,7 @@ export function InfoFields({ value, onChange, ofOthers }: { value: Info; onChang
   );
 }
 
-/** onTags：能一起改标签时才给，AI 建议的标签写回信息里 */
-function VersionFields({ type, value, onChange, onTags }: { type: ResourceType; value: Draft; onChange: (v: Draft) => void; onTags?: (tags: string[]) => void }) {
+function VersionFields({ type, value, onChange }: { type: ResourceType; value: Draft; onChange: (v: Draft) => void }) {
   const vars = variablesOf(value.content);
   const area = (key: 'content' | 'exampleInput' | 'exampleOutput', rows: number, max: number) => (id: string) => (
     <textarea id={id} className="v4-input" rows={rows} maxLength={max} value={value[key]} onChange={e => onChange({ ...value, [key]: e.target.value })} />
@@ -678,14 +677,13 @@ function VersionFields({ type, value, onChange, onTags }: { type: ResourceType; 
           {({ variables }, task, close) => <VariableIdeas ideas={variables} content={value.content} close={close} onUse={content => { onChange({ ...value, content, aiTaskId: task.id }); close(); }} />}
         </AiAssist>
       ) : value.githubUrl === undefined && (
-        <AiAssist<{ usage: string; tags: string[] }> key="ai-s" feature="skill_info" label="让 AI 起草使用说明和标签" disabled={!value.file}
+        <AiAssist<{ usage: string }> key="ai-s" feature="skill_info" label="让 AI 起草使用说明" disabled={!value.file}
           input={async () => ({ ...(await readDetails(value.file!)), files: (await readSkill(value.file!)).files })}>
-          {({ usage, tags }, task, close) => (
+          {({ usage }, task, close) => (
             <>
               <p className="v4-ai-usage">{usage}</p>
-              {onTags && tags.length > 0 && <p className="v4-hint">标签：{tags.join('、')}</p>}
               <div className="v4-row">
-                <button type="button" className="v4-btn-s primary" onClick={() => { onChange({ ...value, content: usage, aiTaskId: task.id }); if (tags.length) onTags?.(tags); close(); }}>{value.content.trim() ? '替换现在的使用说明' : '用这份'}</button>
+                <button type="button" className="v4-btn-s primary" onClick={() => { onChange({ ...value, content: usage, aiTaskId: task.id }); close(); }}>{value.content.trim() ? '替换现在的使用说明' : '用这份'}</button>
                 <button type="button" className="v4-btn-s" onClick={close}>不用</button>
               </div>
             </>
