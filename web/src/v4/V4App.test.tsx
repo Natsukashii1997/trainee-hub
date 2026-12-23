@@ -255,6 +255,8 @@ describe('上传', () => {
   test('提交时登录过期：留在表单、内容不丢', async () => {
     open('/v4/share/new');
     await screen.findByRole('heading', { name: '上传分享' });
+    // 进页面时取的用途标签先取完：它要是碰上登录过期，门口会直接送去登录页
+    await screen.findByRole('button', { name: '写作与表达' });
     fill();
     me = null;
     click('存草稿');
@@ -713,24 +715,13 @@ describe('翻页、标签管理、GitHub 项目（issue #123）', () => {
     await waitFor(() => expect(sent('POST', '/admin/tags/remove').at(-1)?.body).toEqual({ name: '表格', into: null }));
   });
 
-  test('GitHub 项目：切榜单、写明数据日期和简介出处、点进去是 GitHub；没数据和读坏了都说清楚', async () => {
-    const p = { repo: 'a/tool', url: 'https://github.com/a/tool', intro: '中文简介', lang: 'Rust', stars: 23456, gain: 1200, heat: null, group: '', ai: { by: 'Codex', at: '2026-12-18T02:00:00Z' } };
-    let body: unknown = { boards: [{ id: 'd1', day: '2026-12-18', items: [p] }, { id: 'picks', day: '2026-12-20', items: [{ ...p, repo: 'b/pick', gain: null, group: '写代码', ai: null }] }], failed: true };
-    override = c => (c.path === '/discover/projects' ? { body } : undefined);
-    open('/v4/discover/github');
-    const link = await screen.findByRole('link', { name: 'tool' });
-    expect(link.getAttribute('href')).toBe('https://github.com/a/tool');
-    expect(link.closest('article')!.textContent).toContain('+1,200 Star · 共 2.3 万 Star · Rust简介由 Codex 写于 12.18');
-    expect(screen.getByText('新增 Star 最多的项目 · 数据到 12.18')).toBeTruthy();
-    expect(screen.getByText('最新的数据没读出来，现在显示的是上一次的。')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '热点' })).toBeNull();
-    click('精选');
-    expect(within(await screen.findByRole('region', { name: '写代码' })).getByRole('link', { name: 'pick' })).toBeTruthy();
-    expect(where()).toBe('/v4/discover/github?tab=picks');
-    cleanup();
-    body = { boards: [], failed: false };
-    open('/v4/discover/github');
-    expect(await screen.findByText('还没有项目数据。')).toBeTruthy();
+  test('GitHub Tidings：从地址进来，上面是精选，下面是两个榜', async () => {
+    const p = { source: 'a/tool', name: 'tool', url: 'https://github.com/a/tool', avatar: null, cover: null, line: '一句话', intro: '中文简介', uses: [], kind: '', group: '写代码', stars: 23456, gain: 1200, daily: [], installs: null, skills: null, ai: null };
+    override = c => (c.path === '/discover/projects' ? { body: { boards: [{ id: 'picks', day: '2026-12-20', items: [p] }, { id: 'd30', day: '2026-12-18', items: [p] }], failed: false } } : undefined);
+    open('/v4/discover/github?tab=d30');
+    expect(await screen.findByRole('region', { name: '精选项目' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: '涨星榜' })).getByRole('link').getAttribute('href')).toBe('https://github.com/a/tool');
+    expect(screen.getByRole('region', { name: '历史榜' })).toBeTruthy();
   });
 });
 
