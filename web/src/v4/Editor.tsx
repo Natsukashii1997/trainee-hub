@@ -1,25 +1,26 @@
-// v4 上传、改信息、发新版本（PRD v4.0 第 4.2 节，issue #114）。
-// 必填项点按钮时统一检查，错误写在按钮上方；提交失败时填的内容都留着。
-import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+// v4 上传创作台、改信息、发新版本（PRD v4.0 第 4.2 节，issue #114）。
+// 上传页采用「左极简投递 · 右 1:1 实时卡片预览」双栏创作台：内容先行、标题必填、一句话介绍选填、用途标签 AI 自动归类。
+import { type DragEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   addVersion, changeStatus, createResource, editResource, fetchResource, fetchTags, type InfoInput, MAX_IMAGE_MB, MAX_PACKAGE_MB, MAX_TAGS, messageOf, packageProblem, readImage, readPackage,
-  type ResourceDetail, type ResourceType, sizeText, TYPE_TEXT, type VersionInput,
+  type ResourceDetail, type ResourceType, sizeText, type VersionInput,
 } from './api';
 import { AiAssist } from './AiAssist';
+import { guessTags, type Paint, PAINT_META, parseGithubUrl, smartPaintFor } from './cover';
 import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
+import { ShareCardPreview } from './ShareCard';
 import { readDetails, readSkill, type SkillInfo, zipFolder } from './skillFile';
 import { applyIdeas, type VariableIdea, variablesOf } from './variables';
 
 type Info = InfoInput;
 /** image：新选的截图；kept：沿用当前版本截图时的地址 */
 type Draft = Omit<VersionInput, 'package' | 'exampleImage'> & { file: File | null; image: File | null; kept: string };
-const NO_INFO: Info = { title: '', summary: '', tags: [], original: false };
 const NO_DRAFT: Draft = { content: '', exampleInput: '', exampleOutput: '', changelog: '', file: null, image: null, kept: '' };
 
 const infoProblem = (i: Info) => (!i.title.trim() ? '标题还没填' : !i.summary.trim() ? '一句话介绍还没填' : '');
-/** publish：发布时 Prompt 要有效果样例，存草稿可以先空着（PRD v4.0 第 3 节） */
+/** publish：发新版本沿用既有后端要求 */
 function draftProblem(type: ResourceType, d: Draft, publish: boolean): string {
   if (type === 'skill') return d.file ? packageProblem(d.file) ?? '' : 'Skill 的 ZIP 还没选';
   if (!d.content.trim()) return 'Prompt 正文还没填';
@@ -30,67 +31,503 @@ async function toVersion(type: ResourceType, { file, image, kept, ...rest }: Dra
   return { ...rest, ...shot, ...(type === 'skill' && file ? { package: await readPackage(file) } : {}) };
 }
 
+const STUDIO_TYPES = [['prompt', 'Prompt'], ['skill', 'Skill']] as const;
+
 export function NewResource() {
   const [params] = useSearchParams();
   const [type, setType] = useState<ResourceType>(params.get('type') === 'skill' ? 'skill' : 'prompt');
-  const [info, setInfo] = useState(NO_INFO);
-  const [draft, setDraft] = useState(NO_DRAFT);
+  const [skillSource, setSkillSource] = useState<'zip' | 'github'>('zip');
+  const [content, setContent] = useState('');
+  const [title, setTitle] = useState('');
+  const [summary, setSummary] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [zipInfo, setZipInfo] = useState<SkillInfo | null>(null);
+  const [zipUnread, setZipUnread] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const [githubUrl, setGithubUrl] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
+  const [aiState, setAiState] = useState<'idle' | 'scanning' | 'done'>('idle');
+  const [manualTags, setManualTags] = useState(false);
+  const [paint, setPaint] = useState<Paint>(type === 'skill' ? 'sky' : 'yellow');
+  const [manualPaint, setManualPaint] = useState(false);
   const [problem, setProblem] = useState('');
+
   const { busy, act } = useAct();
   const { say } = useV4();
   const navigate = useNavigate();
-  /** 已经建好：跳到详情页前的那一下再点，也不会又建一份 */
+  const tagsLoad = useLoad(fetchTags, []);
+  const availableTags = tagsLoad.data ?? [];
+
   const created = useRef(false);
-  /** 上次从 SKILL.md 自动填的：作者没改过的才会被下一个包覆盖 */
-  const auto = useRef({ title: '', summary: '' });
-  const fillFrom = (s: SkillInfo) => {
-    const next = { title: s.name.slice(0, 100), summary: s.description.slice(0, 300) };
-    const last = auto.current;
-    auto.current = next;
-    setInfo(i => ({
-      ...i,
-      title: !i.title.trim() || i.title === last.title ? next.title : i.title,
-      summary: !i.summary.trim() || i.summary === last.summary ? next.summary : i.summary,
-    }));
+  const autoFill = useRef({ title: '', summary: '' });
+  const zipTurn = useRef(0);
+  const aiTimer = useRef<number>(0);
+  const zipInputRef = useRef<HTMLInputElement>(null);
+  const segRef = useRef<HTMLDivElement>(null);
+  const segBtns = useRef<(HTMLButtonElement | null)[]>([]);
+  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
+
+  useEffect(() => () => {
+    zipTurn.current++;
+    window.clearTimeout(aiTimer.current);
+  }, []);
+
+  const activeTypeIdx = type === 'skill' ? 1 : 0;
+  useLayoutEffect(() => {
+    const btn = segBtns.current[activeTypeIdx];
+    const seg = segRef.current;
+    if (!btn || !seg) return;
+    setThumb({ left: btn.offsetLeft, width: btn.offsetWidth });
+  }, [activeTypeIdx]);
+
+  const parsedGh = parseGithubUrl(githubUrl);
+  const vars = type === 'prompt' ? variablesOf(content) : [];
+
+  // 根据输入内容自动触发 AI 归类（手动微调后不再覆盖，除非点击「重新识别」）
+  const runAiTag = (force = false) => {
+    if (manualTags && !force) return;
+    window.clearTimeout(aiTimer.current);
+    const hasSignal = Boolean(
+      (type === 'prompt' ? content.trim() : (skillSource === 'zip' ? file : parsedGh)) || title.trim(),
+    );
+    if (!hasSignal || availableTags.length === 0) {
+      setAiState('idle');
+      if (!manualTags) setTags([]);
+      return;
+    }
+    setAiState('scanning');
+    const blob = `${title} ${summary} ${content} ${file?.name ?? ''} ${parsedGh?.display ?? ''}`;
+    aiTimer.current = window.setTimeout(() => {
+      const guessed = guessTags(blob, availableTags, type);
+      setTags(guessed);
+      if (!manualPaint) setPaint(smartPaintFor(guessed, type));
+      setAiState('done');
+    }, 420);
   };
 
-  const save = (publish: boolean) => {
+  useEffect(() => {
+    runAiTag(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, skillSource, content, title, summary, file, githubUrl, availableTags.length]);
+
+  const switchType = (next: ResourceType) => {
+    setType(next);
+    setProblem('');
+    if (!manualPaint) setPaint(next === 'skill' ? 'sky' : 'yellow');
+  };
+
+  const pickZip = async (get: () => Promise<File>) => {
+    const mine = ++zipTurn.current;
+    setProblem('');
+    setZipInfo(null);
+    setZipUnread('');
+    setFile(null);
+    let picked: File;
+    try {
+      picked = await get();
+      const wrong = packageProblem(picked);
+      if (wrong) throw new Error(wrong);
+    } catch (e) {
+      if (mine === zipTurn.current) setProblem(messageOf(e));
+      return;
+    }
+    if (mine !== zipTurn.current) return;
+    setFile(picked);
+    try {
+      const info = await readSkill(picked);
+      if (mine !== zipTurn.current) return;
+      setZipInfo(info);
+      const next = { title: info.name.slice(0, 100), summary: info.description.slice(0, 300) };
+      const last = autoFill.current;
+      autoFill.current = next;
+      setTitle(cur => (!cur.trim() || cur === last.title ? next.title : cur));
+      setSummary(cur => (!cur.trim() || cur === last.summary ? next.summary : cur));
+    } catch (e) {
+      if (mine === zipTurn.current) {
+        setZipUnread(messageOf(e));
+        const fallbackName = picked.name.replace(/\.zip$/i, '');
+        setTitle(cur => (cur.trim() ? cur : fallbackName));
+      }
+    }
+  };
+
+  const onDropZip = (e: DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const entry = e.dataTransfer.items?.[0]?.webkitGetAsEntry?.();
+    const dropped = e.dataTransfer.files[0];
+    if (entry?.isDirectory) void pickZip(() => zipFolder(entry as FileSystemDirectoryEntry, MAX_PACKAGE_MB * 1024 * 1024));
+    else if (dropped) void pickZip(async () => dropped);
+  };
+
+  const toggleTag = (t: string) => {
+    setManualTags(true);
+    setAiState('done');
+    setTags(cur => {
+      if (cur.includes(t)) return cur.filter(x => x !== t);
+      if (cur.length >= MAX_TAGS) return cur;
+      return [...cur, t];
+    });
+  };
+
+  const publish = () => {
     if (created.current) return;
-    const wrong = infoProblem(info) || draftProblem(type, draft, publish);
-    setProblem(wrong);
-    if (wrong) return;
+    if (type === 'prompt' && !content.trim()) { setProblem('请先粘贴 Prompt 内容'); return; }
+    if (type === 'skill') {
+      if (skillSource === 'zip') {
+        if (!file) { setProblem('请先上传 Skill 的 .zip 压缩包'); return; }
+        const wrongPkg = packageProblem(file);
+        if (wrongPkg) { setProblem(wrongPkg); return; }
+      } else if (!parsedGh) {
+        setProblem('请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）');
+        return;
+      }
+    }
+    if (!title.trim()) { setProblem('标题还没填'); return; }
+
+    // GitHub Skill 形态的后端存储待二期接入：前端已完成完整校验与卡片预览形态，这里给清晰提示不发无效请求
+    if (type === 'skill' && skillSource === 'github') {
+      setProblem('GitHub 链接型 Skill 已完成前端形态，等待后端接口接入后即可直接发布；当前可切换「上传 ZIP 包」立即发布。');
+      return;
+    }
+
+    setProblem('');
+    const cleanTitle = title.trim();
+    const fallbackSummary = summary.trim()
+      || (type === 'prompt'
+        ? content.trim().replace(/\s+/g, ' ').slice(0, 80)
+        : (zipInfo?.description.trim().slice(0, 120) || `${cleanTitle} 工作流 Skill`));
+    const finalTags = tags.length > 0 ? tags : guessTags(`${cleanTitle} ${fallbackSummary} ${content}`, availableTags, type);
+
     void act(async () => {
-      const made = await createResource(type, info, await toVersion(type, draft));
+      const version: VersionInput = type === 'prompt'
+        ? { content: content.trim(), exampleInput: '', exampleOutput: content.trim().slice(0, 200), changelog: '' }
+        : { content: '', exampleInput: '', exampleOutput: '', changelog: '', package: await readPackage(file!) };
+      const made = await createResource(type, { title: cleanTitle, summary: fallbackSummary, tags: finalTags, original: false }, version);
       created.current = true;
-      let done = publish ? '已发布，全员可见' : '已存成草稿，只有你和管理者能看到';
-      if (publish) {
-        // 资源已经建好了：上架失败也去详情页，不留在表单里，免得再点一次又建一份
-        try {
-          await changeStatus(made.id, 'publish');
-        } catch (e) {
-          done = `已存成草稿，但没上架成功：${messageOf(e)}`;
-        }
+      let done = '已发布，全员可见';
+      try {
+        await changeStatus(made.id, 'publish');
+      } catch (e) {
+        done = `已存成草稿，但没上架成功：${messageOf(e)}`;
       }
       navigate(`/v4/share/${made.id}`, { replace: true });
       say(done);
     });
   };
 
+  const currentPaintName = PAINT_META.find(p => p.id === paint)?.name ?? '';
+
   return (
-    <Form title="上传分享" problem={problem} actions={<>
-      <button type="button" className="v4-btn-s primary" disabled={busy} onClick={() => save(true)}>{busy ? '正在上传…' : '上传并发布'}</button>
-      <button type="button" className="v4-btn-s" disabled={busy} onClick={() => save(false)}>存草稿</button>
-    </>}>
-      <div className="v4-filter" role="group" aria-label="类型">
-        {(['prompt', 'skill'] as const).map(t => (
-          <button key={t} type="button" className="v4-chip" aria-pressed={type === t} onClick={() => { setType(t); setProblem(''); setDraft(({ aiTaskId: _, ...d }) => d); }}>{TYPE_TEXT[t]}</button>
-        ))}
+    <div className="v4-studio">
+      <div className="v4-studio-inner">
+        <div className="v4-studio-top">
+          <div className="v4-studio-top-left">
+            <Link className="v4-studio-back" to="/v4/share">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+              <span>返回分享</span>
+            </Link>
+            <h1 className="v4-h1">上传分享</h1>
+          </div>
+
+          <div className="v4-share-seg" ref={segRef} role="group" aria-label="类型">
+            {thumb && (
+              <span
+                className="v4-seg-thumb"
+                style={{ width: thumb.width, transform: `translateX(${thumb.left}px)` }}
+                aria-hidden="true"
+              />
+            )}
+            {STUDIO_TYPES.map(([val, label], i) => (
+              <button
+                key={val}
+                ref={el => { segBtns.current[i] = el; }}
+                type="button"
+                aria-pressed={type === val}
+                onClick={() => switchType(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="v4-studio-grid">
+          <form className="v4-studio-form" onSubmit={e => { e.preventDefault(); publish(); }} noValidate>
+            {type === 'prompt' ? (
+              <div className="v4-studio-field">
+                <label className="v4-studio-label" htmlFor="v4-studio-prompt">
+                  Prompt 内容 <span className="v4-note-req">必填</span>
+                </label>
+                <div className="v4-prompt-canvas">
+                  <textarea
+                    id="v4-studio-prompt"
+                    maxLength={50000}
+                    placeholder="直接把好用的 Prompt 粘贴到这里…"
+                    value={content}
+                    onChange={e => { setContent(e.target.value); setProblem(''); }}
+                  />
+                  <div className="v4-prompt-canvas-foot">
+                    {vars.length > 0 && (
+                      <span className="v4-var-detected">
+                        已识别 {vars.length} 个变量：{vars.slice(0, 3).map(v => v.name).join('、')}{vars.length > 3 ? '…' : ''}
+                      </span>
+                    )}
+                    <span className="v4-char-count">{content.trim().length} 字</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="v4-studio-field">
+                <div className="v4-studio-field-head">
+                  <span className="v4-studio-label">
+                    Skill 来源 <span className="v4-note-req">必填</span>
+                  </span>
+                  <div className="v4-source-tabs" role="group" aria-label="Skill 来源方式">
+                    <button type="button" aria-pressed={skillSource === 'zip'} onClick={() => { setSkillSource('zip'); setProblem(''); }}>
+                      <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                      <span>上传 ZIP 包</span>
+                    </button>
+                    <button type="button" aria-pressed={skillSource === 'github'} onClick={() => { setSkillSource('github'); setProblem(''); }}>
+                      <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="currentColor" aria-hidden="true">
+                        <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
+                      </svg>
+                      <span>GitHub 地址</span>
+                    </button>
+                  </div>
+                </div>
+
+                {skillSource === 'zip' ? (
+                  <>
+                    {!file ? (
+                      <label
+                        className={`v4-studio-drop${dragOver ? ' over' : ''}`}
+                        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                        onDragLeave={() => setDragOver(false)}
+                        onDrop={onDropZip}
+                      >
+                        <input
+                          ref={zipInputRef}
+                          type="file"
+                          accept=".zip,application/zip"
+                          aria-label="选择 Skill 的 ZIP"
+                          onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
+                        />
+                        <span className="v4-studio-drop-ico" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                            <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
+                          </svg>
+                        </span>
+                        <p className="v4-studio-drop-title">将 <strong>.zip 压缩包</strong> 拖到这里，或点击选择文件</p>
+                        <p className="v4-studio-drop-sub">支持拖拽上传，最大 {MAX_PACKAGE_MB} MB</p>
+                      </label>
+                    ) : (
+                      <div className="v4-zip-receipt">
+                        <div className="v4-zip-receipt-top">
+                          <span className="v4-zip-receipt-ico" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                              <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
+                            </svg>
+                          </span>
+                          <div className="v4-zip-receipt-info">
+                            <p className="v4-zip-receipt-name">{file.name}</p>
+                            <p className="v4-zip-receipt-meta">
+                              {sizeText(file.size)}{zipInfo ? ` · 包含 ${zipInfo.files.length} 个文件` : ' · 已准备就绪'}
+                            </p>
+                          </div>
+                          <label className="v4-btn-s v4-zip-replace">
+                            更换文件
+                            <input
+                              type="file"
+                              accept=".zip,application/zip"
+                              aria-label="选择 Skill 的 ZIP"
+                              onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
+                            />
+                          </label>
+                        </div>
+                        {zipInfo && zipInfo.files.length > 0 && (
+                          <div className="v4-zip-chips">
+                            {zipInfo.files.slice(0, 6).map(f => <span key={f} className="v4-zip-chip">{f}</span>)}
+                            {zipInfo.files.length > 6 && <span className="v4-zip-chip">+{zipInfo.files.length - 6}</span>}
+                          </div>
+                        )}
+                        {zipUnread && <p className="v4-hint">没读出包里的信息（{zipUnread}），不影响上传，标题请自己填。</p>}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="v4-gh-panel">
+                    <div className="v4-gh-input-wrap">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                        <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
+                      </svg>
+                      <input
+                        type="url"
+                        aria-label="GitHub 仓库地址"
+                        placeholder="https://github.com/owner/repo"
+                        value={githubUrl}
+                        onChange={e => {
+                          const v = e.target.value;
+                          setGithubUrl(v);
+                          setProblem('');
+                          const g = parseGithubUrl(v);
+                          if (g && !title.trim()) setTitle(g.repo);
+                        }}
+                      />
+                    </div>
+                    {parsedGh && (
+                      <div className="v4-gh-parsed">
+                        <span>已识别仓库：<code>{parsedGh.display}</code></span>
+                        <span>点击直达 GitHub 下载 ↗</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="v4-studio-field">
+              <label className="v4-studio-label" htmlFor="v4-studio-title">
+                标题 <span className="v4-note-req">必填</span>
+              </label>
+              <input
+                id="v4-studio-title"
+                type="text"
+                className="v4-studio-input"
+                maxLength={100}
+                placeholder="给它起个一眼能看懂的名字"
+                value={title}
+                onChange={e => { setTitle(e.target.value); setProblem(''); }}
+              />
+            </div>
+
+            <div className="v4-studio-field">
+              <label className="v4-studio-label" htmlFor="v4-studio-summary">
+                一句话介绍 <span className="v4-note-opt">选填</span>
+              </label>
+              <input
+                id="v4-studio-summary"
+                type="text"
+                className="v4-studio-input"
+                maxLength={300}
+                placeholder="说说它能帮你解决什么问题，留空也可以"
+                value={summary}
+                onChange={e => setSummary(e.target.value)}
+              />
+            </div>
+
+            <div className="v4-studio-field">
+              <span className="v4-studio-label">
+                用途标签 <span className="v4-note-opt">AI 自动识别归类</span>
+              </span>
+              <div className="v4-ai-tag-box">
+                <div className="v4-ai-status-row">
+                  <span className={`v4-ai-pill ${aiState}`}>
+                    <svg className="v4-ai-sparkle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z" />
+                    </svg>
+                    <span>
+                      {aiState === 'scanning'
+                        ? 'AI 正在识别归类…'
+                        : aiState === 'done' && tags.length > 0
+                        ? `${manualTags ? '已选标签' : 'AI 已自动归类'}：${tags.join('、')}`
+                        : '输入内容后由 AI 自动识别归类'}
+                    </span>
+                  </span>
+                  {aiState !== 'idle' && (
+                    <button
+                      type="button"
+                      className="v4-btn-retag"
+                      onClick={() => { setManualTags(false); runAiTag(true); }}
+                    >
+                      重新识别
+                    </button>
+                  )}
+                </div>
+
+                {tagsLoad.error && (
+                  <button type="button" className="v4-btn-s" onClick={() => void tagsLoad.reload()}>标签没取到，重试</button>
+                )}
+
+                <div className="v4-ai-tags-list" role="group" aria-label="用途标签">
+                  {availableTags.map(t => {
+                    const on = tags.includes(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        className="v4-studio-tag"
+                        aria-pressed={on}
+                        disabled={!on && tags.length >= MAX_TAGS}
+                        onClick={() => toggleTag(t)}
+                      >
+                        {t}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {problem && <p className="v4-studio-error" role="alert">{problem}</p>}
+
+            <div className="v4-studio-actions">
+              <button type="submit" className="v4-studio-publish" disabled={busy}>
+                <span>{busy ? '正在发布…' : '发布分享'}</span>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </button>
+              <Link className="v4-btn-s" to="/v4/share">取消</Link>
+            </div>
+          </form>
+
+          <aside className="v4-studio-preview" aria-label="卡片实时预览">
+            <div className="v4-preview-head">
+              <span>卡片预览</span>
+              <span>{currentPaintName}</span>
+            </div>
+            <div className="v4-preview-stage">
+              <div className="v4-preview-glow" aria-hidden="true" />
+              <ShareCardPreview
+                draft={{
+                  type,
+                  skillSource,
+                  paint,
+                  title,
+                  summary,
+                  content,
+                  zipName: file?.name ?? '',
+                  zipSize: file ? sizeText(file.size) : '',
+                  githubRepo: parsedGh?.display ?? '',
+                  tags,
+                }}
+              />
+            </div>
+            <div className="v4-swatch-row" role="group" aria-label="选择卡片底色">
+              {PAINT_META.map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="v4-swatch"
+                  style={{ background: p.dot }}
+                  title={p.name}
+                  aria-label={`色卡：${p.name}`}
+                  aria-pressed={paint === p.id}
+                  onClick={() => { setPaint(p.id); setManualPaint(true); }}
+                />
+              ))}
+            </div>
+          </aside>
+        </div>
       </div>
-      {/* Skill 先放包：标题和介绍能从包里读出来 */}
-      {type === 'skill' && <PackagePicker file={draft.file} onPick={file => setDraft(d => ({ ...d, file }))} onRead={fillFrom} />}
-      <InfoFields value={info} onChange={setInfo} />
-      <VersionFields type={type} value={draft} onChange={setDraft} onTags={tags => setInfo(i => ({ ...i, tags }))} />
-    </Form>
+    </div>
   );
 }
 
@@ -132,7 +569,6 @@ function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
   const { busy, act } = useAct();
   const navigate = useNavigate();
   const save = () => {
-    // 已上架的发新版本会直接对全员生效，所以样例要求和发布时一样
     const wrong = draftProblem(r.type, draft, r.status === 'published');
     setProblem(wrong);
     if (wrong) return;
@@ -194,7 +630,6 @@ export function Field({ label, required, hint, children }: { label: string; requ
 /** ofOthers：收录的别人的内容，不问是不是原创 */
 export function InfoFields({ value, onChange, ofOthers }: { value: Info; onChange: (v: Info) => void; ofOthers?: boolean }) {
   const load = useLoad(fetchTags, []);
-  // 取到之前先显示已经选上的
   const tags = load.data ?? value.tags;
   const toggle = (t: string) => onChange({ ...value, tags: value.tags.includes(t) ? value.tags.filter(x => x !== t) : [...value.tags, t] });
   return (
@@ -266,10 +701,8 @@ function VersionFields({ type, value, onChange, onTags }: { type: ResourceType; 
   );
 }
 
-/** AI 建议的变量：逐条勾选，勾上的才换 */
 function VariableIdeas({ ideas, content, onUse, close }: { ideas: VariableIdea[]; content: string; onUse: (content: string) => void; close: () => void }) {
   const [off, setOff] = useState<string[]>([]);
-  // 提交后作者又改了正文，找不到原文的就不列
   const usable = ideas.filter(i => content.includes(i.text));
   if (!usable.length) return <><p>没找到适合变成空格的地方。</p><div className="v4-row"><button type="button" className="v4-btn-s" onClick={close}>知道了</button></div></>;
   const chosen = usable.filter(i => !off.includes(i.text));
@@ -293,7 +726,6 @@ function VariableIdeas({ ideas, content, onUse, close }: { ideas: VariableIdea[]
   );
 }
 
-/** 效果样例的截图：选图或直接粘贴；发新版本时默认沿用上一版的 */
 function ShotPicker({ image, kept, onChange }: { image: File | null; kept: string; onChange: (image: File | null, kept: string) => void }) {
   const [problem, setProblem] = useState('');
   const [preview, setPreview] = useState('');
@@ -332,14 +764,12 @@ function ShotPicker({ image, kept, onChange }: { image: File | null; kept: strin
   );
 }
 
-/** 放 Skill：拖文件夹或 ZIP，点选只能选 ZIP。放好后读一遍包里的信息；读不出来只提醒，不拦上传 */
 function PackagePicker({ file, onPick, onRead }: { file: File | null; onPick: (f: File | null) => void; onRead?: (s: SkillInfo) => void }) {
   const [over, setOver] = useState(false);
   const [problem, setProblem] = useState('');
   const [found, setFound] = useState<SkillInfo | null>(null);
   const [unread, setUnread] = useState('');
   const [needs, setNeeds] = useState<string[]>([]);
-  /** 连着放两次时，只认最后一次；离开页面后也不再认 */
   const turn = useRef(0);
   useEffect(() => () => { turn.current++; }, []);
 

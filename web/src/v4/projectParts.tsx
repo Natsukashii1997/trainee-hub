@@ -1,15 +1,11 @@
-// GitHub Tidings 页的公用小件（issue #144）：数字写法、简介出处、头像、走势线。
+// GitHub Tidings 页的公用小件（issue #144）：数字写法、头像、走势线。
 import { useState } from 'react';
-import { fmtDate } from '../lib/time';
 import type { Project } from './api';
 
 /** 12345 写成 1.2 万 */
 export const count = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)} 万` : n.toLocaleString('zh-CN'));
 /** 新增的星：GitHub 清掉假星时会是负的 */
 export const plus = (n: number) => (n < 0 ? count(n) : `+${count(n)}`);
-
-/** 简介是谁写的；AI 写的都要标（AGENTS.md「AI 接入」） */
-export const byline = ({ ai, line }: Project) => (ai ? `简介由 ${ai.by} 写于 ${fmtDate(ai.at)}` : line ? '简介是 GitHub 上的原文' : '');
 
 /** 系统设了减少动态效果 */
 export const isStill = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;

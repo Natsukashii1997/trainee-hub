@@ -1,105 +1,476 @@
-// AI News 精选的「速读」（issue #142，常浩 2026-12-22 选 C 版）：左边一次看一条，右边是最重要的几条，看完有终点；其余的在下面，一行一条。
-import { useEffect, useRef, useState } from 'react';
+// AI News 精选：上半区循环叠层速读牌组 + 磁吸滑轨目录；下半区通透双栏编辑部条列与分类快筛。
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmtDateTime } from '../lib/time';
-import type { NewsEvent, NewsItem } from './api';
-import { kindOf, phrases } from './newsKind';
+import type { NewsEvent } from './api';
+import { categoryKey, cleanSource, keepModelNbsp, kindOf, pureSummary, splitHeadline } from './newsKind';
 
-/** 上面先看这么多条 */
+/** 上半区速读牌组条数 */
 export const DECK = 10;
+
+const GLOW_MAP: Record<string, string> = {
+  blue: '#0070e0',
+  yellow: '#dfa412',
+  violet: '#935cf2',
+  green: '#58b432',
+  sky: '#0096f6',
+  gray: '#7d92a6',
+};
+
 const Arrow = ({ back }: { back?: boolean }) => (
-  <svg viewBox="0 0 20 20" width={back ? 18 : 14} height={back ? 18 : 14} fill="none" aria-hidden="true">
-    <path d={back ? 'M12.5 4L6.5 10L12.5 16' : 'M7.5 4L13.5 10L7.5 16'} stroke="currentColor" strokeWidth={back ? 1.8 : 2} strokeLinecap="round" strokeLinejoin="round" />
+  <svg viewBox="0 0 20 20" width={back ? 17 : 14} height={back ? 17 : 14} fill="none" aria-hidden="true">
+    <path
+      d={back ? 'M12.5 4.5L7 10l5.5 5.5' : 'M7.5 4.5L13 10l-5.5 5.5'}
+      stroke="currentColor"
+      strokeWidth={back ? 1.8 : 2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
   </svg>
 );
-const byline = (n: NewsItem) => [n.source, n.publishedAt && fmtDateTime(n.publishedAt)].filter(Boolean).join(' · ');
-const Original = ({ item }: { item: NewsItem }) => item.original
-  ? <a className="v4-news-original" href={item.original} target="_blank" rel="noreferrer" aria-label={`看原文：${item.title}`}>看原文</a> : null;
+
+const ArrowUpRight = () => (
+  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+    <path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+interface DepartingCard {
+  item: NewsEvent;
+  index: number;
+  dir: 1 | -1;
+  gen: number;
+}
+
+interface CardContentProps {
+  item: NewsEvent;
+  index: number;
+  total: number;
+  interactive: boolean;
+  onJump: (i: number) => void;
+  onStep: (step: 1 | -1) => void;
+}
+
+function DeckCardInner({ item, index, total, interactive, onJump, onStep }: CardContentProps) {
+  const kind = kindOf(item.category);
+  const head = splitHeadline(item.title);
+  const body = pureSummary(item);
+  const src = cleanSource(item.source);
+  const ts = item.publishedAt ? fmtDateTime(item.publishedAt) : '';
+
+  const leadCls = `v4-deck-title-lead ${head.key === 'lead' ? 'v4-deck-title-key' : 'v4-deck-title-soft'}`;
+  const subCls = `v4-deck-title-sub ${head.key === 'sub' ? 'v4-deck-title-key' : 'v4-deck-title-soft'}`;
+
+  return (
+    <>
+      <div className="v4-deck-top v4-stagger-1">
+        <span className="v4-deck-cat-pill">
+          <span className="v4-deck-cat-dot" aria-hidden="true" />
+          {kind.label}
+        </span>
+        <span className="v4-deck-pos">{`${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`}</span>
+      </div>
+
+      <div className="v4-deck-body">
+        <h2 className="v4-deck-title v4-stagger-2">
+          <a href={item.aihot} target="_blank" rel="noreferrer" tabIndex={interactive ? undefined : -1}>
+            <span className={leadCls}>{head.lead}</span>
+            {head.sub && <span className={subCls}>{head.sub}</span>}
+          </a>
+        </h2>
+        {body && <p className="v4-deck-sum v4-stagger-3">{body}</p>}
+        <div className="v4-deck-meta v4-stagger-4">
+          <span className="v4-deck-meta-left" translate="no">
+            {src && <span>{src}</span>}
+            {src && ts && <span aria-hidden="true">·</span>}
+            {ts && <time className="v4-deck-meta-time" dateTime={item.publishedAt ?? undefined}>{ts}</time>}
+          </span>
+          {item.original && (
+            <a
+              className="v4-deck-original"
+              href={item.original}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`看原文：${item.title}`}
+              tabIndex={interactive ? undefined : -1}
+            >
+              看原文
+              <ArrowUpRight />
+            </a>
+          )}
+        </div>
+      </div>
+
+      <div className="v4-deck-ctl">
+        <div className="v4-deck-dots" aria-label="速读进度">
+          {Array.from({ length: total }, (_, i) => {
+            const cls = i === index ? 'active' : i < index ? 'passed' : '';
+            return (
+              <button
+                key={i}
+                type="button"
+                className={`v4-deck-dot-btn ${cls}`.trim()}
+                aria-label={`第 ${i + 1} 条`}
+                aria-current={i === index ? 'step' : undefined}
+                tabIndex={interactive ? undefined : -1}
+                onClick={() => onJump(i)}
+              >
+                <span className="v4-deck-dot-bar" />
+              </button>
+            );
+          })}
+        </div>
+        <div className="v4-deck-btns">
+          <button
+            type="button"
+            className="v4-deck-prev"
+            aria-label="上一条"
+            disabled={total <= 1}
+            tabIndex={interactive ? undefined : -1}
+            onClick={() => onStep(-1)}
+          >
+            <Arrow back />
+          </button>
+          <button
+            type="button"
+            className="v4-deck-next"
+            disabled={total <= 1}
+            tabIndex={interactive ? undefined : -1}
+            onClick={() => onStep(1)}
+          >
+            下一条
+            <Arrow />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
 
 export function NewsDeck({ items }: { items: NewsEvent[] }) {
-  const top = items.slice(0, DECK);
-  const rest = items.slice(DECK);
-  const [at, setAt] = useState(0);
-  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set([top[0].id]));
-  const queue = useRef<HTMLOListElement>(null);
-  const prev = useRef<HTMLButtonElement>(null);
-  const next = useRef<HTMLButtonElement>(null);
-  const done = at === top.length;
+  const top = useMemo(() => items.slice(0, DECK), [items]);
+  const rest = useMemo(() => items.slice(DECK), [items]);
+  const total = top.length;
 
-  function go(to: number) {
-    const i = Math.min(top.length, Math.max(0, to));
-    setAt(i);
-    if (i < top.length) setSeen(s => new Set(s).add(top[i].id));
-    return i;
-  }
-  // 左右键翻页；正在打字、按着组合键时不管
+  const [at, setAt] = useState(0);
+  const [motion, setMotion] = useState<{ dir: -1 | 0 | 1; gen: number }>({ dir: 0, gen: 0 });
+  const [departing, setDeparting] = useState<DepartingCard | null>(null);
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(top[0] ? [top[0].id] : []));
+  const [activeFilter, setActiveFilter] = useState('all');
+  const [filterGen, setFilterGen] = useState(0);
+
+  const queueRef = useRef<HTMLOListElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const filterThumbRef = useRef<HTMLSpanElement>(null);
+  const exitTimerRef = useRef<number | null>(null);
+  const railInitRef = useRef(true);
+  const filterInitRef = useRef(true);
+
+  const wrap = useCallback((i: number) => (total > 0 ? ((i % total) + total) % total : 0), [total]);
+
+  const go = useCallback((to: number, explicitDir?: 1 | -1) => {
+    if (total <= 1) return 0;
+    const nextIdx = wrap(to);
+    if (nextIdx === at) return at;
+    const dir: 1 | -1 = explicitDir ?? (nextIdx > at ? 1 : -1);
+    const prevItem = top[at];
+    const nextGen = motion.gen + 1;
+
+    if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+    if (prevItem) {
+      setDeparting({ item: prevItem, index: at, dir, gen: nextGen });
+      exitTimerRef.current = window.setTimeout(() => {
+        setDeparting(cur => (cur?.gen === nextGen ? null : cur));
+        exitTimerRef.current = null;
+      }, 280);
+    }
+
+    setAt(nextIdx);
+    setMotion({ dir, gen: nextGen });
+    setSeen(s => new Set(s).add(top[nextIdx].id));
+    return nextIdx;
+  }, [at, motion.gen, top, total, wrap]);
+
+  useEffect(() => () => {
+    if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+  }, []);
+
+  // 左右键循环翻页；正在打字或按着组合键时不管
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      const step: 1 | -1 | 0 = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!step || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], header')) return;
-      const i = go(at + step);
-      // 焦点在右边列表里就跟着走，免得框还停在上一条
-      if (queue.current?.contains(document.activeElement)) queue.current.querySelectorAll('button')[i]?.focus();
+      const i = go(at + step, step);
+      if (queueRef.current?.contains(document.activeElement)) {
+        queueRef.current.querySelectorAll<HTMLButtonElement>('button')[i]?.focus();
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [at, go]);
 
-  const n = top[at];
-  const kind = n && kindOf(n.category);
-  // 摘要的结尾常常就是推荐理由那一句，理由已经单独放在上面，不重复显示
-  const summary = n && (n.reason ? n.summary.replace(n.reason, '').trim() : n.summary);
+  // 同步右侧磁吸高亮滑轨
+  const syncRail = useCallback((instant: boolean) => {
+    const rail = railRef.current;
+    const list = queueRef.current;
+    if (!rail || !list) return;
+    const activeBtn = list.querySelectorAll<HTMLButtonElement>('button')[at];
+    if (!activeBtn) return;
+    if (instant) rail.style.transition = 'none';
+    rail.style.transform = `translateY(${activeBtn.offsetTop}px)`;
+    rail.style.height = `${activeBtn.offsetHeight}px`;
+    if (instant) {
+      rail.getBoundingClientRect();
+      rail.style.transition = '';
+    }
+  }, [at]);
+
+  useLayoutEffect(() => {
+    syncRail(railInitRef.current);
+    railInitRef.current = false;
+  }, [syncRail, top]);
+
+  // 下半区分类统计
+  const filterOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of rest) {
+      const key = categoryKey(item.category);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const sorted = [...counts.entries()].sort((a, b) => kindOf(a[0]).order - kindOf(b[0]).order);
+    return [
+      { key: 'all', label: '全部', count: rest.length, paint: null as string | null },
+      ...sorted.map(([key, count]) => ({ key, label: kindOf(key).label, count, paint: kindOf(key).paint })),
+    ];
+  }, [rest]);
+
+  const filteredRest = useMemo(
+    () => (activeFilter === 'all' ? rest : rest.filter(x => categoryKey(x.category) === activeFilter)),
+    [activeFilter, rest],
+  );
+
+  // 同步分类筛选滑动胶囊
+  const syncFilterThumb = useCallback((instant: boolean) => {
+    const wrapEl = filterRef.current;
+    const thumb = filterThumbRef.current;
+    if (!wrapEl || !thumb) return;
+    const activeBtn = wrapEl.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    if (!activeBtn) return;
+    if (instant) thumb.style.transition = 'none';
+    thumb.style.width = `${activeBtn.offsetWidth}px`;
+    thumb.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+    if (instant) {
+      thumb.getBoundingClientRect();
+      thumb.style.transition = '';
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    syncFilterThumb(filterInitRef.current);
+    filterInitRef.current = false;
+  }, [activeFilter, filterOptions, syncFilterThumb]);
+
+  useEffect(() => {
+    const onResize = () => {
+      syncRail(true);
+      syncFilterThumb(true);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [syncFilterThumb, syncRail]);
+
+  if (total === 0) return null;
+
+  const current = top[at];
+  const currentPaint = kindOf(current.category).paint;
+  const glowColor = GLOW_MAP[currentPaint] ?? '#0070e0';
+  const activeAnimCls = motion.dir > 0
+    ? 'v4-deck-active v4-deck-enter-fwd v4-deck-entering'
+    : motion.dir < 0
+      ? 'v4-deck-active v4-deck-enter-bwd v4-deck-entering'
+      : 'v4-deck-active';
+
   return (
     <>
-      <div className="v4-deck">
-        <section className="v4-deck-card" data-paint={done ? 'ink' : kind.paint} aria-label="速读">
-          <div className="v4-deck-body" aria-live="polite">
-            {done ? (
-              <>
-                <h2>今天的重点看完了</h2>
-                {rest.length > 0 && <p className="v4-deck-why">{`还想看的话，下面有另外 ${rest.length} 条。`}</p>}
-              </>
-            ) : (
-              <>
-                {/* 同一件事并进来的其他报道从这里去看（PRD 第 6 节：不藏） */}
-                <p>{kind.label}{n.story && <> · <a className="v4-deck-story" href={n.story.url} target="_blank" rel="noreferrer" title="看这件事的全部报道">{n.story.sources} 个来源在报</a></>}</p>
-                <h2><a href={n.aihot} target="_blank" rel="noreferrer">{phrases(n.title)}</a></h2>
-                {n.reason && <p className="v4-deck-why">{n.reason}</p>}
-                {summary && <p className="v4-deck-sum">{summary}</p>}
-                <p className="v4-deck-meta">{byline(n)}<Original item={n} /></p>
-              </>
-            )}
+      <div className="v4-news-hero-deck">
+        <div className="v4-news-inner">
+          <div className="v4-deck">
+            <div className="v4-deck-stage-wrap">
+              <div
+                className="v4-deck-glow"
+                style={{ '--active-glow': glowColor } as CSSProperties}
+                aria-hidden="true"
+              />
+              <section className="v4-deck-stage" aria-label="速读">
+                {total > 2 && (
+                  <div
+                    className="v4-deck-card v4-deck-next-2"
+                    data-paint={kindOf(top[wrap(at + 2)].category).paint}
+                    aria-hidden="true"
+                  />
+                )}
+                {total > 1 && (
+                  <div
+                    className="v4-deck-card v4-deck-next-1"
+                    data-paint={kindOf(top[wrap(at + 1)].category).paint}
+                    aria-hidden="true"
+                  />
+                )}
+
+                <article
+                  key={`${current.id}-${motion.gen}`}
+                  className={`v4-deck-card ${activeAnimCls}`}
+                  data-paint={currentPaint}
+                  aria-live="polite"
+                >
+                  <DeckCardInner
+                    item={current}
+                    index={at}
+                    total={total}
+                    interactive
+                    onJump={i => go(i)}
+                    onStep={step => go(at + step, step)}
+                  />
+                </article>
+
+                {departing && (
+                  <article
+                    key={`exit-${departing.gen}`}
+                    className={`v4-deck-card ${departing.dir > 0 ? 'v4-deck-exit-fwd' : 'v4-deck-exit-bwd'}`}
+                    data-paint={kindOf(departing.item.category).paint}
+                    aria-hidden="true"
+                  >
+                    <DeckCardInner
+                      item={departing.item}
+                      index={departing.index}
+                      total={total}
+                      interactive={false}
+                      onJump={() => {}}
+                      onStep={() => {}}
+                    />
+                  </article>
+                )}
+              </section>
+            </div>
+
+            <div className="v4-deck-queue-wrap">
+              <div className="v4-deck-rail" ref={railRef} aria-hidden="true" />
+              <ol className="v4-deck-queue" ref={queueRef} aria-label="先看这几条">
+                {top.map((x, i) => {
+                  const isCur = i === at;
+                  const paint = kindOf(x.category).paint;
+                  return (
+                    <li key={x.id}>
+                      <button
+                        type="button"
+                        className={seen.has(x.id) && !isCur ? 'seen' : undefined}
+                        data-paint={paint}
+                        aria-current={isCur || undefined}
+                        onClick={() => go(i)}
+                      >
+                        <i aria-hidden="true" />
+                        <span>{keepModelNbsp(x.title)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           </div>
-          <div className="v4-deck-ctl">
-            {/* 翻到两头时按下的那个按钮会消失或禁用，焦点挪到另一个上 */}
-            {/* 亮到当前这一条；看没看过由右边列表的深浅表示 */}
-            <span className="v4-deck-dots" aria-hidden="true">{top.map((x, i) => <i key={x.id} className={i <= at ? 'on' : undefined} />)}</span>
-            <span className="v4-deck-pos">{Math.min(at + 1, top.length)} / {top.length}</span>
-            <button type="button" className="v4-deck-prev" aria-label="上一条" ref={prev} disabled={at === 0} onClick={() => { if (go(at - 1) === 0) next.current?.focus(); }}><Arrow back /></button>
-            {!done && <button type="button" className="v4-deck-next" ref={next} onClick={() => { if (go(at + 1) === top.length) prev.current?.focus(); }}>下一条<Arrow /></button>}
-          </div>
-        </section>
-        <ol className="v4-deck-queue" ref={queue} aria-label="先看这几条">
-          {top.map((x, i) => (
-            <li key={x.id}>
-              <button type="button" className={seen.has(x.id) ? 'seen' : undefined} aria-current={i === at || undefined} onClick={() => go(i)}>
-                <i data-paint={kindOf(x.category).paint} aria-hidden="true" /><span>{phrases(x.title)}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
+        </div>
       </div>
+
       {rest.length > 0 && (
-        <section aria-label="其余资讯">
-          <h2 className="v4-news-more">{`其余 ${rest.length} 条`}</h2>
-          <ul className="v4-news-rest">
-            {rest.map(x => (
-              <li key={x.id}>
-                <a href={x.aihot} target="_blank" rel="noreferrer" title={byline(x)}>{phrases(x.title)}</a>
-                <span>{kindOf(x.category).label}</span>
-              </li>
-            ))}
-          </ul>
+        <section className="v4-archive-band" aria-label="更多资讯">
+          <div className="v4-news-inner">
+            <div className="v4-archive-head">
+              <div className="v4-archive-title-group">
+                <h2 className="v4-archive-h2">更多资讯</h2>
+                <span className="v4-archive-count">{`${filteredRest.length} 条`}</span>
+              </div>
+
+              {filterOptions.length > 2 && (
+                <div className="v4-archive-filter" ref={filterRef} role="group" aria-label="按类别筛选">
+                  <span className="v4-archive-filter-thumb" ref={filterThumbRef} aria-hidden="true" />
+                  {filterOptions.map(opt => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      data-paint={opt.paint ?? undefined}
+                      aria-pressed={activeFilter === opt.key}
+                      onClick={() => {
+                        if (opt.key === activeFilter) return;
+                        setActiveFilter(opt.key);
+                        setFilterGen(g => g + 1);
+                      }}
+                    >
+                      {opt.paint && <span className="v4-archive-filter-dot" aria-hidden="true" />}
+                      <span>{opt.label}</span>
+                      <span className="v4-archive-filter-n">{opt.count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <ul className="v4-ed-grid" key={filterGen}>
+              {filteredRest.map((x, idx) => {
+                const k = kindOf(x.category);
+                const body = pureSummary(x);
+                const src = cleanSource(x.source);
+                const ts = x.publishedAt ? fmtDateTime(x.publishedAt) : '';
+                const animDelay = filterGen > 0 ? Math.min(idx * 16, 110) : 0;
+
+                return (
+                  <li
+                    key={x.id}
+                    className={filterGen > 0 ? 'v4-ed-cell anim-in' : 'v4-ed-cell'}
+                    style={filterGen > 0 ? { animationDelay: `${animDelay}ms` } : undefined}
+                  >
+                    <article className="v4-ed-item" data-paint={k.paint}>
+                      <div className="v4-ed-meta-row">
+                        <div className="v4-ed-meta-left">
+                          <span className="v4-ed-cat">
+                            <span className="v4-ed-cat-dot" aria-hidden="true" />
+                            {k.label}
+                          </span>
+                          {src && (
+                            <>
+                              <span className="v4-ed-sep" aria-hidden="true">·</span>
+                              <span className="v4-ed-source" translate="no">{src}</span>
+                            </>
+                          )}
+                          {ts && (
+                            <>
+                              <span className="v4-ed-sep" aria-hidden="true">·</span>
+                              <time className="v4-ed-time" dateTime={x.publishedAt ?? undefined}>{ts}</time>
+                            </>
+                          )}
+                        </div>
+                        {x.original && (
+                          <a
+                            className="v4-ed-orig"
+                            href={x.original}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`看原文：${x.title}`}
+                          >
+                            看原文
+                            <ArrowUpRight />
+                          </a>
+                        )}
+                      </div>
+                      <h3 className="v4-ed-title">
+                        <a href={x.aihot} target="_blank" rel="noreferrer">{keepModelNbsp(x.title)}</a>
+                      </h3>
+                      {body && <p className="v4-ed-summary">{body}</p>}
+                    </article>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </section>
       )}
     </>

@@ -32,26 +32,28 @@ test('新数据坏了：照样显示上一次的，并说明', async () => {
   expect(screen.getByRole('link', { name: /tool/ }).getAttribute('href')).toBe('https://github.com/a/tool');
 });
 
-test('精选按分类看；换分类从第一张开始，暂停还是暂停', async () => {
+test('精选按分类看；换分类从第一张开始，且对外界面不暴露内部说明文案', async () => {
   const pick = (name: string, group: string): Project => ({ ...item, source: `p/${name}`, name, group });
   open({ boards: [{ id: 'picks', day: '2026-12-22', items: [pick('one', '写代码'), pick('two', '写代码'), pick('three', '做设计')] }, { id: 'd7', day, items: [item] }], failed: false });
-  expect(await screen.findByText('数据到 12.22')).toBeTruthy();
   const middle = () => document.querySelector('.v4-flow-card.on h2')!.textContent;
-  fireEvent.click(screen.getByRole('button', { name: '第 2 个：two' }));
-  fireEvent.click(screen.getByRole('button', { name: '暂停自动播放' }));
+  fireEvent.click(await screen.findByRole('button', { name: '第 2 个：two' }));
   expect(middle()).toBe('two');
   fireEvent.click(screen.getByRole('button', { name: '做设计' }));
   expect(middle()).toBe('three');
   fireEvent.click(screen.getByRole('button', { name: '写代码' }));
   expect(middle()).toBe('one');
-  expect(screen.getByRole('button', { name: '自动播放' })).toBeTruthy();
+  expect(screen.queryByText(/简介由|数据到/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /自动播放/ })).toBeNull();
 });
 
-test('系统设了减少动态效果，就不自动播放，也没有点了不动的播放按钮；圆点照样能换', async () => {
+test('系统设了减少动态效果，不自动轮播，但圆点和左右按钮照样能换', async () => {
+  vi.useFakeTimers();
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
   open({ boards: [{ id: 'picks', day, items: [item, { ...item, source: 'b/more', name: 'more' }] }], failed: false });
-  fireEvent.click(await screen.findByRole('button', { name: '第 2 个：more' }));
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: '第 2 个：more' })).toBeTruthy());
+  vi.advanceTimersByTime(10000);
+  expect(document.querySelector('.v4-flow-card.on h2')!.textContent).toBe('tool');
+  fireEvent.click(screen.getByRole('button', { name: '第 2 个：more' }));
   expect(document.querySelector('.v4-flow-card.on h2')!.textContent).toBe('more');
-  expect(screen.queryByRole('button', { name: /自动播放/ })).toBeNull();
-  expect(document.querySelector('.v4-flow-dot .run')).toBeNull();
+  vi.useRealTimers();
 });

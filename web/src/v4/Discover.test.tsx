@@ -1,7 +1,7 @@
-// AI News 页（issue #142）：直接渲染 Discover，看精选怎么显示、没更新成功和一次都没取到时说什么。速读本身的行为在 NewsDeck.test.tsx。
+// AI News 页：直接渲染 Discover，看精选、来源链接、没更新成功和一次都没取到时的状态表现。
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import Discover from './Discover';
 import { V4Provider } from './session';
 
@@ -19,10 +19,10 @@ function open(...replies: object[]) {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-test('显示精选和来源；更新成功时不出提示', async () => {
+test('显示精选、今日总数和 AIHOT 来源；更新成功时不出提示', async () => {
   open({ selected: { data: [item], checkedAt: at, failed: false } });
   expect((await screen.findByRole('link', { name: '一条资讯' })).getAttribute('href')).toBe(item.aihot);
-  expect(screen.getByText(/今天先看这 1 条/)).toBeTruthy();
+  expect(screen.getByText('今日 1 篇精选')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'AIHOT' }).getAttribute('href')).toBe('https://aihot.news');
   expect(screen.queryByText(/没更新成功/)).toBeNull();
 });

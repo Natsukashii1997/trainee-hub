@@ -1,47 +1,254 @@
-// 分享页的瀑布流卡片（issue #140）：上面是封面（截图，或按长短排版的样例文字），标题压在底部；
-// 作者、标签和按钮在鼠标经过或键盘聚焦时出来，收藏过的一直显示书签。
-import { type CSSProperties, useState } from 'react';
+// 分享页收藏瀑布流卡片（Prompt 引号文摘体 × Skill 工具铭牌体）：
+// 去掉上传人姓名与配图，统一用 6 套晴空蓝同源色卡承载内容；右下角动作与次数合一，悬停展开、点击滚轮翻数。
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { type ResourceSummary, TYPE_TEXT } from './api';
-import { clampRatio, coverSize, coverText, type Paint, readTone, type Tone } from './cover';
-import { FavoriteButton, TakeButton } from './parts';
+import { type ResourceSummary, type ResourceType, setFavorite, takeResource, TYPE_TEXT } from './api';
+import { coverText, type Paint, parseGithubUrl, promptStyleOf } from './cover';
+import { useAct } from './session';
 
-const Icon = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+const CopyIco = () => (
+  <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
 );
-const COPY = 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM16 9V4a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3';
-const DOWNLOAD = 'M12 3v12M7 10l5 5 5-5M4 20h16';
-const FORM = 'M4 6h16M4 12h7M4 18h5M13 19.5l.6-2.8 5.6-5.6a1.4 1.4 0 0 1 2 2l-5.6 5.6z';
+const DownIco = () => (
+  <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />
+  </svg>
+);
+const ExtIco = () => (
+  <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 17L17 7M9 7h8v8" />
+  </svg>
+);
+const CheckIco = () => (
+  <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+);
+const PkgIco = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+    <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
+  </svg>
+);
+const GithubIco = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+    <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
+  </svg>
+);
+const BookmarkIco = ({ filled }: { filled: boolean }) => (
+  <svg viewBox="0 0 24 24" width="14" height="14" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 3h12v18l-6-4.5L6 21z" />
+  </svg>
+);
+
+/** 把 {{变量}} 渲染成不跨行折断的轻胶囊 */
+function renderPromptText(text: string): ReactNode {
+  const parts = text.split(/(\{\{[^}]+\}\})/g);
+  if (parts.length === 1) return text;
+  return parts.map((p, i) =>
+    p.startsWith('{{') && p.endsWith('}}')
+      ? <span key={i} className="v4-var-pill">{p}</span>
+      : <span key={i}>{p}</span>,
+  );
+}
 
 export default function ShareCard({ resource: r, paint, onFavorite }: { resource: ResourceSummary; paint: Paint; onFavorite: (on: boolean) => void }) {
-  const [ratio, setRatio] = useState(r.imageRatio ?? null);
-  const [tone, setTone] = useState<Tone | null>(null);
-  const [broken, setBroken] = useState(false);
-  const image = broken ? null : r.exampleImage;
+  const isSkill = r.type === 'skill';
+  const gh = isSkill ? parseGithubUrl(`${r.summary} ${r.example}`) : null;
   const text = coverText(r);
+  const style = promptStyleOf(text);
+  const { busy: favBusy, act: favAct } = useAct();
+  const { busy: takeBusy, act: takeAct } = useAct();
+  const [count, setCount] = useState(r.helpCount);
+  const [done, setDone] = useState(false);
+  const [rollKey, setRollKey] = useState(0);
+  const timer = useRef<number>(0);
 
-  const loaded = (img: HTMLImageElement) => {
-    // 以加载出来的为准：手机照片带旋转标记时，文件头里的宽高是反的
-    if (img.naturalWidth) setRatio(img.naturalHeight / img.naturalWidth);
-    setTone(readTone(img));
+  useEffect(() => setCount(r.helpCount), [r.helpCount]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const onTake = () => {
+    void takeAct(async () => {
+      const msg = await takeResource(r);
+      setCount(c => c + 1);
+      setRollKey(k => k + 1);
+      setDone(true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setDone(false), 1150);
+      return msg;
+    });
   };
-  const style = image ? { aspectRatio: String(1 / clampRatio(ratio ?? 1)), ...(tone && { '--cap': tone.color }) } as CSSProperties : undefined;
+
+  const verb = isSkill ? (gh ? '去下载' : '下载') : '复制';
+  const doneVerb = isSkill ? '已下载' : '已复制';
+  const showPromptSummary = !isSkill && Boolean(r.example.trim()) && Boolean(r.summary.trim());
+  const tagText = r.tags[0] ?? '';
 
   return (
-    <article className={`v4-tile${r.favorited ? ' kept' : ''}`} data-paint={image ? undefined : paint} data-tone={image && tone && !tone.dark ? 'light' : undefined} style={style}>
-      {image
-        ? <img className="v4-tile-image" src={image} alt={`「${r.title}」的效果样例`} loading="lazy" onLoad={e => loaded(e.currentTarget)} onError={() => setBroken(true)} />
-        : <p className={`v4-tile-text ${coverSize(text)}`}>{text}</p>}
-      <div className="v4-tile-cap">
-        <h2 className="v4-tile-title"><span className="v4-tile-type">{TYPE_TEXT[r.type]}</span> <Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
-        <div className="v4-tile-more"><p>{[r.authorName, r.original && '原创', ...r.tags, r.helpCount > 0 && `帮到 ${r.helpCount} 人`].filter(Boolean).join(' · ')}</p></div>
+    <article className={`v4-tile${isSkill ? ' is-skill' : ''}${r.favorited ? ' kept' : ''}`} data-paint={paint}>
+      <div className="v4-tile-head">
+        <span className="v4-tile-kind"><i className="v4-tile-kind-dot" aria-hidden="true" />{TYPE_TEXT[r.type]}</span>
+        <button
+          type="button"
+          className="v4-tile-fav"
+          disabled={favBusy}
+          aria-pressed={r.favorited}
+          aria-label={`收藏「${r.title}」`}
+          title={r.favorited ? '取消收藏' : '收藏'}
+          onClick={() => void favAct(async () => { await setFavorite(r.id, !r.favorited); onFavorite(!r.favorited); })}
+        >
+          <BookmarkIco filled={r.favorited} />
+        </button>
       </div>
-      {/* 整张卡片都能点；键盘和读屏走标题那个链接 */}
+
+      <div className="v4-tile-visual">
+        {!isSkill ? (
+          <>
+            <span className="v4-tile-quote" aria-hidden="true">“</span>
+            {style === 'quote' ? (
+              <p className="v4-tile-prompt-quote">{renderPromptText(text)}</p>
+            ) : style === 'short' ? (
+              <p className="v4-tile-prompt-short">{renderPromptText(text)}</p>
+            ) : (
+              <div className="v4-tile-prompt-long-wrap">
+                <p className="v4-tile-prompt-long">{renderPromptText(text)}</p>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="v4-skill-card-body">
+            <div className="v4-skill-lockup">
+              <span className="v4-skill-emblem" aria-hidden="true">{gh ? <GithubIco /> : <PkgIco />}</span>
+              <div className="v4-skill-origin">
+                <span className="v4-skill-origin-main">{gh ? gh.display : `${r.title}.zip`}</span>
+                <span className="v4-skill-origin-sub">{gh ? 'GitHub 开源仓库' : 'ZIP 工作流包'}</span>
+              </div>
+            </div>
+            <div className="v4-skill-hero-copy">
+              <h2 className="v4-skill-hero-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
+              {r.summary && <p className="v4-skill-hero-desc">{r.summary}</p>}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="v4-tile-foot">
+        {!isSkill && <h2 className="v4-tile-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>}
+        {showPromptSummary && <p className="v4-tile-summary">{r.summary}</p>}
+        <div className="v4-tile-meta">
+          {tagText ? <span className="v4-tile-tag">{tagText}</span> : <span />}
+          {gh ? (
+            <a className={`v4-take-pill${done ? ' done' : ''}`} href={gh.url} target="_blank" rel="noreferrer" aria-label={`前往 GitHub 下载「${r.title}」`} onClick={() => setCount(c => c + 1)}>
+              <span className="v4-take-ico"><ExtIco /></span>
+              <span className="v4-take-verb">去下载</span>
+              <span className="v4-take-sep" aria-hidden="true" />
+              <span className="v4-take-reel"><span className="v4-take-num">{count}</span></span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              className={`v4-take-pill${done ? ' done' : ''}`}
+              disabled={takeBusy}
+              aria-label={`${verb}「${r.title}」`}
+              onClick={onTake}
+            >
+              <span className="v4-take-ico">{done ? <CheckIco /> : isSkill ? <DownIco /> : <CopyIco />}</span>
+              <span className="v4-take-verb">{done ? doneVerb : verb}</span>
+              <span className="v4-take-sep" aria-hidden="true" />
+              <span className="v4-take-reel">
+                <span key={rollKey} className={`v4-take-num${rollKey > 0 ? ' roll-in' : ''}`}>{count}</span>
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 整张卡片都能点进详情；键盘和读屏走标题里的链接 */}
       <Link className="v4-tile-hit" to={`/v4/share/${r.id}`} title={r.title} tabIndex={-1} aria-hidden="true" />
-      <div className="v4-tile-acts">
-        <TakeButton resource={r} icon={<Icon d={r.type === 'prompt' ? COPY : DOWNLOAD} />} />
-        {r.fillable && <Link className="v4-round" to={`/v4/share/${r.id}`} title="填表" aria-label={`填表使用「${r.title}」`}><Icon d={FORM} /></Link>}
-        <FavoriteButton icon id={r.id} title={r.title} on={r.favorited} onChange={onFavorite} />
+    </article>
+  );
+}
+
+export interface PreviewDraft {
+  type: ResourceType;
+  skillSource: 'zip' | 'github';
+  paint: Paint;
+  title: string;
+  summary: string;
+  content: string;
+  zipName: string;
+  zipSize: string;
+  githubRepo: string;
+  tags: string[];
+}
+
+/** 上传创作台右侧的 1:1 实时卡片预览（与分享墙完全同源排版） */
+export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
+  const isSkill = draft.type === 'skill';
+  const promptText = draft.content.trim() || '粘贴你的 Prompt，这里会实时呈现出排版好的收藏卡片…';
+  const style = promptStyleOf(promptText);
+  const tagText = draft.tags[0] || 'AI 自动归类';
+  const showPromptSummary = !isSkill && Boolean(draft.summary.trim());
+
+  return (
+    <article className={`v4-tile v4-tile-preview${isSkill ? ' is-skill' : ''}`} data-paint={draft.paint} aria-label="卡片实时预览">
+      <div className="v4-tile-head">
+        <span className="v4-tile-kind"><i className="v4-tile-kind-dot" aria-hidden="true" />{TYPE_TEXT[draft.type]}</span>
+      </div>
+
+      <div className="v4-tile-visual">
+        {!isSkill ? (
+          <>
+            <span className="v4-tile-quote" aria-hidden="true">“</span>
+            {style === 'quote' ? (
+              <p className="v4-tile-prompt-quote">{renderPromptText(promptText)}</p>
+            ) : style === 'short' ? (
+              <p className="v4-tile-prompt-short">{renderPromptText(promptText)}</p>
+            ) : (
+              <div className="v4-tile-prompt-long-wrap">
+                <p className="v4-tile-prompt-long">{renderPromptText(promptText)}</p>
+              </div>
+            )}
+          </>
+        ) : draft.skillSource === 'github' ? (
+          <div className="v4-skill-card-body">
+            <div className="v4-skill-lockup">
+              <span className="v4-skill-emblem" aria-hidden="true"><GithubIco /></span>
+              <div className="v4-skill-origin">
+                <span className="v4-skill-origin-main">{draft.githubRepo || 'owner/repo'}</span>
+                <span className="v4-skill-origin-sub">GitHub 开源仓库</span>
+              </div>
+            </div>
+            <div className="v4-skill-hero-copy">
+              <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
+              <p className="v4-skill-hero-desc">{draft.summary.trim() || '前往 GitHub 仓库获取完整 Skill 与使用说明'}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="v4-skill-card-body">
+            <div className="v4-skill-lockup">
+              <span className="v4-skill-emblem" aria-hidden="true"><PkgIco /></span>
+              <div className="v4-skill-origin">
+                <span className="v4-skill-origin-main">{draft.zipName || '等待上传 .zip 压缩包'}</span>
+                <span className="v4-skill-origin-sub">{draft.zipSize ? `ZIP 压缩包 · ${draft.zipSize}` : 'ZIP 压缩包'}</span>
+              </div>
+            </div>
+            <div className="v4-skill-hero-copy">
+              <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
+              <p className="v4-skill-hero-desc">{draft.summary.trim() || '下载压缩包后即可直接在工作流中安装使用'}</p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="v4-tile-foot">
+        {!isSkill && <h2 className="v4-tile-title">{draft.title.trim() || '未命名 Prompt'}</h2>}
+        {showPromptSummary && <p className="v4-tile-summary">{draft.summary.trim()}</p>}
+        <div className="v4-tile-meta">
+          <span className="v4-tile-tag">{tagText}</span>
+        </div>
       </div>
     </article>
   );

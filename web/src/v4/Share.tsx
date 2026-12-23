@@ -1,6 +1,6 @@
-// v4 分享页（PRD v4.0 第 4.2 节，issue #114、#140）：按类型、用途标签、关键词找资源。条件都在地址里，能分享、能后退。
-// 列表是一整片交错瀑布流，新上架的在前，不按时间分段、不显示日期；搜索结果按相关度排。
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+// v4 分享页（PRD v4.0 第 4.2 节，issue #114、#140）：Dotway 灵感收藏瀑布流。
+// 条件都在地址里，能分享、能后退；工具栏自带「我的收藏」筛选与「+ 上传分享」主入口。
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchResources, fetchTags } from './api';
 import { paintsOf } from './cover';
@@ -17,11 +17,22 @@ export default function Share() {
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
   const [text, setText] = useState(q);
-  const box = useRef<HTMLInputElement>(null);
+  const [onlyFav, setOnlyFav] = useState(false);
+  const segRef = useRef<HTMLDivElement>(null);
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
+
   useEffect(() => setText(q), [q]);
   const load = usePages(offset => fetchResources({ type, tag, q }, offset), [type, tag, q]);
-  // 标签没取到不挡着看列表
   const tags = useLoad(fetchTags, []).data ?? (tag ? [tag] : []);
+
+  const activeIdx = Math.max(0, TYPES.findIndex(([v]) => v === type));
+  useLayoutEffect(() => {
+    const btn = btnRefs.current[activeIdx];
+    const seg = segRef.current;
+    if (!btn || !seg) return;
+    setThumb({ left: btn.offsetLeft, width: btn.offsetWidth });
+  }, [activeIdx, load.data?.total]);
 
   const set = (key: string, value: string) => setParams(old => {
     const next = new URLSearchParams(old);
@@ -29,53 +40,141 @@ export default function Share() {
     else next.delete(key);
     return next;
   });
+
   const search = (e: FormEvent) => {
     e.preventDefault();
-    if (!text && !q) box.current?.focus(); // 还没展开：点图标就是要输字
-    else set('q', text.trim());
+    set('q', text.trim());
   };
-  const rows = load.data?.rows ?? [];
-  const paints = new Map(paintsOf(rows.map(r => (r.exampleImage ? null : r.id))).map((p, i) => [rows[i].id, p]));
-  const filtered = Boolean(type || tag || q);
+
+  const allRows = load.data?.rows ?? [];
+  const favCount = allRows.filter(r => r.favorited).length;
+  const rows = onlyFav ? allRows.filter(r => r.favorited) : allRows;
+  const paints = new Map(paintsOf(rows.map(r => r.id)).map((p, i) => [rows[i].id, p]));
+  const filtered = Boolean(type || tag || q || onlyFav);
+
+  const resetAll = () => {
+    setOnlyFav(false);
+    setText('');
+    setParams({});
+  };
 
   return (
-    <>
-      <div className="v4-bar">
-        {/* 顶栏已经标着在「分享」，页面上不再重复；类型直接当大标题 */}
-        <h1 className="v4-hidden">分享</h1>
-        <div className="v4-kinds" role="group" aria-label="类型">
-          {TYPES.map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={type === value} onClick={() => set('type', value)}>{label}</button>
-          ))}
-        </div>
-        <p className="v4-bar-count">{load.data && `共 ${load.data.total} 个`}</p>
-        <form className={`v4-bar-find${text || q ? ' open' : ''}`} role="search" onSubmit={search}>
-          <input ref={box} type="search" aria-label="搜索资源" placeholder="搜标题、正文、作者" maxLength={100} value={text} onChange={e => setText(e.target.value)} />
-          <button type="submit" aria-label="搜索" title="搜索">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4.5 4.5" /></svg>
-          </button>
-        </form>
-      </div>
-      <div className="v4-uses" role="group" aria-label="用途标签">
-        <button type="button" aria-pressed={!tag} onClick={() => set('tag', '')}>全部用途</button>
-        {tags.map(t => (
-          <button key={t} type="button" aria-pressed={tag === t} onClick={() => set('tag', t)}>{t}</button>
-        ))}
-      </div>
-      <Loaded load={load}>
-        {({ rows, total }) => rows.length === 0 ? (
-          filtered
-            ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => setParams({})}>清空条件</button>}>没有符合条件的资源。</Empty>
-            : <Empty action={<Link className="v4-btn-s primary" to="/v4/share/new">上传第一个</Link>}>还没有人分享。</Empty>
-        ) : (
-          <div className="v4-wall" aria-busy={load.loading}>
-            <Masonry>
-              {rows.map(r => <ShareCard key={r.id} resource={r} paint={paints.get(r.id)!} onFavorite={on => load.setRow(r.id, { favorited: on })} />)}
-            </Masonry>
-            <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
+    <div className="v4-share">
+      <div className="v4-share-head">
+        <div className="v4-share-inner">
+          <div className="v4-share-toolbar">
+            <div className="v4-share-left">
+              <h1 className="v4-h1">分享</h1>
+              <div className="v4-share-seg" ref={segRef} role="group" aria-label="类型">
+                {thumb && (
+                  <span
+                    className="v4-seg-thumb"
+                    style={{ width: thumb.width, transform: `translateX(${thumb.left}px)` }}
+                    aria-hidden="true"
+                  />
+                )}
+                {TYPES.map(([value, label], i) => (
+                  <button
+                    key={value}
+                    ref={el => { btnRefs.current[i] = el; }}
+                    type="button"
+                    aria-pressed={type === value}
+                    onClick={() => set('type', value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="v4-share-right">
+              <button
+                type="button"
+                className="v4-share-fav"
+                aria-pressed={onlyFav}
+                onClick={() => setOnlyFav(v => !v)}
+              >
+                <svg viewBox="0 0 24 24" width="15" height="15" fill={onlyFav ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 3h12v18l-6-4.5L6 21z" />
+                </svg>
+                <span>我的收藏</span>
+                {load.data && <span className="v4-share-fav-n">{favCount}</span>}
+              </button>
+
+              <form className="v4-share-search" role="search" onSubmit={search}>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" /><path d="m20 20-3.8-3.8" />
+                </svg>
+                <input
+                  type="search"
+                  aria-label="搜索资源"
+                  placeholder="搜索标题、内容、标签"
+                  maxLength={100}
+                  value={text}
+                  onChange={e => setText(e.target.value)}
+                />
+                {(text || q) && (
+                  <button
+                    type="button"
+                    className="v4-share-search-clear"
+                    aria-label="清空搜索"
+                    onClick={() => { setText(''); if (q) set('q', ''); }}
+                  >
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                )}
+              </form>
+
+              <Link className="v4-share-upload" to={type === 'skill' ? '/v4/share/new?type=skill' : '/v4/share/new'}>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span>上传分享</span>
+              </Link>
+            </div>
           </div>
-        )}
-      </Loaded>
-    </>
+
+          <div className="v4-share-tags-bar">
+            <div className="v4-share-uses" role="group" aria-label="用途标签">
+              <button type="button" aria-pressed={!tag} onClick={() => set('tag', '')}>全部用途</button>
+              {tags.map(t => (
+                <button key={t} type="button" aria-pressed={tag === t} onClick={() => set('tag', t)}>{t}</button>
+              ))}
+            </div>
+            {load.data && (
+              <p className="v4-share-count">{onlyFav ? `${rows.length} 篇已收藏` : `共 ${load.data.total} 个`}</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="v4-share-gallery">
+        <div className="v4-share-inner">
+          <Loaded load={load}>
+            {({ total }) => rows.length === 0 ? (
+              filtered
+                ? <Empty action={<button type="button" className="v4-btn-s" onClick={resetAll}>清空条件</button>}>没有符合条件的资源。</Empty>
+                : <Empty action={<Link className="v4-btn-s primary" to="/v4/share/new">上传第一个</Link>}>还没有人分享。</Empty>
+            ) : (
+              <div className="v4-wall" aria-busy={load.loading}>
+                <Masonry>
+                  {rows.map(r => (
+                    <ShareCard
+                      key={r.id}
+                      resource={r}
+                      paint={paints.get(r.id)!}
+                      onFavorite={on => load.setRow(r.id, { favorited: on })}
+                    />
+                  ))}
+                </Masonry>
+                {!onlyFav && <More shown={allRows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />}
+              </div>
+            )}
+          </Loaded>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-// GitHub Tidings 下面的两个榜（issue #144）：切 7 天和 30 天、看全部、点进去是哪里。
+// GitHub Tidings 下面的热门榜单：切 7 天和 30 天、展开收起、悬停简介、占比条与趋势线。
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -20,16 +20,21 @@ function Where() { return <output>{useLocation().search}</output>; }
 const open = (boards: Board[], at = '/v4/discover/github') => render(<MemoryRouter initialEntries={[at]}><ProjectBoards boards={boards} /><Where /></MemoryRouter>);
 const board = (name: string) => within(screen.getByRole('region', { name }));
 const rows = (name: string) => board(name).queryAllByRole('link');
-// jsdom 没有动画
 const animate = vi.fn();
 Element.prototype.animate = animate;
 afterEach(() => { cleanup(); animate.mockClear(); });
 
-test('涨星榜先看近 7 天，可以切到近 30 天，刷新还在；以前的榜单地址落到近 7 天', () => {
+test('涨星榜先看近 7 天，可以切到近 30 天，刷新还在；悬停浮层不含内部说明文案', () => {
   open([d7, d30, skills]);
-  expect(board('涨星榜').getByText('新增 Star · 数据到 12.18 · 简介由 AI 写')).toBeTruthy();
-  expect(rows('涨星榜')[0].textContent).toBe('1Aweek1 a一句话+1,200');
-  expect(rows('涨星榜')[0].getAttribute('title')).toBe('a/week1\n共 2.3 万 Star\n一句话\n完整介绍\n简介由 Codex 写于 12.18');
+  expect(board('涨星榜').getByText('新增 Star')).toBeTruthy();
+  expect(screen.queryByText(/简介由|数据到/)).toBeNull();
+  expect(rows('涨星榜')[0].textContent).toBe('1Aweek1/ a一句话+1,200');
+  fireEvent.mouseEnter(rows('涨星榜')[0], { clientX: 200, clientY: 200 });
+  const tip = screen.getByRole('tooltip');
+  expect(tip.textContent).toBe('a/week1 · 2.3 万 Star完整介绍');
+  fireEvent.mouseLeave(rows('涨星榜')[0]);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
   fireEvent.click(screen.getByRole('button', { name: '近 30 天' }));
   expect(rows('涨星榜').map(a => a.getAttribute('href'))).toEqual(['https://github.com/b/month', 'https://github.com/a/week1']);
   expect(rows('涨星榜')[0].textContent).toContain('+6.5万');
@@ -54,7 +59,7 @@ test('换近 7 天、近 30 天：两边都在的从原来的名次滑过去，�
   vi.restoreAllMocks();
 });
 
-test('第一次滚到眼前才画线', () => {
+test('第一次滚到眼前才画线与占比条', () => {
   let see = (_: { isIntersecting: boolean }[]) => {};
   vi.stubGlobal('IntersectionObserver', class { constructor(cb: typeof see) { see = cb; } observe() {} disconnect() {} });
   open([d7, d30, skills]);
@@ -66,35 +71,30 @@ test('第一次滚到眼前才画线', () => {
   vi.unstubAllGlobals();
 });
 
-test('先露出 10 个，点一下看全部，再点收起；双击时第二下落在换到鼠标底下的那一行或按钮上，不算', () => {
+test('先露出 10 个，点一下查看全部，再点收起；双击时第二下不算', () => {
   open([d7, d30, skills]);
   expect(rows('涨星榜')).toHaveLength(10);
   expect(board('历史榜').queryByRole('button')).toBeNull();
-  /** time 是第几毫秒点的；没被拦下来是 true */
   const click = (el: Element, time: number) => fireEvent(el, Object.defineProperty(new MouseEvent('click', { bubbles: true, cancelable: true }), 'timeStamp', { value: time }));
   const button = (name: string) => screen.getByRole('button', { name });
-  click(button('看全部 12 个'), 1000);
+  click(button('查看全部 12 个项目'), 1000);
   expect(rows('涨星榜')).toHaveLength(12);
   expect([click(rows('涨星榜')[10], 1180), click(rows('涨星榜')[10], 1500)]).toEqual([false, true]);
   click(button('收起'), 2000);
   expect(rows('涨星榜')).toHaveLength(10);
-  click(button('看全部 12 个'), 2180);
+  click(button('查看全部 12 个项目'), 2180);
   expect(rows('涨星榜')).toHaveLength(10);
 });
 
-test('历史榜按 Skill 安装量，点进去是 skills.sh；悬停看来源、完整介绍和简介是谁写的', () => {
+test('历史榜按 Skill 安装量展示占比条，点进去是 skills.sh', () => {
   open([d7, d30, skills]);
-  expect(board('历史榜').getByText('Skill 累计安装 · 数据到 12.22 · 简介由 AI 写')).toBeTruthy();
+  expect(board('历史榜').getByText('Skill 累计安装')).toBeTruthy();
   const [first, second] = rows('历史榜');
-  expect(first.textContent).toBe('1find-skills vercel-labs一句话490.1万');
+  expect(first.textContent).toBe('1find-skills/ vercel-labs一句话490.1万');
   expect(first.getAttribute('href')).toBe('https://www.skills.sh/vercel-labs/skills');
-  expect(first.getAttribute('title')).toBe('find-skills · vercel-labs/skills\n一句话\n完整介绍\n简介由 Codex 写于 12.18');
-  expect(second.textContent).toBe('2Olark-doc open.feishu.cn102.2万');
-  expect(second.getAttribute('title')).toBe('lark-doc · open.feishu.cn\n这个来源有 28 个 Skill 上榜，这里是装得最多的');
-  cleanup();
-  // 一条 AI 写的都没有，就不这么标
-  open([{ ...skills, items: [make('a/raw', { ai: null })] }]);
-  expect(board('历史榜').getByText('Skill 累计安装 · 数据到 12.22')).toBeTruthy();
+  expect(first.querySelector<HTMLElement>('.v4-rank-bar-fill')!.style.width).toBe('100%');
+  expect(second.textContent).toBe('2Olark-doc/ open.feishu.cn102.2万');
+  expect(second.querySelector<HTMLElement>('.v4-rank-bar-fill')!.style.width).toBe('21%');
 });
 
 test('头像取不出来就换成首字母；少一个榜时说明没有数据', () => {

@@ -1,15 +1,16 @@
-// GitHub Tidings 下面的两个榜（issue #144）：涨星榜切近 7 天、近 30 天；历史榜一个来源一行，写的是其中装得最多的那个 Skill。
-import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+// GitHub Tidings 下面的热门榜单：独立双卡数据舱，涨星榜（近 7 天 / 近 30 天趋势折线）+ 历史榜（Skill 累计安装占比条）。
+import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { fmtDate } from '../lib/time';
 import type { Board, Project } from './api';
-import { Avatar, byline, count, isStill, plus, trendLine } from './projectParts';
+import { Avatar, count, isStill, plus, trendLine } from './projectParts';
 
 /** 先露出这么多，其余的点一下再看 */
 const FIRST = 10;
 const SPANS = [['d7', 7], ['d30', 30]] as const;
-/** 线画在 92×30 的框里，末尾的点不出框 */
-const BOX = { left: 4, right: 88, top: 4, bottom: 26 };
+/** 趋势线画在 82×28 的框里，末尾的点不出框 */
+const BOX = { left: 3, right: 79, top: 4, bottom: 24 };
+
+interface Tip { title: string; body: string; x: number; y: number }
 
 export function ProjectBoards({ boards }: { boards: Board[] }) {
   const [params, setParams] = useSearchParams();
@@ -18,55 +19,135 @@ export function ProjectBoards({ boards }: { boards: Board[] }) {
   const most = Math.max(1, ...(skills?.items ?? []).map(p => p.installs ?? 0));
   const host = useRef<HTMLDivElement>(null);
   const seen = useSeen(host);
+  const [tip, setTip] = useState<Tip | null>(null);
+
   return (
-    <div ref={host} className={`v4-ranks${seen ? ' seen' : ''}`}>
-      <Rank title="涨星榜" note="新增 Star" board={boards.find(b => b.id === span)}
-        extra={(
-          <div className="v4-rank-span" role="group" aria-label="涨星榜的时间">
-            {SPANS.map(([id, n]) => <button key={id} type="button" aria-pressed={id === span} onClick={() => setParams({ tab: id }, { replace: true, preventScrollReset: true })}>近 {n} 天</button>)}
-          </div>
-        )}
-        value={p => (p.gain === null ? '' : plus(p.gain))}
-        line={p => {
-          const trend = trendLine(p.daily, BOX);
-          return trend && <Line under={trend.path} from={days < p.daily.length ? trend.x(p.daily.length - days) : 0} {...trend.end} />;
-        }} />
-      <Rank title="历史榜" note="Skill 累计安装" board={skills}
-        value={p => (p.installs === null ? '' : count(p.installs))}
-        line={p => {
-          const cx = Number((BOX.left + ((p.installs ?? 0) / most) * (BOX.right - BOX.left)).toFixed(1));
-          return <Line under={`M${BOX.left} 15H${BOX.right}`} over={`M${BOX.left} 15H${cx}`} cx={cx} cy={15} share />;
-        }} />
-    </div>
+    <section className="v4-ranks-band" aria-label="热门榜单">
+      <div className="v4-tidings-inner">
+        <div className="v4-ranks-intro">
+          <h2>热门榜单</h2>
+          <p>实时增速与长期装机口碑</p>
+        </div>
+        <div ref={host} className={`v4-ranks${seen ? ' seen' : ''}`}>
+          <Rank
+            title="涨星榜"
+            note="新增 Star"
+            moreUnit="个项目"
+            metricKind="gain"
+            board={boards.find(b => b.id === span)}
+            onTip={setTip}
+            extra={(
+              <div className="v4-rank-span" data-active={span} role="group" aria-label="涨星榜的时间">
+                <span className="v4-mini-thumb" aria-hidden="true" />
+                {SPANS.map(([id, n]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={id === span}
+                    onClick={() => setParams({ tab: id }, { replace: true, preventScrollReset: true })}
+                  >
+                    近 {n} 天
+                  </button>
+                ))}
+              </div>
+            )}
+            value={p => (p.gain === null ? '' : plus(p.gain))}
+            line={p => {
+              const trend = trendLine(p.daily, BOX);
+              return trend && <Spark path={trend.path} from={days < p.daily.length ? trend.x(p.daily.length - days) : 0} {...trend.end} />;
+            }}
+          />
+          <Rank
+            title="历史榜"
+            note="Skill 累计安装"
+            moreUnit="个 Skill"
+            metricKind="installs"
+            board={skills}
+            onTip={setTip}
+            extra={<span className="v4-rank-tag">累计安装</span>}
+            value={p => (p.installs === null ? '' : count(p.installs))}
+            line={(p, i) => {
+              const pct = Math.max(8, Math.round(((p.installs ?? 0) / most) * 100));
+              const opacity = Math.max(0.45, 1 - i * 0.045).toFixed(2);
+              return (
+                <span className="v4-rank-bar" aria-hidden="true">
+                  <span className="v4-rank-bar-track">
+                    <span className="v4-rank-bar-fill" style={{ width: `${pct}%`, opacity }} />
+                  </span>
+                </span>
+              );
+            }}
+          />
+        </div>
+      </div>
+      {tip && (
+        <div className="v4-rank-tip" role="tooltip" style={{ left: tip.x, top: tip.y }}>
+          <div className="v4-rank-tip-head">{tip.title}</div>
+          <div>{tip.body}</div>
+        </div>
+      )}
+    </section>
   );
 }
 
-/** 灰线打底，蓝线叠在上面、从 from 往右才露出来，末尾一个点。涨星榜是近 30 天每日新增，蓝的是榜单算的那几天；历史榜是和第一名比有多少 */
-function Line({ under, over = under, from = 0, cx, cy, share }: { under: string; over?: string; from?: number; cx: number; cy: number; share?: boolean }) {
+/** 灰线打底，蓝线 + 柔光面积渐变叠在上面、从 from 往右露出来，末尾一个点 */
+function Spark({ path, from, cx, cy }: { path: string; from: number; cx: number; cy: number }) {
+  const id = useId();
   return (
-    <span className={`v4-rank-line${share ? ' share' : ''}`} style={{ '--from': `${from.toFixed(1)}px` } as CSSProperties} aria-hidden="true">
-      <svg viewBox="0 0 92 30"><path d={under} /></svg>
-      <svg viewBox="0 0 92 30"><path d={over} /><circle cx={cx} cy={cy} r="2.5" /></svg>
+    <span className="v4-rank-line" style={{ '--from': `${from.toFixed(1)}px` } as CSSProperties} aria-hidden="true">
+      <svg viewBox="0 0 82 28"><path d={path} /></svg>
+      <svg viewBox="0 0 82 28">
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#0070e0" stopOpacity="0.2" />
+            <stop offset="1" stopColor="#0070e0" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path className="v4-rank-area" d={`${path}V26H0Z`} fill={`url(#${id})`} />
+        <path d={path} />
+        <circle cx={cx} cy={cy} r="2.5" />
+      </svg>
     </span>
   );
 }
 
-/** 悬停时看的 */
-const about = (p: Project) => [
-  p.name === p.source.split('/').at(-1) ? p.source : `${p.name} · ${p.source}`,
-  p.stars !== null && `共 ${count(p.stars)} Star`,
-  p.skills !== null && p.skills > 1 && `这个来源有 ${p.skills} 个 Skill 上榜，这里是装得最多的`,
-  p.line, p.intro !== p.line && p.intro, byline(p),
-].filter(Boolean).join('\n');
+function tipInfoOf(p: Project) {
+  const title = p.name === p.source.split('/').at(-1)
+    ? `${p.source}${p.stars !== null ? ` · ${count(p.stars)} Star` : ''}`
+    : `${p.name} · ${p.source}`;
+  const body = p.intro || p.line;
+  return body ? { title, body } : null;
+}
 
-function Rank({ title, note, board, extra, value, line }: { title: string; note: string; board?: Board; extra?: ReactNode; value: (p: Project) => string; line: (p: Project) => ReactNode }) {
-  // 记的是展开了哪个榜：切到另一个榜就收起来
+function tipPos(e: MouseEvent) {
+  const pad = 16;
+  const w = 310;
+  const h = 96;
+  let x = e.clientX + 16;
+  let y = e.clientY + 14;
+  if (x + w + pad > window.innerWidth) x = e.clientX - w - 16;
+  if (y + h + pad > window.innerHeight) y = e.clientY - h - 14;
+  return { x, y };
+}
+
+function Rank({
+  title, note, moreUnit, metricKind, board, extra, value, line, onTip,
+}: {
+  title: string;
+  note: string;
+  moreUnit: string;
+  metricKind: 'gain' | 'installs';
+  board?: Board;
+  extra?: ReactNode;
+  value: (p: Project) => string;
+  line: (p: Project, index: number) => ReactNode;
+  onTip: (tip: Tip | null) => void;
+}) {
   const [open, setOpen] = useState<string>();
   const items = board?.items ?? [];
   const all = open === board?.id;
   const list = useRef<HTMLOListElement>(null);
   useShuffle(list, board?.id);
-  // 点完「看全部」「收起」，鼠标底下换成了某一行，或者又是这个按钮：双击时第二下不算
   const toggled = useRef(-Infinity);
   const again = (e: MouseEvent) => e.timeStamp - toggled.current < 400;
   function toggle(e: MouseEvent) {
@@ -75,10 +156,12 @@ function Rank({ title, note, board, extra, value, line }: { title: string; note:
     setOpen(all ? undefined : board?.id);
   }
   return (
-    <section aria-label={title}>
+    <section className="v4-board-card" aria-label={title}>
       <header className="v4-rank-head">
-        <h2>{title}</h2>
-        <p className="v4-hint">{[note, board && `数据到 ${fmtDate(board.day)}`, items.some(p => p.ai) && '简介由 AI 写'].filter(Boolean).join(' · ')}</p>
+        <div className="v4-rank-title">
+          <h3>{title}</h3>
+          <p>{note}</p>
+        </div>
         {extra}
       </header>
       {items.length === 0 && <p className="v4-hint v4-rank-none">还没有数据。</p>}
@@ -86,23 +169,39 @@ function Rank({ title, note, board, extra, value, line }: { title: string; note:
         {(all ? items : items.slice(0, FIRST)).map((p, i) => {
           const key = `${p.source}/${p.name}`;
           const [number, unit] = value(p).split(' ');
+          const owner = p.source.split('/')[0];
+          const topCls = i === 0 ? 'top-1' : i === 1 ? 'top-2' : i === 2 ? 'top-3' : '';
+          const tipInfo = tipInfoOf(p);
           return (
-            <li key={key} data-key={key} style={{ '--i': i } as CSSProperties}>
-              <a className="v4-rank" href={p.url} target="_blank" rel="noreferrer" title={about(p)}>
+            <li key={key} data-key={key} className={topCls || undefined} style={{ '--i': i } as CSSProperties}>
+              <a
+                className="v4-rank"
+                href={p.url}
+                target="_blank"
+                rel="noreferrer"
+                onMouseEnter={e => { if (tipInfo) onTip({ ...tipInfo, ...tipPos(e) }); }}
+                onMouseMove={e => { if (tipInfo) onTip({ ...tipInfo, ...tipPos(e) }); }}
+                onMouseLeave={() => onTip(null)}
+              >
                 <span className="v4-rank-no">{i + 1}</span>
                 <Avatar project={p} />
                 <span className="v4-rank-text">
-                  <span><b>{p.name}</b> <small>{p.source.split('/')[0]}</small></span>
-                  {p.line && <span>{p.line}</span>}
+                  <span className="v4-rank-name-row"><b>{p.name}</b><small>/ {owner}</small></span>
+                  {p.line && <span className="v4-rank-desc">{p.line}</span>}
                 </span>
-                {line(p) || <span />}
-                <b className="v4-rank-num">{number}{unit && <small>{unit}</small>}</b>
+                {line(p, i) || <span />}
+                <b className={`v4-rank-num ${metricKind}`}>{number}{unit && <small>{unit}</small>}</b>
               </a>
             </li>
           );
         })}
       </ol>
-      {items.length > FIRST && <button type="button" className="v4-rank-more" aria-expanded={all} onClick={toggle}>{all ? '收起' : `看全部 ${items.length} 个`}</button>}
+      {items.length > FIRST && (
+        <button type="button" className="v4-rank-more" aria-expanded={all} onClick={toggle}>
+          <span>{all ? '收起' : `查看全部 ${items.length} ${moreUnit}`}</span>
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+        </button>
+      )}
     </section>
   );
 }
@@ -130,15 +229,14 @@ function useShuffle(list: RefObject<HTMLOListElement | null>, id: string | undef
     const before = last.current;
     last.current = { id, spots: new Map(rows.map(r => [r.key, r])) };
     if (!before.id || before.id === id || isStill()) return;
-    const time = { duration: 520, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' };
+    const time = { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
     for (const { key, row, line, top, from } of rows) {
       const was = before.spots.get(key);
       if (!was) {
-        row.animate([{ opacity: 0 }, { opacity: 1 }], { ...time, delay: 120, fill: 'backwards' });
+        row.animate([{ opacity: 0 }, { opacity: 1 }], { ...time, delay: 100, fill: 'backwards' });
         continue;
       }
-      // 滑动时垫上底色、往上走的压在上面，经过别的行时字不叠在一起
-      const solid = { background: 'var(--v4-bg)', zIndex: was.top > top ? 2 : 1 };
+      const solid = { background: 'var(--v4-surface)', zIndex: was.top > top ? 2 : 1 };
       if (was.top !== top) row.animate([{ ...solid, transform: `translateY(${was.top - top}px)` }, { ...solid, transform: 'none' }], time);
       if (was.from !== from) line?.lastElementChild!.animate([was.from, from].map(x => ({ clipPath: `inset(-2px -2px -2px ${x})` })), time);
     }
