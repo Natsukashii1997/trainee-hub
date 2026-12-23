@@ -3,19 +3,17 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { LoginOptions } from './api';
-import Login from './Login';
+import { SignIn } from './Login';
 import { V4Provider } from './session';
 
 let options: LoginOptions;
 beforeEach(() => {
   options = { feishu: true, demo: [] };
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.endsWith('/auth/options')
-    ? new Response(JSON.stringify(options), { status: 200 })
-    : new Response(JSON.stringify({ error: '未登录' }), { status: 401 }))));
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: '未登录' }), { status: 401 })));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><V4Provider><Login /></V4Provider></MemoryRouter>);
+const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><V4Provider><SignIn options={options} /></V4Provider></MemoryRouter>);
 
 // 码和后端 router.ts 的 LoginError 一一对应
 test.each([
@@ -27,16 +25,16 @@ test.each([
   ['disabled', '你的账号已停用，请联系管理员。'],
   ['以后新加的码', '登录没成功，请重试。'],
 ])('没登上的原因 %s 说成中文', async (code, text) => {
-  open(`/v4/login?login_error=${code}`);
+  open(`/v4?login_error=${code}`);
   expect((await screen.findByRole('alert')).textContent).toBe(text);
 });
 
 test('入口直接去飞书；飞书没配好时说清楚', async () => {
-  const view = open('/v4/login');
+  const view = open('/v4');
   expect((await screen.findByRole('link', { name: /登录$/ })).getAttribute('href')).toBe('/api/v4/auth/feishu/start');
   expect(screen.queryByText(/还没配置好/)).toBeNull();
   view.unmount();
   options = { feishu: false, demo: [] };
-  open('/v4/login');
+  open('/v4');
   expect(await screen.findByText(/飞书登录还没配置好/)).toBeTruthy();
 });

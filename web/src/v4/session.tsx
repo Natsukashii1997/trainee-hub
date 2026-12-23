@@ -6,7 +6,7 @@ import { fetchMe, logout, type Me, messageOf, type Page, V4Error } from './api';
 type Session = { status: 'loading' | 'in' | 'anon' | 'error'; me: Me | null; error: string; left?: boolean };
 interface Ctx extends Session {
   refresh: () => Promise<void>;
-  /** 取数时发现登录过期：转成未登录，由门口送去登录页 */
+  /** 取数时发现登录过期：转成未登录，由门口送回首页 */
   expire: () => void;
   signOut: () => Promise<void>;
   /** 页面底部弹一句话 */
@@ -15,13 +15,14 @@ interface Ctx extends Session {
 const SessionContext = createContext<Ctx | null>(null);
 export const useV4 = () => useContext(SessionContext)!;
 
-/** 登录后要回到的页面；只认站内 v4 地址 */
+export const HOME = '/v4';
+/** 登录后要回到的页面；只认站内 v4 地址，没记就是首页 */
 const RETURN_KEY = 'v4.return';
 export const rememberReturn = (path: string) => sessionStorage.setItem(RETURN_KEY, path);
 export const forgetReturn = () => sessionStorage.removeItem(RETURN_KEY);
 export function returnPath(): string {
   const p = sessionStorage.getItem(RETURN_KEY) ?? '';
-  return p.startsWith('/v4/') && !p.startsWith('/v4/login') ? p : '/v4/share';
+  return p.startsWith('/v4/') && !p.startsWith('/v4/login') ? p : HOME;
 }
 
 const ANON: Session = { status: 'anon', me: null, error: '' };
@@ -50,6 +51,7 @@ export function V4Provider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     try {
       await logout();
+      forgetReturn();
       setSession({ ...ANON, left: true });
     } catch (e) {
       say(`没退出成功：${messageOf(e)}`);
@@ -64,7 +66,7 @@ export function V4Provider({ children }: { children: ReactNode }) {
   );
 }
 
-/** 进页面取数：换条件时丢掉旧结果的迟到响应；登录过期转去登录 */
+/** 进页面取数：换条件时丢掉旧结果的迟到响应；登录过期回首页 */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   const { expire } = useV4();
   const [state, setState] = useState<{ data: T | null; error: string; loading: boolean }>({ data: null, error: '', loading: true });

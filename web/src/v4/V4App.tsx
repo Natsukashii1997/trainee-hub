@@ -1,17 +1,19 @@
-// v4 除首页外的页面（issue #114）：路由、登录门口和页面外壳。首页（HomeV4）不套这里，外观不受影响。
-import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+// v4 的路由、登录门口和页面外壳（issue #114）。首页不登录也能看，其余页面都在门口后面；没有单独的登录页（#150）。
+import { useEffect, useState } from 'react';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PageFrame } from '../components/Layout';
 import Admin from './Admin';
+import { FEISHU_LOGIN_URL, fetchLoginOptions, type LoginOptions } from './api';
 import Detail from './Detail';
 import Discover from './Discover';
 import { EditInfo, NewResource, NewVersion } from './Editor';
+import HomeV4 from './HomeV4';
 import Projects from './Projects';
 import Knowledge from './Knowledge';
-import Login from './Login';
+import { SignIn } from './Login';
 import Mine from './Mine';
-import { Empty } from './parts';
-import { forgetReturn, rememberReturn, useV4, V4Provider } from './session';
+import { Empty, usePopup } from './parts';
+import { forgetReturn, HOME, rememberReturn, returnPath, useV4, V4Provider } from './session';
 import Qa from './Qa';
 import Search from './Search';
 import Share from './Share';
@@ -23,8 +25,9 @@ export default function V4App() {
   return (
     <V4Provider>
       <Routes>
-        <Route path="login" element={<Login />} />
+        <Route index element={<PageFrame><Home /></PageFrame>} />
         <Route element={<Gate />}>
+          <Route path="login" element={<Back />} />
           <Route path="share" element={<Share />} />
           <Route path="share/new" element={<NewResource />} />
           <Route path="share/:id" element={<Detail />} />
@@ -44,14 +47,43 @@ export default function V4App() {
   );
 }
 
-/** 门口：没登录（或登录过期）先记下要去哪，再转去登录页；自己退出的不记 */
+/** 首页。没登录时点别的入口：记下要去哪，直接去飞书登录，登完就到那一页；演示模式留在首页，提示先登录 */
+function Home() {
+  const { status, left } = useV4();
+  const navigate = useNavigate();
+  const [options, setOptions] = useState<LoginOptions | null>(null);
+  useEffect(() => {
+    if (status === 'anon') fetchLoginOptions().then(setOptions, () => {});
+  }, [status]);
+  const login = (to: string) => {
+    rememberReturn(to);
+    if (options?.demo.length) navigate(HOME, { replace: true });
+    else window.location.assign(FEISHU_LOGIN_URL);
+  };
+  return (
+    <HomeV4
+      key={left ? 'left' : 'here'} // 在首页退出时重建，滚动带不留着登录时取到的标题
+      account={status === 'in' ? <Account /> : status === 'loading' ? undefined : <SignIn options={options} />}
+      onGo={status === 'anon' ? login : undefined}
+    />
+  );
+}
+
+/** 飞书登录完跳回来的地址（/v4/login）：登上了就送去登录前要去的页面，没有就是首页；用过就忘 */
+function Back() {
+  const [to] = useState(returnPath);
+  useEffect(forgetReturn, []);
+  return <Navigate to={to} replace />;
+}
+
+/** 门口：没登录（或登录过期）先记下要去哪，再送回首页；自己退出的不记。从飞书跳回来没登上的，带着原因回首页 */
 function Gate() {
   const { status, error, left, refresh } = useV4();
   const { pathname, search } = useLocation();
   if (status === 'anon') {
-    if (left) forgetReturn();
-    else rememberReturn(pathname + search);
-    return <Navigate to="/v4/login" replace />;
+    const back = pathname === '/v4/login';
+    if (!back && !left) rememberReturn(pathname + search);
+    return <Navigate to={back ? HOME + search : HOME} replace />;
   }
   return (
     <div className="v4-root v4-page">
@@ -73,17 +105,8 @@ function Gate() {
 /** 右上角：当前是谁、去我的资源、退出 */
 function Account() {
   const { me, signOut } = useV4();
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, box } = usePopup();
   const [broken, setBroken] = useState(false); // 头像图坏了就换成姓，不然入口是一块空白
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
-  }, [open]);
   if (!me) return null;
   return (
     <div className="v4-account" ref={box}>

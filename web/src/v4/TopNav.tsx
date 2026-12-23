@@ -1,4 +1,5 @@
-// v4 顶栏：logo、四页导航、右侧主按钮（#112）。原站顶上的通告条不要（常浩 2026-12-18）。
+// v4 顶栏：logo、四页导航、右上角的登录或账号（#112、#150）。原站顶上的通告条不要（常浩 2026-12-18）；
+// 右上角不放「上传分享」（常浩 2026-12-23），上传在「分享」的下拉菜单里。
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -37,7 +38,7 @@ export const NAV: NavItem[] = [
 
 interface Rect { left: number; width: number }
 
-/** account：登录后的页面在主按钮左边放账号入口；首页不传，样子不变 */
+/** account：右上角放什么——没登录是「登录」，登录后是头像和名字 */
 export function TopNav({ account }: { account?: ReactNode } = {}) {
   const navRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
@@ -125,14 +126,6 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
         </div>
       </nav>
       {account && <div className="v4-header-account">{account}</div>}
-      <Link to="/v4/share/new" className="v4-cta">
-        <span>上传分享</span>
-        {/* 悬停时箭头右移 3px，并从左边画出一截箭杆，照原站 */}
-        <svg className="v4-cta-arrow" viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true">
-          <path d="M7.5 4L13.5 10L7.5 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          <path className="v4-cta-shaft" d="M13.5 10H0" stroke="currentColor" strokeWidth="2" strokeDasharray="15" strokeDashoffset="15" />
-        </svg>
-      </Link>
     </header>
   );
 }

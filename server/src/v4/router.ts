@@ -33,10 +33,10 @@ export interface V4Deps {
   demo: boolean;
 }
 
-/** 前端登录页：登录成功也回到这里，由它送回登录前要去的页面 */
+/** 前端的中转地址，没有页面（#150）：登录成功或失败都跳到这里，前端再送去登录前要去的页面，失败的带着原因回首页 */
 const LOGIN_PAGE = '/v4/login';
 
-/** 登录失败跳回登录页时带的原因码（前端按码显示中文）；bad_state 含「回调不是回到发起登录的浏览器」 */
+/** 登录失败时带给前端的原因码（前端按码显示中文）；bad_state 含「回调不是回到发起登录的浏览器」 */
 export type LoginError = 'not_configured' | 'denied' | 'bad_state' | 'feishu_failed' | 'wrong_tenant' | 'disabled';
 
 function redirect(res: http.ServerResponse, location: string, cookies: string[] = []) {
@@ -93,7 +93,7 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
     if (source && !deps.loginLimit(source)) return send(res, 429, { error: '登录太频繁，请一分钟后再试' });
   }
 
-  // 登录页用：有哪些登录办法
+  // 首页的「登录」按钮用：有哪些登录办法
   if (pathname === '/api/v4/auth/options') {
     if (method !== 'GET') return send(res, 405, { error: '只支持 GET' });
     return send(res, 200, { feishu: deps.config !== null, demo: deps.demo ? DEMO_MEMBERS : [] });

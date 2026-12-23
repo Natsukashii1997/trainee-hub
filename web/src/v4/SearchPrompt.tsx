@@ -10,7 +10,8 @@ export const SEARCH_TYPED = '搜索团队的 Prompt、Skill 和知识，试试�
 const START_MS = 500;
 const CHAR_MS = 42;
 
-export function SearchPrompt() {
+/** onGo：没登录时由首页接手，先去登录 */
+export function SearchPrompt({ onGo }: { onGo?: (to: string) => void }) {
   const [value, setValue] = useState('');
   const [focused, setFocused] = useState(false);
   const navigate = useNavigate();
@@ -24,7 +25,7 @@ export function SearchPrompt() {
       onSubmit={e => {
         e.preventDefault();
         const q = value.trim();
-        if (q) navigate(`/v4/search?q=${encodeURIComponent(q)}`);
+        if (q) (onGo ?? navigate)(`/v4/search?q=${encodeURIComponent(q)}`);
       }}
     >
       {/* 尺寸和线宽照原站那一框的图标：1.6em（27.2px）、40 格画布上 2 格粗 */}

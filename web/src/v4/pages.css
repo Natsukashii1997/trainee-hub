@@ -37,9 +37,10 @@
   font-family: "Geist Sans", "Hiragino Sans GB", "PingFang SC", sans-serif; font-size: 15px; line-height: 22px; background: #0b1b2b; color: #fff; transition: opacity 150ms ease, translate 150ms ease; }
 .v4-notice.on { opacity: 1; translate: -50% 0; }
 
-/* 顶栏账号 */
-.v4-header-account { margin-left: auto; margin-right: 12px; }
+/* 顶栏右上角：登录或账号。账号按钮自带 8px 内边距，往外挪一点，名字才和下面内容的右边对齐 */
+.v4-header-account { margin-left: auto; }
 .v4-account { position: relative; }
+.v4-account:has(> .v4-account-btn) { margin-right: -8px; }
 .v4-account-btn { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-radius: 8px; }
 .v4-account-btn:hover { background: var(--v4-pill-bg); }
 .v4-account-btn img, .v4-avatar { width: 24px; height: 24px; border-radius: 50%; }
@@ -49,11 +50,9 @@
 .v4-account-menu > * { padding: 8px 12px; border-radius: 8px; text-align: left; font-size: 14px; }
 .v4-account-menu > *:hover { background: var(--v4-hover); }
 
-/* 登录 */
-.v4-login { max-width: 560px; padding-top: 96px; }
-.v4-login > .v4-btn-s, .v4-login > .v4-hint { margin-top: 24px; }
-.v4-demo { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--v4-line); }
-.v4-demo .v4-row { margin-top: 12px; }
+/* 登录按钮下面的一句话：没登上、连不上服务的原因，或登录后会打开哪一页 */
+.v4-login-tip { position: absolute; right: 0; top: 42px; z-index: 5; width: max-content; max-width: 280px; padding: 8px 12px; border-radius: 12px; background: var(--v4-surface); box-shadow: var(--v4-menu-shadow);
+  font-size: 14px; line-height: 20px; color: var(--v4-fg-2); }
 
 /* 列表 */
 .v4-find { margin: 20px 0 16px; display: flex; gap: 8px; max-width: 560px; }
