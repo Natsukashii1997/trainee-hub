@@ -9,8 +9,7 @@ import { ScheduleEvents, ScheduleIndex, ScheduleMentees, ScheduleRotation, Sched
 import { Todo } from './pages/Todo';
 import Kit from './pages/Kit';
 const Picks = lazy(() => import('./pages/dev/Picks'));
-/* v4.0 新界面（#112）：独立路由，不套 v3 的侧栏布局；做完再接管首页 */
-const HomeV4 = lazy(() => import('./v4/HomeV4'));
+/* v4.0 新界面（#112）：独立路由，不套 v3 的侧栏布局。首页也在里面，右上角要知道登没登录（#150） */
 const V4App = lazy(() => import('./v4/V4App'));
 
 /* 业务页面按需加载：各页面由不同 agent 并行重写，一个页面出错不拖垮整个应用（错误边界见 Layout 的 PageFrame）。 */
@@ -53,7 +52,6 @@ createRoot(document.getElementById('root')!).render(
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<PageFrame><Login /></PageFrame>} />
-            <Route path="/v4" element={<PageFrame><HomeV4 /></PageFrame>} />
             {/* 不套 PageFrame：它按地址重建，会让登录状态每次换页都重取；V4App 里面自己套（#114） */}
             <Route path="/v4/*" element={<Suspense fallback={null}><V4App /></Suspense>} />
             <Route element={<AppLayout />}>

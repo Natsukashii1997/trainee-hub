@@ -1,8 +1,9 @@
-// v4 登录页（issue #114）：飞书扫码入口、失败原因；演示模式多一组测试身份。登录成功（飞书也会跳回这一页）后送回原来要去的页面。
-import { Navigate, useSearchParams } from 'react-router-dom';
-import { demoLogin, FEISHU_LOGIN_URL, fetchLoginOptions } from './api';
-import { returnPath, useAct, useLoad, useV4 } from './session';
-import { TopNav } from './TopNav';
+// v4 登录（#114、#150）：没有单独的登录页，首页右上角的「登录」点了直接去飞书；演示模式点开是测试身份。
+// 飞书登录完跳回 /v4/login，由 V4App 的门口送去该去的页面；没登上就回首页，原因写在按钮下面。
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { demoLogin, FEISHU_LOGIN_URL, type LoginOptions } from './api';
+import { usePopup } from './parts';
+import { HOME, returnPath, useAct, useV4 } from './session';
 
 /** 后端 router.ts 的 LoginError */
 const REASONS: Record<string, string> = {
@@ -14,45 +15,48 @@ const REASONS: Record<string, string> = {
   disabled: '你的账号已停用，请联系管理员。',
 };
 
-export default function Login() {
-  const { status, error, refresh } = useV4();
+/** options：有哪些登录办法；还没取到时按飞书登录显示 */
+export function SignIn({ options }: { options: LoginOptions | null }) {
+  const { error, refresh } = useV4();
   const [params] = useSearchParams();
-  const options = useLoad(fetchLoginOptions, []);
+  const navigate = useNavigate();
   const { busy, act } = useAct();
-  const reason = params.get('login_error');
-
-  if (status === 'in') return <Navigate to={returnPath()} replace />;
-  const problem = options.error || (status === 'error' ? error : '');
+  const { open, setOpen, box } = usePopup();
+  const demo = options?.demo ?? [];
+  const code = params.get('login_error') ?? (options && !options.feishu && !demo.length ? 'not_configured' : null);
+  const problem = error || (code && (REASONS[code] ?? '登录没成功，请重试。')); // error：连不上服务
+  const tip = problem || (returnPath() === HOME ? '' : '登录后打开刚才那一页。');
+  const label = (
+    <>
+      <span>登录</span>
+      {/* 悬停时箭头右移 3px，并从左边画出一截箭杆，照原站 */}
+      <svg className="v4-cta-arrow" viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true">
+        <path d="M7.5 4L13.5 10L7.5 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path className="v4-cta-shaft" d="M13.5 10H0" stroke="currentColor" strokeWidth="2" strokeDasharray="15" strokeDashoffset="15" />
+      </svg>
+    </>
+  );
   return (
-    <div className="v4-root v4-page">
-      <TopNav />
-      <main className="v4-main v4-login">
-        <h1 className="v4-h1">登录后使用</h1>
-        <p className="v4-lead">分享、取用团队的 Prompt 和 Skill。</p>
-        {reason && <p className="v4-alert" role="alert">{REASONS[reason] ?? '登录没成功，请重试。'}</p>}
-        {problem && (
-          <div className="v4-alert" role="alert">
-            <p>{problem}</p>
-            <button type="button" className="v4-btn-s" onClick={() => { void refresh(); void options.reload(); }}>重试</button>
-          </div>
-        )}
-        {options.data?.feishu && <a className="v4-btn-s primary" href={FEISHU_LOGIN_URL}>飞书登录</a>}
-        {options.data && !options.data.feishu && <p className="v4-hint">飞书登录还没配置好。</p>}
-        {options.data && options.data.demo.length > 0 && (
-          <section className="v4-demo" aria-label="测试身份">
-            <h2 className="v4-h2">测试身份</h2>
-            <p className="v4-hint">只在本机演示模式出现，用来试功能。</p>
-            <div className="v4-row">
-              {options.data.demo.map(d => (
-                <button key={d.key} type="button" className="v4-btn-s" disabled={busy}
-                  onClick={() => void act(async () => { await demoLogin(d.key); await refresh(); })}>
-                  {d.name}{d.isAdmin ? '（管理者）' : ''}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-      </main>
+    <div className="v4-account" ref={box}>
+      {demo.length > 0
+        ? <button type="button" className="v4-cta" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
+        : <a className="v4-cta" href={FEISHU_LOGIN_URL}>{label}</a>}
+      {open && (
+        <div className="v4-account-menu">
+          {demo.map(d => (
+            <button key={d.key} type="button" disabled={busy}
+              onClick={() => void act(async () => { await demoLogin(d.key); await refresh(); navigate('/v4/login'); })}>
+              {d.name}{d.isAdmin ? '（管理者）' : ''}
+            </button>
+          ))}
+          {options?.feishu && <a href={FEISHU_LOGIN_URL}>飞书登录</a>}
+        </div>
+      )}
+      {tip && !open && (
+        <p className="v4-login-tip" role={problem ? 'alert' : 'status'}>
+          {tip}{error && <button type="button" className="v4-link" onClick={() => void refresh()}>重试</button>}
+        </p>
+      )}
     </div>
   );
 }

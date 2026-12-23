@@ -97,59 +97,161 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const sent = (method: string, path: string) => calls.filter(c => c.method === method && c.path === path);
 
+/** 右上角（顶栏）里的东西；页面标题、下拉菜单里的「上传资源」不算 */
+const corner = () => within(screen.getByRole('banner'));
+
 describe('登录', () => {
-  test('没登录先去登录页，登录后回到原来要去的地址（连筛选条件一起）', async () => {
+  // 首页的点阵在 jsdom 里没有画布，直接不画
+  beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  test('没登录先落在首页，登录后回到原来要去的地址（连筛选条件一起）', async () => {
     me = null;
     store = [make()];
     open('/v4/share?type=prompt');
-    fireEvent.click(await screen.findByRole('button', { name: '林夏' }));
+    fireEvent.click(await screen.findByRole('button', { name: '登录' }));
+    expect(where()).toBe('/v4');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('一个人的探索，一群人的起点。');
+    click('林夏');
+    // 首页滚动带的占位里也有「周报助手」，先等地址变
+    await waitFor(() => expect(where()).toBe('/v4/share?type=prompt'));
     expect(await screen.findByRole('link', { name: '周报助手' })).toBeTruthy();
-    expect(where()).toBe('/v4/share?type=prompt');
+    expect(sessionStorage.getItem('v4.return')).toBeNull(); // 用过就忘，下次登录不再被送来这里
   });
 
-  test('飞书登录失败跳回来时说明原因', async () => {
+  test('飞书登录失败跳回来还是首页，原因写在登录按钮下面；要去的那一页还记着', async () => {
     me = null;
+    sessionStorage.setItem('v4.return', '/v4/discover');
     open('/v4/login?login_error=wrong_tenant');
     expect((await screen.findByRole('alert')).textContent).toBe('只有本公司的飞书成员能登录。');
+    expect(where()).toBe('/v4?login_error=wrong_tenant');
+    expect(sessionStorage.getItem('v4.return')).toBe('/v4/discover');
   });
 
-  test('顶栏账号放头像和名字、排在「上传分享」前面；头像图坏了换成姓', async () => {
+  test('首页右上角：没登录是「登录」，点了直接去飞书；直接打开首页的不多说话，被送回来的说一句', async () => {
+    me = null;
+    override = c => (c.path === '/auth/options' ? { body: { feishu: true, demo: [] } } : undefined);
+    const plain = open('/v4');
+    expect((await screen.findByRole('link', { name: '登录' })).getAttribute('href')).toBe('/api/v4/auth/feishu/start');
+    expect(screen.queryByText('登录后打开刚才那一页。')).toBeNull();
+    plain.unmount();
+    open('/v4/share/r1');
+    expect(await screen.findByText('登录后打开刚才那一页。')).toBeTruthy();
+    expect(where()).toBe('/v4');
+  });
+
+  test('没登录时点首页上的入口：先去飞书登录，要去的那一页记着；开新标签照常放行', async () => {
+    me = null;
+    override = c => (c.path === '/auth/options' ? { body: { feishu: true, demo: [] } } : undefined);
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    open('/v4');
+    await screen.findByRole('link', { name: '登录' });
+    const goes = (act: () => void, to: string) => {
+      sessionStorage.clear();
+      assign.mockClear();
+      act();
+      expect(assign.mock.calls).toEqual([['/api/v4/auth/feishu/start']]);
+      expect(sessionStorage.getItem('v4.return')).toBe(to);
+      expect(where()).toBe('/v4');
+    };
+    goes(() => fireEvent.click(screen.getByRole('link', { name: '发现' })), '/v4/discover');
+    goes(() => fireEvent.click(screen.getByRole('link', { name: '逛逛分享' })), '/v4/share');
+    fireEvent.mouseEnter(screen.getByRole('link', { name: '分享' }));
+    goes(() => fireEvent.click(screen.getByRole('menuitem', { name: /上传资源/ })), '/v4/share/new');
+    const input = screen.getByLabelText('搜索 Prompt、Skill 或知识');
+    fireEvent.change(input, { target: { value: '周报' } });
+    goes(() => fireEvent.submit(input.closest('form')!), `/v4/search?q=${encodeURIComponent('周报')}`);
+
+    assign.mockClear();
+    fireEvent.click(screen.getByRole('link', { name: '首页' }));
+    fireEvent.click(screen.getByRole('link', { name: '逛逛分享' }), { metaKey: true });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  test('登录后右上角换成头像和名字，首页和其他页一样；头像图坏了换成姓；没有特别要去的就留在首页', async () => {
     me = { ...LIN, avatarUrl: 'https://example.com/a.png' };
-    open('/v4/share');
+    open('/v4/login');
     const account = await screen.findByRole('button', { name: '账号：林夏' });
+    await waitFor(() => expect(where()).toBe('/v4'));
     expect(account.textContent).toBe('林夏');
-    const upload = within(screen.getByRole('banner')).getByRole('link', { name: '上传分享' });
-    expect(upload.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-    fireEvent.error(account.querySelector('img')!);
-    expect(account.textContent).toBe('林林夏');
+    expect(corner().queryByRole('link', { name: '登录' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: '分享' }));
+    await screen.findByText('还没有人分享。');
+    const same = screen.getByRole('button', { name: '账号：林夏' });
+    fireEvent.error(same.querySelector('img')!);
+    expect(same.textContent).toBe('林林夏');
   });
 
-  test('退出后回到登录页；连不上后端时显示原因，可以重试', async () => {
+  test('所有页面右上角都没有「上传分享」（常浩 2026-12-23）；上传从「分享」下拉菜单进', async () => {
+    for (const path of ['/v4', '/v4/share', '/v4/discover/github', '/v4/knowledge', '/v4/me']) {
+      const view = open(path);
+      await screen.findByRole('button', { name: '账号：林夏' });
+      expect(corner().queryByRole('link', { name: /^上传分享/ }), path).toBeNull();
+      fireEvent.mouseEnter(corner().getByRole('link', { name: '分享' }));
+      expect(corner().getByRole('menuitem', { name: /上传资源/ }).getAttribute('href')).toBe('/v4/share/new');
+      view.unmount();
+    }
+  });
+
+  test('退出后回到首页；连不上后端时显示原因，可以重试', async () => {
+    sessionStorage.setItem('v4.return', '/v4/knowledge'); // 之前没登录时想去的页面，退出时一起清掉
     const view = open('/v4/share');
     fireEvent.click(await screen.findByRole('button', { name: '账号：林夏' }));
     click('退出登录');
-    expect(await screen.findByRole('heading', { name: '登录后使用' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '登录' })).toBeTruthy();
+    expect(where()).toBe('/v4');
+    expect(screen.queryByText('登录后打开刚才那一页。')).toBeNull();
+    expect(sessionStorage.getItem('v4.return')).toBeNull();
     expect(me).toBeNull();
     view.unmount();
 
-    // 自己退出的，下一个登录的人不被送到上一个人的页面；登录过期的才送回原处（上一条测过）
+    // 自己退出的，下一个登录的人不被送到上一个人的页面；登录过期的才送回原处（第一条测过）
     me = LIN;
     const again = open('/v4/share/gone');
     expect((await screen.findByRole('link', { name: '去分享页' })).getAttribute('href')).toBe('/v4/share');
     click('账号：林夏');
     click('退出登录');
-    fireEvent.click(await screen.findByRole('button', { name: '周颖（管理者）' }));
-    await waitFor(() => expect(where()).toBe('/v4/share'));
+    fireEvent.click(await screen.findByRole('button', { name: '登录' }));
+    click('周颖（管理者）');
+    expect(await screen.findByRole('button', { name: '账号：周颖' })).toBeTruthy();
+    await waitFor(() => expect(where()).toBe('/v4'));
     again.unmount();
 
     let down = true;
     override = () => (down ? { status: 502, body: {} } : undefined);
     me = LIN;
+    const home = open('/v4');
+    expect((await screen.findByRole('alert')).textContent).toContain('服务出错（502）');
+    down = false;
+    click('重试');
+    expect(await screen.findByRole('button', { name: '账号：林夏' })).toBeTruthy();
+    home.unmount();
+    down = true;
     open('/v4/share');
     expect((await screen.findByRole('alert')).textContent).toContain('服务出错（502）');
     down = false;
     click('重试');
     expect(await screen.findByText('还没有人分享。')).toBeTruthy();
+  });
+
+  test('在首页退出：滚动带不留着登录时取到的标题；再点入口会提示先登录', async () => {
+    store = ['甲', '乙', '丙', '丁'].map((title, i) => make({ id: `h${i}`, title: `内部资源${title}` }));
+    override = c => (c.path === '/home/latest' ? (me ? { body: { resources: store } } : { status: 401, body: { error: '未登录' } }) : undefined);
+    open('/v4');
+    await screen.findAllByText('内部资源甲');
+    click('账号：林夏');
+    click('退出登录');
+    expect(await screen.findByRole('button', { name: '登录' })).toBeTruthy();
+    expect(screen.queryAllByText('内部资源甲')).toHaveLength(0);
+
+    // 演示模式没有飞书可去：点入口留在首页，提示先登录，登录后到那一页
+    fireEvent.click(screen.getByRole('link', { name: '发现' }));
+    expect(await screen.findByText('登录后打开刚才那一页。')).toBeTruthy();
+    expect(where()).toBe('/v4');
+    click('登录');
+    click('林夏');
+    await waitFor(() => expect(where()).toBe('/v4/discover'));
   });
 
   test('没有的地址说清楚，能回首页', async () => {
@@ -255,7 +357,7 @@ describe('上传', () => {
   test('提交时登录过期：留在表单、内容不丢', async () => {
     open('/v4/share/new');
     await screen.findByRole('heading', { name: '上传分享' });
-    // 进页面时取的用途标签先取完：它要是碰上登录过期，门口会直接送去登录页
+    // 进页面时取的用途标签先取完：它要是碰上登录过期，门口会直接送回首页
     await screen.findByRole('button', { name: '写作与表达' });
     fill();
     me = null;

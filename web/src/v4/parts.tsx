@@ -1,8 +1,23 @@
 // v4 页面共用的小件（issue #114）：加载与空状态、标签、收藏、取用、资源卡片。
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type Help, type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
 import { useAct } from './session';
+
+/** 点开的小面板：点别处或按 Esc 收起。box 挂在按钮和面板外面那一层 */
+export function usePopup() {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return { open, setOpen, box };
+}
 
 /** 取数的三种样子：加载中、出错可重试（back：再给一个回分享页的出口）、有数据 */
 export function Loaded<T>({ load, children, back }: { load: { data: T | null; error: string; reload: () => Promise<void> }; children: (data: T) => ReactNode; back?: boolean }) {
