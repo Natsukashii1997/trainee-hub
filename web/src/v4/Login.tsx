@@ -10,6 +10,7 @@ const REASONS: Record<string, string> = {
   not_configured: '飞书登录还没配置好，请联系管理员。',
   denied: '你在飞书里取消了授权，要用的话请重新登录。',
   bad_state: '登录链接过期了，或不是在这个浏览器里发起的，请重新登录。',
+  no_access: '飞书应用没对你开放，请联系管理员。',
   feishu_failed: '飞书那边没有返回登录信息，请稍后再试。',
   wrong_tenant: '只有本公司的飞书成员能登录。',
   disabled: '你的账号已停用，请联系管理员。',

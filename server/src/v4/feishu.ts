@@ -36,8 +36,16 @@ export interface FeishuClient {
   userInfo(accessToken: string): Promise<FeishuUser>;
 }
 
-/** 飞书那边没成功；message 是给人看的中文，不含令牌和密钥 */
-export class FeishuError extends Error {}
+/** 飞书那边没成功；message 是给人看的中文，不含令牌和密钥；code 是飞书的业务错误码，没给就空着 */
+export class FeishuError extends Error {
+  readonly code?: number;
+  constructor(message: string, code?: number) {
+    super(message);
+    this.code = code;
+  }
+}
+/** 这个人不在应用的可用范围里 */
+export const NO_ACCESS = 20010;
 
 /** 回调地址只能是 https；本机开发（127.0.0.1、localhost）才允许 http。正式环境用 http 会丢掉 __Host- cookie 保护 */
 function redirectAllowed(uri: string): boolean {
@@ -93,8 +101,9 @@ async function readBody(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
-/** 飞书的业务错误码（数字才写进错误信息；不带响应原文，免得带出令牌） */
-const codeOf = (body: Record<string, unknown>) => (typeof body.code === 'number' ? `（${body.code}）` : '');
+/** 飞书的业务错误码（是数字才要；不带响应原文，免得带出令牌） */
+const numberOf = (body: Record<string, unknown>) => (typeof body.code === 'number' ? body.code : undefined);
+const codeOf = (body: Record<string, unknown>) => (numberOf(body) === undefined ? '' : `（${numberOf(body)}）`);
 
 export const httpFeishuClient: FeishuClient = {
   async exchangeCode(config, code, codeVerifier) {
@@ -117,9 +126,9 @@ export const httpFeishuClient: FeishuClient = {
       throw new FeishuError('连不上飞书，换取登录凭证失败');
     }
     const body = await readBody(res);
-    if (!res.ok) throw new FeishuError(`飞书换令牌接口返回 HTTP ${res.status}${codeOf(body)}`);
+    if (!res.ok) throw new FeishuError(`飞书换令牌接口返回 HTTP ${res.status}${codeOf(body)}`, numberOf(body));
     if (body.code !== 0 || typeof body.access_token !== 'string' || !body.access_token) {
-      throw new FeishuError(`飞书没有给出登录凭证（${typeof body.code === 'number' ? body.code : res.status}）`);
+      throw new FeishuError(`飞书没有给出登录凭证（${numberOf(body) ?? res.status}）`, numberOf(body));
     }
     return body.access_token;
   },
