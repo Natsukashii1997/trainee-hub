@@ -156,6 +156,14 @@ describe('确认', () => {
     assert.equal((await write({ externalId: 'om_u', collectorId: 'on_carol', destination: 'favorite', resourceId: id, content: '' })).status, 404);
   });
 
+  test('说的是平台已有资源，改成团队分享就是新建一份：照样要有样例才能上架', async () => {
+    const target = await shared();
+    const { body } = await write({ externalId: 'om_v', destination: 'favorite', resourceId: target, content: '' });
+    const id = (await confirm(body.id, { exampleOutput: '' })).body.resourceId;
+    assert.notEqual(id, target);
+    assert.equal((await act('alice', id, 'publish')).status, 409);
+  });
+
   test('常见问题：写进问答记录，标明是谁说的、谁确认的，不算 Agent 答过的次数', async () => {
     const { body } = await write();
     const done = await confirm(body.id, { destination: 'faq', title: '周报什么时候交？', content: '每周五下班前。' });

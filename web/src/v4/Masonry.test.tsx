@@ -35,7 +35,7 @@ describe('封面', () => {
     expect(coverSize('a'.repeat(32))).toBe('xl');
   });
 
-  test('比例有上下限；颜色固定，和前面三张不重复，有截图的不占颜色', () => {
+  test('比例有上下限；颜色固定，和前面三张不重复，选过底色的照选的来', () => {
     expect([clampRatio(0.2), clampRatio(1), clampRatio(5)]).toEqual([MIN_RATIO, 1, MAX_RATIO]);
     const paints = paintsOf(Array(12).fill({ id: '同一个编号', paint: null }));
     paints.forEach((p, i) => expect(paints.slice(Math.max(0, i - 3), i)).not.toContain(p));

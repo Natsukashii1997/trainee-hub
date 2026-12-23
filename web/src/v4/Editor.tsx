@@ -562,7 +562,9 @@ function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
   const { busy, act } = useAct();
   const navigate = useNavigate();
   const save = () => {
-    const wrong = draftProblem(r.type, draft);
+    // 从飞书收录的上架后也一直要有样例
+    const wrong = draftProblem(r.type, draft)
+      || (r.collected && r.type === 'prompt' && r.status === 'published' && !draft.exampleOutput.trim() && !draft.image && !draft.kept ? '收录的内容要有效果样例（输出的文字或截图）' : '');
     setProblem(wrong);
     if (wrong) return;
     void act(async () => {

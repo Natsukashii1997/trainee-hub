@@ -86,7 +86,7 @@ test('先露出 10 个，点一下查看全部，再点收起；双击时第二�
   expect(rows('涨星榜')).toHaveLength(10);
 });
 
-test('历史榜按 Skill 安装量展示占比条，点进去是 skills.sh', () => {
+test('历史榜按 Skill 安装量展示占比条，点进去是 skills.sh；悬停看是哪个来源的和完整介绍', () => {
   open([d7, d30, skills]);
   expect(board('历史榜').getByText('Skill 累计安装')).toBeTruthy();
   const [first, second] = rows('历史榜');
@@ -95,6 +95,12 @@ test('历史榜按 Skill 安装量展示占比条，点进去是 skills.sh', () 
   expect(first.querySelector<HTMLElement>('.v4-rank-bar-fill')!.style.width).toBe('100%');
   expect(second.textContent).toBe('2Olark-doc/ open.feishu.cn102.2万');
   expect(second.querySelector<HTMLElement>('.v4-rank-bar-fill')!.style.width).toBe('21%');
+  fireEvent.mouseEnter(first, { clientX: 200, clientY: 200 });
+  expect(screen.getByRole('tooltip').textContent).toBe('find-skills · vercel-labs/skills完整介绍');
+  fireEvent.mouseLeave(first);
+  // 没有介绍的不出浮层
+  fireEvent.mouseEnter(second, { clientX: 200, clientY: 200 });
+  expect(screen.queryByRole('tooltip')).toBeNull();
 });
 
 test('头像取不出来就换成首字母；少一个榜时说明没有数据', () => {

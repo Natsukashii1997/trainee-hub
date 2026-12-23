@@ -103,3 +103,21 @@ test('上传 Skill：标题和介绍从包里读；换一个包时，作者改�
   await waitFor(() => expect(value(/^一句话介绍/)).toBe('写月报'));
   expect(value(/^标题/)).toBe('我的周报');
 });
+
+test('从飞书收录的已上架内容，发新版本不能把样例清空；自己上传的可以', async () => {
+  resource = { ...PROMPT, collected: { by: '林夏' } };
+  open(<NewVersion />);
+  await screen.findByRole('heading', { name: '发新版本：周报助手' });
+  type(/^效果样例：输出/, '');
+  fireEvent.click(screen.getByRole('button', { name: '保存新版本' }));
+  expect(screen.getByRole('alert').textContent).toBe('收录的内容要有效果样例（输出的文字或截图）');
+  expect(sent).toEqual([]);
+  cleanup();
+  resource = PROMPT;
+  open(<NewVersion />);
+  await screen.findByRole('heading', { name: '发新版本：周报助手' });
+  type(/^效果样例：输出/, '');
+  fireEvent.click(screen.getByRole('button', { name: '保存新版本' }));
+  expect(await screen.findByText('详情页')).toBeTruthy();
+  expect(sent[0].body.exampleOutput).toBe('');
+});

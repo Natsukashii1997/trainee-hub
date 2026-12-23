@@ -45,15 +45,15 @@
   - 主目录 20 个没提交的界面文件原样搬进分支（提交 `ef9a0a0`），主目录没动。
   - 后端：迁移 `0023_v4_share_real.sql`（底色、标签的 AI 留痕、GitHub 来源、取用方式 `github`、AI 功能 `classify`）；`ai.ts` 加归类；`resources.ts`、`resourceRoutes.ts` 返回真实次数、底色、正文开头、包名和大小，支持只看收藏；`github.ts` 认仓库地址；自己上传的 Prompt，样例、介绍改选填（从飞书收录的不变）。
   - 前端：新增 `useAutoTags.ts`（停笔后排任务、旧结果作废）；`Editor.tsx`、`ShareCard.tsx`、`Share.tsx`、`Detail.tsx`、`AiAccess.tsx` 接真数据；`cover.ts` 删掉按关键词冒充的归类；`pages.css` 补回 `.v4-hidden`，GitHub Tidings 页不再漏出「第 1 个，共 7 个」。AI News 的「今日 N 篇」改成「N 篇」（不全是当天的），榜单的「实时增速」改成「近期增速」（数据每天更新）。
-  - 文档：PRD v4.0 第 3、4.2、4.4、5.1、5.2、6、7、11 节，`docs/AI接入.md`、`docs/AI助手.md`、AGENTS.md「AI 接入」；已登记 DECIDED.md（新加 7 行，4 个旧行备注写明哪部分被取代）。
-- 测试：`npx vitest run` 原样结果 `Test Files 31 passed (31)`、`Tests 339 passed (339)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 382` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 31` / `ℹ fail 0`；`npm run typecheck`、`vite build` 通过。改 `Editor.tsx`、`ShareCard.tsx` 前先单独提交了一组记录原有行为的测试，新旧代码都过。
+  - 文档：PRD v4.0 第 3、4.2、4.4、4.5、5.1、5.2、6、7、11 节，`docs/AI接入.md`、`docs/AI助手.md`、AGENTS.md「AI 接入」；已登记 DECIDED.md（新加 7 行，4 个旧行备注写明哪部分被取代）。
+- 测试：`npx vitest run` 原样结果 `Test Files 31 passed (31)`、`Tests 340 passed (340)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 383` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 31` / `ℹ fail 0`；`npm run typecheck`、`vite build` 通过。改 `Editor.tsx`、`ShareCard.tsx` 前先单独提交了一组记录原有行为的测试，新旧代码都过。
 - 验证：隔离环境（库 `trainee_hub_158`，端口 5335、5340，本机 AI 助手）里用真 Claude 和真 Codex 各归过类，每次 6–9 秒；Prompt、ZIP、GitHub 三种都发布过，选的底色存进库、分享页照着显示；复制、下载、去 GitHub 各让次数加一；收藏数量和筛选对得上；GitHub 来源发新版本、改信息、下载 ZIP 都走通；停掉 AI 助手后提示自己选标签，仍能发布。1440 和 1280 宽没有横向溢出。和已确认的版本同宽并排比过五个画面，布局、配色、间距一致。没验的：线上服务器上的真实归类（发布后验）。
 - 截图：`docs/design/v4/` 里六张 `*-2026-12-24.png`；并排对照在 `evidence/2026-12-24-v4真实功能/`。
 - 发布与回读：写这一节时未发布，结果写在 #158。
 - 与授权不一致之处、遗留问题、范围外发现：
   - 归类在停笔后自动进行，上传的内容**还没点发布就会交给 AI**（PRD 第 11 节、`docs/AI助手.md` 已写明）。
-  - 新样式去掉了三样原来定过的：AI News 的收尾、「几个来源在报」入口、GitHub 项目简介的 AI 署名。合并前单独列给常浩确认。
-  - AI 起草使用说明、变量建议只在「发新版本」页，新上传页没有；GitHub 来源的 Skill 没有 AI 起草。
+  - 新样式去掉了一批原来有的内容，清单在 PRD 第 4.5 节，合并前单独列给常浩确认。`cover.ts` 里给截图封面用的 `readTone`、`clampRatio`、`coverSize` 因此没有页面在用，等他确认后另行清理。
+  - GitHub 来源的 Skill 没有文件可读，没有 AI 起草。
   - 独立审查第 1 轮（受审 `d1a8663`）没有 P0/P1；按它修了：标题框按回车会直接发布、翻页后键盘焦点丢失、收录页误放开样例要求、几处被删薄的测试。
   - 结果里记的模型名是 `claude-opus-5-5`，直接跑本机命令行看到的是 `claude-opus-5-6`，原因没查。
   - 主目录那 20 个文件的旧改动还在，内容已全部进了这个分支；合并后主目录拉不动，要先处理它们。
