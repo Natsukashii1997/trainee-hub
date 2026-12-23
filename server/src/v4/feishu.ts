@@ -36,7 +36,7 @@ export interface FeishuClient {
   userInfo(accessToken: string): Promise<FeishuUser>;
 }
 
-/** 飞书那边没成功；message 是给人看的中文，不含令牌和密钥；code 是飞书的业务错误码，没给就空着 */
+/** 飞书那边没成功；message 是给人看的中文，不含令牌和密钥；code 是换令牌失败时飞书的业务错误码，没给就空着 */
 export class FeishuError extends Error {
   readonly code?: number;
   constructor(message: string, code?: number) {
@@ -44,7 +44,7 @@ export class FeishuError extends Error {
     this.code = code;
   }
 }
-/** 这个人不在应用的可用范围里 */
+/** 这个人没有应用的使用权限：不在可用范围里，或用的是别的企业的账号 */
 export const NO_ACCESS = 20010;
 
 /** 回调地址只能是 https；本机开发（127.0.0.1、localhost）才允许 http。正式环境用 http 会丢掉 __Host- cookie 保护 */
