@@ -871,7 +871,7 @@ describe('知识库（issue #127）', () => {
     expect(await screen.findByText('正在同步…')).toBeTruthy();
     expect(screen.getByRole('button', { name: '立即同步' }).hasAttribute('disabled')).toBe(true);
     state = { configured: true, running: false, cards: 12, last: { ...last, ok: true, message: '' } };
-    expect(await screen.findByText(/同步完成，现有 12 篇/, {}, { timeout: 4000 })).toBeTruthy();
+    expect(await screen.findByText(/同步完成，现有 12 篇/)).toBeTruthy();
   });
 });
 
