@@ -104,8 +104,8 @@ test('上传 Skill：标题和介绍从包里读；换一个包时，作者改�
   expect(value(/^标题/)).toBe('我的周报');
 });
 
-test('从飞书收录的已上架内容，发新版本不能把样例清空；自己上传的可以', async () => {
-  resource = { ...PROMPT, collected: { by: '林夏' } };
+test.each(['published', 'unpublished'])('从飞书收录、上架过的内容（%s），发新版本不能把样例清空；自己上传的可以', async status => {
+  resource = { ...PROMPT, status, collected: { by: '林夏' } };
   open(<NewVersion />);
   await screen.findByRole('heading', { name: '发新版本：周报助手' });
   type(/^效果样例：输出/, '');
