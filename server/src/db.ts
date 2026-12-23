@@ -7,5 +7,7 @@ export function createPool(connectionString: string | undefined = process.env.DA
   const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 2000, max: 5 });
   // 数据库重启或断开时，空闲连接会报错；不处理会让整个进程崩掉
   pool.on('error', () => console.error('数据库连接断开，请检查数据库状态与连接配置'));
+  // 正拿去做事务的连接断开也一样：在这里接住，等着的查询会各自报错，断掉的连接用完就丢
+  pool.on('connect', client => client.on('error', () => {}));
   return pool;
 }
