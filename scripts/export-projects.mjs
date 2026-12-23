@@ -224,7 +224,7 @@ log(`已导出 ${OUT}：${boards.map(b => `${b.id} ${b.day} ${b.items.length} �
 if (process.argv.includes('--server')) {
   const dest = '/srv/trainee-hub/shared/projects.json';
   try {
-    ssh(`umask 022 && cat > ${dest}.$$ && mv ${dest}.$$ ${dest}`, { input: readFileSync(OUT) });
+    ssh(`umask 022; cat > ${dest}.$$ && mv ${dest}.$$ ${dest} || { rm -f ${dest}.$$; exit 1; }`, { input: readFileSync(OUT) });
   } catch (e) {
     fail(e.message);
   }
