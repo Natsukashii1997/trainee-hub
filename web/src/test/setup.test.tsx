@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 公共设置 setup.ts 的测试：整个进程卡住几秒时，findBy、waitFor 不能因此误报；真没有的东西照样要报错
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, getConfig, render, screen, waitFor } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, expect, test } from 'vitest';
 
@@ -16,10 +16,10 @@ function Late() {
 // 让整个进程停住，不占 CPU。停住时定时器和页面更新都不走，醒来时限已经过了，更新还排着队
 const freeze = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-test('进程卡住几秒，醒来后照样等得到页面更新', async () => {
+test('进程停得比全部时限加起来还久，醒来后照样等得到页面更新', async () => {
   render(<Late />);
   const found = screen.findByText('数据到了');
-  freeze(3000);
+  freeze(2 * getConfig().asyncUtilTimeout + 500);
   expect(await found).toBeTruthy();
 });
 

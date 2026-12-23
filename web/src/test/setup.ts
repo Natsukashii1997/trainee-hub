@@ -1,5 +1,6 @@
 // 前端测试的公共设置，每个测试文件开跑前执行一次（vite.config.ts 的 setupFiles）。
 // 等待的时限只在这里定；测试文件里不单独放宽，除非等的是页面自己的定时器（如管理页每 3 秒查一次同步状态）。
+// 单独写的 timeout 也是每轮的，共等两倍。
 import { configure, getConfig } from '@testing-library/react';
 
 // findBy、waitFor 默认只等 1 秒，电脑忙时第一次渲染就不止 1 秒，会误报（#148）。这里共等 5 秒，分两轮：
