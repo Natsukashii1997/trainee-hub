@@ -9,7 +9,7 @@ import { handleCaptures } from './captures.ts';
 import { DEMO_MEMBERS, demoSession } from './demoLogin.ts';
 import { imageHeaders } from './exampleImage.ts';
 import { handleResources } from './resourceRoutes.ts';
-import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce } from './feishu.ts';
+import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce, NO_ACCESS } from './feishu.ts';
 import { handleKnowledge, type Knowledge } from './knowledge.ts';
 import type { News } from './news.ts';
 import type { Projects } from './projects.ts';
@@ -37,7 +37,7 @@ export interface V4Deps {
 const LOGIN_PAGE = '/v4/login';
 
 /** 登录失败时带给前端的原因码（前端按码显示中文）；bad_state 含「回调不是回到发起登录的浏览器」 */
-export type LoginError = 'not_configured' | 'denied' | 'bad_state' | 'feishu_failed' | 'wrong_tenant' | 'disabled';
+export type LoginError = 'not_configured' | 'denied' | 'bad_state' | 'no_access' | 'feishu_failed' | 'wrong_tenant' | 'disabled';
 
 function redirect(res: http.ServerResponse, location: string, cookies: string[] = []) {
   res.writeHead(302, { location, 'cache-control': 'no-store', ...(cookies.length ? { 'set-cookie': cookies } : {}) });
@@ -68,7 +68,7 @@ async function callback(pool: pg.Pool, req: http.IncomingMessage, res: http.Serv
   } catch (e) {
     if (e instanceof FeishuError) {
       console.error(`飞书登录失败：${e.message}`);
-      return fail('feishu_failed');
+      return fail(e.code === NO_ACCESS ? 'no_access' : 'feishu_failed');
     }
     throw e;
   }

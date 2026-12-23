@@ -189,6 +189,17 @@ describe('飞书登录：流程', () => {
     assert.equal(await countMembers(), before);
   });
 
+  test('应用没对这个人开放（飞书报 20010）：单独一个原因，不混进「请稍后再试」；不建成员、不发会话（#154）', async () => {
+    const before = await countMembers();
+    const { state, browser } = await start();
+    const { client } = fakeFeishu({});
+    client.exchangeCode = async () => { throw new FeishuError('替身：没有应用使用权限', 20010); };
+    const r = await call(cb('c20', state), { client, cookie: browser });
+    assert.equal(r.location, '/v4/login?login_error=no_access');
+    assert.equal(r.setCookie, null);
+    assert.equal(await countMembers(), before);
+  });
+
   test('再次登录是同一个成员，更新姓名；管理者按名单每次重算', async () => {
     const a = await login('c4', { c4: user('ou_admin') });
     const me1 = (await call('/api/v4/me', { cookie: a.cookie })).body.me as { id: string; isAdmin: boolean };
@@ -434,6 +445,16 @@ describe('真实飞书客户端：出错都变成 FeishuError，不泄露令牌'
     await assert.rejects(httpFeishuClient.exchangeCode(CONFIG, 'c', 'v'.repeat(43)), FeishuError);
     globalThis.fetch = (async () => { throw new TypeError('network'); }) as typeof fetch;
     await assert.rejects(httpFeishuClient.exchangeCode(CONFIG, 'c', 'v'.repeat(43)), FeishuError);
+  });
+
+  test('换令牌失败时带着飞书的错误码；响应里没有就空着（#154）', async () => {
+    const codeOf = () => httpFeishuClient.exchangeCode(CONFIG, 'c', 'v'.repeat(43)).then(() => '没报错', (e: FeishuError) => e.code);
+    reply({ code: 20010, error: 'access_denied' }, 400);
+    assert.equal(await codeOf(), 20010);
+    reply({ code: 20003 });
+    assert.equal(await codeOf(), 20003);
+    reply({ code: '20010' }, 400);
+    assert.equal(await codeOf(), undefined);
   });
 
   test('HTTP 非 2xx 一律失败，哪怕响应体看着像成功；非 JSON 也失败', async () => {
