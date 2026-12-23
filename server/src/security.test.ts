@@ -55,6 +55,17 @@ test('安全 S02：出错日志写明接口、错误类型和代码位置，不�
   assert.doesNotMatch(logged[0], /synthetic|private|\?/);
 });
 
+test('安全 S02：错误说明里夹着像代码位置的行、错误名是一段话，出错日志都不带（#152）', async t => {
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => logged.push(args.join(' ')));
+  const message = `连接失败\n    at leak (/x/server/src/synthetic-private.ts:1:1)\n${secret}`;
+  const pool = { query: async () => { throw Object.assign(new Error(message), { name: `连接 ${secret}` }); } } as unknown as pg.Pool;
+  assert.equal((await request(pool, '/api/me', 'th_demo_user=audit-trainee')).status, 500);
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /^服务内部出错 UNKNOWN 类型未知 GET \/api\/me security\.test\.ts:\d+:\d+ .*app\.ts:\d+:\d+/);
+  assert.doesNotMatch(logged[0], /synthetic|private/);
+});
+
 test('安全 S03：数据库连接池空闲异常日志不泄露连接细节', async t => {
   const messages: unknown[][] = [];
   t.mock.method(console, 'error', (...args: unknown[]) => messages.push(args));

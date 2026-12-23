@@ -63,8 +63,11 @@ export function readPublicOrigin(env: Record<string, string | undefined>, demo: 
  * 错误说明、SQL、参数、地址里的查询词可能带整行数据或连接串，一律不记，所以不能直接打印异常。
  */
 function placeOf(e: unknown, req: http.IncomingMessage): string {
-  const { name, stack = '' } = e instanceof Error ? e : { name: '' };
-  const at = [...stack.matchAll(/^\s+at .*\/server\/src\/([\w./-]+\.ts:\d+:\d+)\)?$/gm)].slice(0, 4).map(m => m[1]);
+  const { name, message = '', stack = '' } = e instanceof Error ? e : { name: '' };
+  // 先去掉错误说明再找：说明里可能夹着像代码位置的行，也可能特别长
+  const start = stack.indexOf(message);
+  const frames = start < 0 ? '' : stack.slice(start + message.length);
+  const at = [...frames.matchAll(/^[ \t]+at .*\/server\/src\/([\w./-]+\.ts:\d+:\d+)\)?$/gm)].slice(0, 4).map(m => m[1]);
   return [/^\w{1,40}$/.test(name) ? name : '类型未知', req.method, (req.url ?? '').split('?')[0].slice(0, 200), ...at].join(' ');
 }
 
