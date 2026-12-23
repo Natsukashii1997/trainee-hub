@@ -332,11 +332,18 @@ export async function addVersion(pool: pg.Pool, m: Member, id: string, v: Versio
   return { no };
 }
 
+/** 从飞书收录时新建的（不是收藏已有的）：介绍和样例的要求比自己上传的严 */
+const FROM_CAPTURE = 'exists (select 1 from capture c where c.resource_id = $1 and c.target_id is distinct from c.resource_id)';
+
 export async function editResource(pool: pg.Pool, m: Member, id: string, info: ResourceInput) {
   await tx(pool, async c => {
     await checkTags(c, info.tags);
     const r = await lockVisible(c, id, m);
     if (r.owner_id !== m.id) throw new ApiError(403, '只有所有者能修改资源信息');
+    if (!info.summary) {
+      const { rows } = await c.query<{ captured: boolean }>(`select ${FROM_CAPTURE} as captured`, [id]);
+      if (rows[0].captured) throw new ApiError(400, '收录的内容，一句话介绍不能为空');
+    }
     // 标签改过就不再算 AI 归类的
     await c.query(`update resource set title = $2, summary = $3, tags = $4, original = $5, paint = coalesce($6, paint), updated_at = now(),
         tags_ai_task_id = case when tags @> $4 and tags <@ $4 then tags_ai_task_id end where id = $1`, [id, info.title, info.summary, info.tags, info.original, info.paint ?? null]);
@@ -360,7 +367,7 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
     if (action === 'publish') {
       // 自己上传的，效果样例选填（2026-12-24 的新上传页没有这一项，#158）；从飞书收录来的 Prompt 还是要有
       const { rows } = await c.query<{ lacking: boolean }>(
-        `select exists (select 1 from capture c where c.resource_id = $1 and c.target_id is distinct from c.resource_id)
+        `select ${FROM_CAPTURE}
            and trim(v.example_output) = '' and v.example_image is null and v.image_from is null as lacking from resource_version v where v.id = $2`, [id, r.current_version_id]);
       if (rows[0]?.lacking) throw new ApiError(409, '收录的内容上架前要有效果样例（输出的文字或截图）');
       await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);

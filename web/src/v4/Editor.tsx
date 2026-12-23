@@ -20,7 +20,8 @@ type Info = InfoInput;
 type Draft = Omit<VersionInput, 'package' | 'exampleImage'> & { file: File | null; image: File | null; kept: string };
 const NO_DRAFT: Draft = { content: '', exampleInput: '', exampleOutput: '', changelog: '', file: null, image: null, kept: '' };
 
-const infoProblem = (i: Info) => (i.title.trim() ? '' : '标题还没填');
+/** needSummary：从飞书收录的，介绍必填；自己上传的选填 */
+const infoProblem = (i: Info, needSummary: boolean) => (!i.title.trim() ? '标题还没填' : needSummary && !i.summary.trim() ? '一句话介绍还没填' : '');
 const WAIT_TAGS = 'AI 正在归类，几秒就好；看过标签再点发布，也可以直接自己选';
 const BAD_REPO = '请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）';
 /** 放在 GitHub 上的 Skill 发新版本只改地址，用 ZIP 的换文件包 */
@@ -533,7 +534,7 @@ function EditInfoForm({ resource: r }: { resource: ResourceDetail }) {
   const { busy, act } = useAct();
   const navigate = useNavigate();
   const save = () => {
-    const wrong = infoProblem(info);
+    const wrong = infoProblem(info, Boolean(r.collected));
     setProblem(wrong);
     if (wrong) return;
     void act(async () => {
@@ -547,7 +548,7 @@ function EditInfoForm({ resource: r }: { resource: ResourceDetail }) {
       <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>保存</button>
       <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
     </>}>
-      <InfoFields value={info} onChange={setInfo} ofOthers={r.collected?.ofOthers} />
+      <InfoFields value={info} onChange={setInfo} ofOthers={r.collected?.ofOthers} needSummary={Boolean(r.collected)} />
     </Form>
   );
 }
@@ -628,7 +629,7 @@ export function Field({ label, required, hint, children }: { label: string; requ
 }
 
 /** ofOthers：收录的别人的内容，不问是不是原创 */
-export function InfoFields({ value, onChange, ofOthers }: { value: Info; onChange: (v: Info) => void; ofOthers?: boolean }) {
+export function InfoFields({ value, onChange, ofOthers, needSummary }: { value: Info; onChange: (v: Info) => void; ofOthers?: boolean; needSummary?: boolean }) {
   const load = useLoad(fetchTags, []);
   const tags = load.data ?? value.tags;
   const toggle = (t: string) => onChange({ ...value, tags: value.tags.includes(t) ? value.tags.filter(x => x !== t) : [...value.tags, t] });
@@ -637,7 +638,7 @@ export function InfoFields({ value, onChange, ofOthers }: { value: Info; onChang
       <Field label="标题" required>
         {id => <input id={id} className="v4-input" maxLength={100} value={value.title} onChange={e => onChange({ ...value, title: e.target.value })} />}
       </Field>
-      <Field label="一句话介绍" hint="可以不填；说清它帮人做成什么">
+      <Field label="一句话介绍" required={needSummary} hint={needSummary ? '说清它帮人做成什么' : '可以不填；说清它帮人做成什么'}>
         {id => <input id={id} className="v4-input" maxLength={300} value={value.summary} onChange={e => onChange({ ...value, summary: e.target.value })} />}
       </Field>
       <div className="v4-field" role="group" aria-label="用途标签">

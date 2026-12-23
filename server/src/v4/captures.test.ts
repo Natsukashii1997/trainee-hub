@@ -140,6 +140,9 @@ describe('确认', () => {
     assert.deepEqual((await call('bob', '/api/v4/me/authored')).body.resources, []);
     assert.equal((await act('alice', id, 'publish')).status, 409);
     assert.deepEqual(await pending(), []);
+    // 介绍也不能事后改空
+    const edit = (summary: string) => call('alice', `/api/v4/resources/${id}/edit`, 'POST', { title: '周报', summary, tags: [], original: false });
+    assert.deepEqual([(await edit(' ')).status, (await edit('新介绍')).status], [400, 200]);
   });
 
   test('收藏到工具箱：存成自己的草稿并收藏；说的是平台已有资源就直接收藏', async () => {

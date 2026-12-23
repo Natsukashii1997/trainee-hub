@@ -121,3 +121,22 @@ test('从飞书收录的已上架内容，发新版本不能把样例清空；�
   expect(await screen.findByText('详情页')).toBeTruthy();
   expect(sent[0].body.exampleOutput).toBe('');
 });
+
+test('从飞书收录的，改信息时介绍必填；自己上传的可以留空', async () => {
+  resource = { ...PROMPT, collected: { by: '林夏' } };
+  open(<EditInfo />);
+  await screen.findByRole('heading', { name: '改信息：周报助手' });
+  type(/^一句话介绍/, '');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  expect(screen.getByRole('alert').textContent).toBe('一句话介绍还没填');
+  expect(screen.queryByText(/可以不填/)).toBeNull();
+  expect(sent).toEqual([]);
+  cleanup();
+  resource = PROMPT;
+  open(<EditInfo />);
+  await screen.findByRole('heading', { name: '改信息：周报助手' });
+  type(/^一句话介绍/, '');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  expect(await screen.findByText('详情页')).toBeTruthy();
+  expect(sent[0].body.summary).toBe('');
+});
