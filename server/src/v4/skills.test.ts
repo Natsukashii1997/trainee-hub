@@ -260,10 +260,29 @@ describe('Skill 上传即用', () => {
     assert.equal((await call('alice', `/api/v4/resources/${sid}/use`, 'POST', { method: 'copy' })).status, 409);
   });
 
-  test('Prompt 照旧：上架必须有效果样例', async () => {
-    const prompt = await call('alice', '/api/v4/resources', 'POST', { type: 'prompt', title: 'p', summary: 's', tags: [], content: '正文' });
-    const pid = (prompt.body.resource as { id: string }).id;
-    assert.equal((await call('alice', `/api/v4/resources/${pid}/publish`, 'POST', {})).status, 409);
+  test('放在 GitHub 上的 Skill：地址整理后存下，能上架；去 GitHub 记一次取用，不能当包下载；能和 ZIP 版互换（#158）', async () => {
+    const given = 'github.com/obra/superpowers.git/tree/main/skills?tab=readme#x';
+    const id = await create('alice', { title: '仓库版', package: undefined, githubUrl: given });
+    assert.equal((await call('alice', `/api/v4/resources/${id}/publish`, 'POST', {})).status, 200);
+    const [card] = (await call('bob', '/api/v4/resources?q=仓库版')).body.resources as Body[];
+    assert.deepEqual([card.githubUrl, card.packageName, card.packageSize], ['https://github.com/obra/superpowers/tree/main/skills', null, null]);
+    assert.equal((await download('bob', id)).status, 409);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' })).status, 409);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'github' })).status, 200);
+    assert.deepEqual((await pool.query('select method from resource_use where resource_id = $1', [id])).rows, [{ method: 'github' }]);
+    assert.equal((await call('alice', `/api/v4/resources/${id}/versions`, 'POST', { package: pkg(zip('v2'), 'v2.zip') })).status, 201);
+    const [next] = (await call('bob', '/api/v4/resources?q=仓库版')).body.resources as Body[];
+    assert.deepEqual([next.githubUrl, next.packageName, next.packageSize], [null, 'v2.zip', zip('v2').length]);
+    assert.equal((await call('bob', `/api/v4/resources/${id}/use`, 'POST', { method: 'github' })).status, 409);
+  });
+
+  test('不是 GitHub 仓库的地址、包和地址一起给、Prompt 带地址：400', async () => {
+    const only = { package: undefined };
+    for (const githubUrl of ['https://github.com.evil.com/a/b', 'https://evil.com/github.com/a/b', 'javascript:alert(1)//github.com/a/b', 'https://github.com/obra', 'https://github.com/features/actions', 'https://u:p@github.com/a/b', 'https://github.com/a/..']) {
+      assert.equal((await call('alice', '/api/v4/resources', 'POST', skill({ ...only, githubUrl }))).status, 400, githubUrl);
+    }
+    assert.equal((await call('alice', '/api/v4/resources', 'POST', skill({ githubUrl: 'https://github.com/a/b' }))).status, 400);
+    assert.equal((await call('alice', '/api/v4/resources', 'POST', skill({ ...only, type: 'prompt', content: '正文', githubUrl: 'https://github.com/a/b' }))).status, 400);
   });
 
   test('文件包和截图都传到顶格也收得下', async () => {

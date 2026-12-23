@@ -129,7 +129,7 @@ describe('Agent 写候选', () => {
 });
 
 describe('确认', () => {
-  test('团队分享：先是草稿，署原作者，原作者看不到；上架要有样例；详情写明来历', async () => {
+  test('团队分享：先是草稿，署原作者，原作者看不到；没有样例也能上架；详情写明来历', async () => {
     const { body } = await write();
     const id = (await confirm(body.id, { exampleOutput: '' })).body.resourceId;
     const mine = (await detail('alice', id)).body.resource as Body;
@@ -138,7 +138,7 @@ describe('确认', () => {
     assert.deepEqual([from.agent, from.model, from.by, from.messageUrl, from.ofOthers], ['亚古兽', 'gpt', '成员alice', 'https://applink.feishu.cn/client/message/1', true]);
     assert.equal((await detail('bob', id)).status, 404);
     assert.deepEqual((await call('bob', '/api/v4/me/authored')).body.resources, []);
-    assert.equal((await act('alice', id, 'publish')).status, 409);
+    assert.equal((await act('alice', id, 'publish')).status, 200);
     assert.deepEqual(await pending(), []);
   });
 

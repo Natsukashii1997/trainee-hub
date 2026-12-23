@@ -4,9 +4,10 @@ import { finished } from 'node:stream/promises';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
 import { imageHeaders, parseImage } from './exampleImage.ts';
+import { githubUrlOf } from './github.ts';
 import {
   addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getExampleImage, getResource, getVersion, helpedThisWeek, listAuthored, listCommon, listMine, listPublished,
-  listUnpublished, removeHelp, type ResourceInput, setFavorite, setHelp, useResource, type VersionInput,
+  listUnpublished, PAINTS, removeHelp, type ResourceInput, setFavorite, setHelp, useResource, type VersionInput,
 } from './resources.ts';
 import { offsetOf, wordsOf } from './paging.ts';
 import type { Member } from './session.ts';
@@ -32,7 +33,12 @@ function resourceInput(body: Body): ResourceInput {
   if (unique.length > 3) throw bad('用途标签最多选 3 个');
   const original = body.original ?? false;
   if (typeof original !== 'boolean') throw bad('原创标识要是 true 或 false');
-  return { title: text(body, 'title', '标题', 100, true), summary: text(body, 'summary', '一句话介绍', 300, true), tags: unique, original };
+  const paint = body.paint === undefined || body.paint === null ? null : PAINTS.find(p => p === body.paint);
+  if (paint === undefined) throw bad(`卡片底色只能是 ${PAINTS.join('、')}`);
+  return {
+    title: text(body, 'title', '标题', 100, true), summary: text(body, 'summary', '一句话介绍', 300, false), tags: unique, original, paint,
+    tagsTaskId: text(body, 'tagsTaskId', 'AI 归类的编号', 36, false),
+  };
 }
 
 /** 版本内容：正文是否必填、要不要文件包按资源类型在 resources.ts 里查；这里只查格式 */
@@ -46,6 +52,9 @@ function versionInput(body: Body): VersionInput {
     if (typeof parsed === 'string') throw bad(parsed);
     pkg = parsed;
   }
+  const given = text(body, 'githubUrl', 'GitHub 仓库地址', 500, false);
+  const githubUrl = given ? githubUrlOf(given) : null;
+  if (given && !githubUrl) throw bad('GitHub 仓库地址不对，要像 https://github.com/owner/repo');
   let image: VersionInput['exampleImage'] = null;
   if (body.exampleImage === 'keep') image = 'keep';
   else if (body.exampleImage !== undefined && body.exampleImage !== null) {
@@ -56,6 +65,7 @@ function versionInput(body: Body): VersionInput {
   return {
     content,
     package: pkg,
+    githubUrl,
     exampleInput: text(body, 'exampleInput', '效果样例的输入', 5000, false),
     exampleOutput: text(body, 'exampleOutput', '效果样例的输出', 20000, false),
     exampleImage: image,
@@ -76,7 +86,7 @@ async function listFilter(pool: pg.Pool, url: URL, limit: number) {
   const tag = url.searchParams.get('tag') ?? undefined;
   if (type && type !== 'prompt' && type !== 'skill') throw bad('类型只能是 prompt 或 skill');
   if (tag && !(await pool.query('select 1 from resource_tag where name = $1', [tag])).rowCount) throw bad(`没有「${tag}」这个用途标签`);
-  return { type, tag, words: wordsOf(url), limit, offset: offsetOf(url) };
+  return { type, tag, words: wordsOf(url), favorited: url.searchParams.get('fav') === '1', limit, offset: offsetOf(url) };
 }
 
 /** 对方这么久一点都没收，就断开 */
@@ -212,7 +222,7 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
         } else if (action === 'versions') send(res, 201, { version: await addVersion(pool, member, id, versionInput(body)) });
         else if (action === 'edit') send(res, 200, { resource: await editResource(pool, member, id, resourceInput(body)) });
         else if (action === 'use') {
-          if (body.method !== 'copy' && body.method !== 'form') throw bad('取用方式只能是 copy 或 form');
+          if (body.method !== 'copy' && body.method !== 'form' && body.method !== 'github') throw bad('取用方式只能是 copy、form 或 github');
           send(res, 200, await useResource(pool, member, id, body.method));
         } else {
           const reason = action === 'unpublish' ? text(body, 'reason', '下架原因', 500, false) : '';

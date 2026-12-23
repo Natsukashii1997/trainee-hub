@@ -111,7 +111,7 @@ async function confirm(pool: pg.Pool, m: Member, id: string, b: Body) {
       if (!Array.isArray(tags) || tags.some(t => typeof t !== 'string') || new Set(tags).size > 3) throw bad('用途标签最多选 3 个');
       const own = await isAuthor(c, m, cap.author_feishu_id);
       resourceId = await insertResource(c, m, 'prompt', {
-        title: text(b, 'title', '标题', 100, true), summary: text(b, 'summary', '一句话介绍', 300, true), tags: [...new Set(tags as string[])], original: false,
+        title: text(b, 'title', '标题', 100, true), summary: text(b, 'summary', '一句话介绍', 300), tags: [...new Set(tags as string[])], original: false,
       }, {
         content: text(b, 'content', '正文', 50000, true), exampleInput: '', exampleOutput: text(b, 'exampleOutput', '效果样例', 20000), changelog: '', package: null,
       }, own ? null : { name: cap.author_name, feishuId: cap.author_feishu_id });
