@@ -259,3 +259,33 @@ test('停用成员：马上退出、密钥失效；恢复后旧会话也不能�
   assert.equal((await call('boss', '/me')).status, 200);
   assert.equal(await setDisabled(pool, '没有这个人', true), null);
 });
+
+test('地址不成形、文字里带 NUL 字符：400 并说明原因，不报 500（#152）', async () => {
+  // fetch 会先把地址改规整，这里用 node:http 原样发
+  const raw = (path: string) => new Promise<number>((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path }, res => { res.resume(); resolve(res.statusCode!); }).on('error', reject);
+  });
+  for (const path of ['//[', '//', '/\\']) assert.equal(await raw(path), 400, path);
+
+  const nul = 'a\u0000b';
+  const key = bearer(await newKey('admin'));
+  const asked = { externalId: 'nul', question: '问', askedAt: '2026-12-21T10:30:00+08:00' };
+  for (const [what, r] of Object.entries({
+    搜索词: await call('alice', '/resources?q=%00'),
+    正文: await call('alice', '/resources', 'POST', prompt({ content: nul })),
+    答案: await call(null, '/agent/qa', 'POST', { ...asked, answer: nul }, key),
+    来源标题: await call(null, '/agent/qa', 'POST', { ...asked, sources: [{ title: nul, url: 'https://a.example' }] }, key),
+  })) {
+    assert.equal(r.status, 400, what);
+    assert.match(r.body.error, /存不了的字符/, what);
+  }
+});
+
+test('Agent 按字数截断，把表情切成两半：问答照样收下，半个表情换成 �（#152）', async () => {
+  const key = bearer(await newKey('admin'));
+  const cut = '说明😀'.slice(0, 3);
+  const r = await call(null, '/agent/qa', 'POST', { externalId: 'half', question: `半个表情 ${cut}`, askedAt: '2026-12-21T10:30:00+08:00', sources: [{ title: cut, url: 'https://a.example' }] }, key);
+  assert.equal(r.status, 201);
+  const { rows: [saved] } = await pool.query(`select question, sources from qa_entry where external_id = 'half'`);
+  assert.deepEqual([saved.question, saved.sources[0].title], ['半个表情 说明\ufffd', '说明\ufffd']);
+});

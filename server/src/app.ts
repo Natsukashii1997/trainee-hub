@@ -58,6 +58,19 @@ export function readPublicOrigin(env: Record<string, string | undefined>, demo: 
   return value;
 }
 
+/**
+ * 出错日志里写在哪出的错：错误类型、请求方法和路径、本项目的代码位置（从里到外最多 4 层）。
+ * 错误说明、SQL、参数、地址里的查询词可能带整行数据或连接串，一律不记，所以不能直接打印异常。
+ */
+function placeOf(e: unknown, req: http.IncomingMessage): string {
+  const { name, message = '', stack = '' } = e instanceof Error ? e : { name: '' };
+  // 先去掉错误说明再找：说明里可能夹着像代码位置的行，也可能特别长
+  const start = stack.indexOf(message);
+  const frames = start < 0 ? '' : stack.slice(start + message.length);
+  const at = [...frames.matchAll(/^[ \t]+at .*\/server\/src\/([\w./-]+\.ts:\d+:\d+)\)?$/gm)].slice(0, 4).map(m => m[1]);
+  return [/^\w{1,40}$/.test(name) ? name : '类型未知', req.method, (req.url ?? '').split('?')[0].slice(0, 200), ...at].join(' ');
+}
+
 export async function readHealth(pool: pg.Pool): Promise<Health> {
   const checkedAt = new Date().toISOString();
   try {
@@ -153,6 +166,7 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
     try {
       const refused = checkSource(req, options.publicOrigin);
       if (refused) return send(res, 403, { error: refused });
+      if (!URL.canParse(req.url ?? '/', 'http://127.0.0.1')) return send(res, 400, { error: '请求地址不对' }); // 如 //[
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       const { pathname } = url;
       if (pathname === '/api/health') {
@@ -396,9 +410,10 @@ export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server 
       }
       return send(res, 404, { error: '没有这个接口' });
     } catch (e) {
-      // 数据库异常可能带整行数据、SQL 或连接串，只保留格式受限的错误码。
       const code = (e as { code?: unknown })?.code;
-      console.error('服务内部出错', typeof code === 'string' && /^[A-Z0-9]{5}$/.test(code) ? code : 'UNKNOWN');
+      // 文字里带 NUL 字符：Postgres 的文字列（22021）和 JSON 列（22P05）都存不了
+      if ((code === '22021' || code === '22P05') && !res.headersSent) return send(res, 400, { error: '文字里有存不了的字符，去掉后再试' });
+      console.error('服务内部出错', typeof code === 'string' && /^[A-Z0-9]{5}$/.test(code) ? code : 'UNKNOWN', placeOf(e, req));
       if (!res.headersSent) send(res, 500, { error: '服务内部出错' });
     }
   });

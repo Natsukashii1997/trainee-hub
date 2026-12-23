@@ -447,7 +447,7 @@ export async function listCommon(pool: pg.Pool, m: Member) {
       where (f.resource_id is not null or u.resource_id is not null)
         and (r.status = 'published' or r.owner_id = $1 or $2)
       order by (f.resource_id is null), f.created_at desc nulls last, u.last_used desc nulls last, r.id
-      limit 20`,
+      limit 200`,
     [m.id, m.isAdmin],
   );
   return rows.map(r => toSummary(r, m));

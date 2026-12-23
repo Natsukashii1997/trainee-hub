@@ -15,6 +15,8 @@ export function text(body: Body, key: string, label: string, max: number, requir
   if (s.length > max) throw bad(`${label}最多 ${max} 个字`);
   return s;
 }
+/** 写进 JSON 列的内容：从中间截断的表情换成「�」（文字列由数据库驱动自动换），不然整条存不进去 */
+export const jsonOf = (value: unknown) => JSON.stringify(value, (_, v) => (typeof v === 'string' ? v.toWellFormed() : v));
 export async function bodyOf(req: http.IncomingMessage): Promise<Body> {
   const body = await readJson(req, 256 * 1024);
   if (!body) throw bad('请求体要是 JSON 对象，最大 256 KB');
