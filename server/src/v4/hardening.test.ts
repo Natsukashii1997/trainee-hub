@@ -99,19 +99,17 @@ test('事务做到一半数据库断开：这次回 500，后端不退出，后�
   t.mock.method(console, 'error', () => {});
   // 锁住表，让请求停在事务里，再从数据库那头掐断它的连接
   const holder = await pool.connect();
-  try {
-    const mine = (await holder.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0].pid;
-    await holder.query('begin');
-    await holder.query('lock table resource in access exclusive mode');
-    const pending = call('alice', '/resources', 'POST', prompt());
-    // 只找被这把锁挡住的：别的测试文件同时在排队等测试锁，不能误掐
-    let pid: number | undefined;
-    while (!pid && !t.signal.aborted) pid = (await lockClient.query<{ pid: number }>('select pid from pg_stat_activity where $1 = any(pg_blocking_pids(pid))', [mine])).rows[0]?.pid;
-    await lockClient.query('select pg_terminate_backend($1)', [pid]);
-    assert.equal((await pending).status, 500);
-  } finally {
-    holder.release(true); // 关掉这个连接，锁跟着放
-  }
+  t.after(() => holder.release(true)); // 放在收尾里：请求一直不回应、测试超时时，锁也要放掉
+  const mine = (await holder.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0].pid;
+  await holder.query('begin');
+  await holder.query('lock table resource in access exclusive mode');
+  const pending = call('alice', '/resources', 'POST', prompt());
+  // 只找被这把锁挡住的：别的测试文件同时在排队等测试锁，不能误掐
+  let pid: number | undefined;
+  while (!pid && !t.signal.aborted) pid = (await lockClient.query<{ pid: number }>('select pid from pg_stat_activity where $1 = any(pg_blocking_pids(pid))', [mine])).rows[0]?.pid;
+  await lockClient.query('select pg_terminate_backend($1)', [pid]);
+  assert.equal((await pending).status, 500);
+  await holder.query('rollback');
   assert.equal((await call('alice', '/resources', 'POST', prompt())).status, 201);
 });
 
