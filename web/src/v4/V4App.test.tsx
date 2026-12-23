@@ -333,6 +333,14 @@ describe('上传', () => {
     expect(sent('POST', '/resources/r9/publish')).toHaveLength(1);
   });
 
+  test('管理者看到的离线说明多半句「换一个执行方」，提示里照样通顺', async () => {
+    override = c => (c.path === '/ai/tasks' ? { status: 503, body: { error: 'AI 助手不在线。可以先自己填，或到管理页的「AI 接入」换一个执行方' } } : undefined);
+    open('/v4/share/new');
+    await screen.findByRole('heading', { name: '上传分享' });
+    type(/^Prompt 内容/, '分析{{竞品}}');
+    expect(await screen.findByText('AI 助手不在线，请自己选标签', {}, { timeout: 4000 })).toBeTruthy();
+  });
+
   test('填全后发布：先建再上架，送去详情页', async () => {
     open('/v4/share/new');
     await screen.findByRole('heading', { name: '上传分享' });

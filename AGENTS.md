@@ -85,7 +85,7 @@ single-context：根目录 `GLOSSARY.md` 与 `docs/adr/`，用到时再建。见
 
 ## AI 接入
 
-- v4.0 已做的两项（Skill 上架信息补全、Prompt 变量建议）经 Mac 上的 AI 助手用本机 CLI 执行，默认 Claude，在管理页「AI 接入」里切换，产出要有人确认才生效。v3.0 的现有代码不调用 AI。
+- v4.0 已做的三项（Skill 上架信息补全、Prompt 变量建议、用途标签归类）经 Mac 上的 AI 助手用本机 CLI 执行，默认 Claude，在管理页「AI 接入」里切换，产出要有人确认才生效。v3.0 的现有代码不调用 AI。
 - v4.0 的 AI 功能、v3.0 的功能清单、对外开放、数据对象和硬性要求，见 [docs/AI接入.md](docs/AI接入.md)。
 - 改了 AI 功能，设置页、[PRD-v4.0](docs/PRD-v4.0.md) 第 11 节和这份文档一起改。
 

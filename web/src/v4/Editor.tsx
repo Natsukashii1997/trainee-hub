@@ -106,7 +106,7 @@ export function NewResource() {
   const chosen = tags.join('、');
   const aiText = manualTags ? (chosen ? `已选标签：${chosen}` : '还没选标签')
     : ai.phase === 'scanning' ? 'AI 正在识别归类…'
-      : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填$/, '')}，${chosen ? `先沿用：${chosen}` : '请自己选标签'}`
+      : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，${chosen ? `先沿用：${chosen}` : '请自己选标签'}`
         : ai.phase === 'done' ? (chosen ? `AI 已自动归类：${chosen}` : 'AI 没看出用途，请自己选标签')
           : '输入内容后由 AI 自动识别归类';
   const aiLook = manualTags ? 'done' : ai.phase === 'failed' ? 'idle' : ai.phase;

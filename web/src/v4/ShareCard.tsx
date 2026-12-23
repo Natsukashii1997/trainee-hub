@@ -43,6 +43,9 @@ const BookmarkIco = ({ filled }: { filled: boolean }) => (
   </svg>
 );
 
+/** Skill 没写介绍时卡片上的话，预览和分享墙一样 */
+const NO_SUMMARY = { github: '前往 GitHub 仓库获取完整 Skill 与使用说明', zip: '下载压缩包后即可直接在工作流中安装使用' };
+
 /** 把 {{变量}} 渲染成不跨行折断的轻胶囊 */
 function renderPromptText(text: string): ReactNode {
   const parts = text.split(/(\{\{[^}]+\}\})/g);
@@ -129,7 +132,7 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
             </div>
             <div className="v4-skill-hero-copy">
               <h2 className="v4-skill-hero-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
-              {r.summary && <p className="v4-skill-hero-desc">{r.summary}</p>}
+              <p className="v4-skill-hero-desc">{r.summary || NO_SUMMARY[gh ? 'github' : 'zip']}</p>
             </div>
           </div>
         )}
@@ -227,7 +230,7 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
             </div>
             <div className="v4-skill-hero-copy">
               <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
-              <p className="v4-skill-hero-desc">{draft.summary.trim() || '前往 GitHub 仓库获取完整 Skill 与使用说明'}</p>
+              <p className="v4-skill-hero-desc">{draft.summary.trim() || NO_SUMMARY.github}</p>
             </div>
           </div>
         ) : (
@@ -241,7 +244,7 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
             </div>
             <div className="v4-skill-hero-copy">
               <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
-              <p className="v4-skill-hero-desc">{draft.summary.trim() || '下载压缩包后即可直接在工作流中安装使用'}</p>
+              <p className="v4-skill-hero-desc">{draft.summary.trim() || NO_SUMMARY.zip}</p>
             </div>
           </div>
         )}
