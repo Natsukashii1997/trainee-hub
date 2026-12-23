@@ -95,6 +95,21 @@ test('文件加起来超过上限不收，没有文件的不受影响', async ()
   assert.equal((await call('bob', '/resources', 'POST', prompt())).status, 201);
 });
 
+test('事务做到一半数据库断开：这次回 500，后端不退出，后面的请求照常（#156）', { timeout: 20_000 }, async t => {
+  t.mock.method(console, 'error', () => {});
+  // 锁住表，让请求停在事务里，再从数据库那头掐断它的连接
+  const holder = await pool.connect();
+  await holder.query('begin; lock table resource in access exclusive mode');
+  const pending = call('alice', '/resources', 'POST', prompt());
+  let pid: number | undefined;
+  while (!pid) pid = (await lockClient.query<{ pid: number }>("select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows[0]?.pid;
+  await lockClient.query('select pg_terminate_backend($1)', [pid]);
+  await holder.query('rollback');
+  holder.release();
+  assert.equal((await pending).status, 500);
+  assert.equal((await call('alice', '/resources', 'POST', prompt())).status, 201);
+});
+
 /** 只发请求、不收内容；收到响应头就算占住了名额 */
 const hang = (method: string, path: string) => new Promise<net.Socket>(resolve => {
   const s = net.connect(port, '127.0.0.1', () => s.write(`${method} /api/v4${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: ${cookies.alice}\r\nContent-Type: application/json\r\nContent-Length: ${method === 'POST' ? 2 : 0}\r\n\r\n${method === 'POST' ? '{}' : ''}`));
