@@ -99,9 +99,34 @@ describe('换卡片', () => {
     expect(middle()).toBe('d');
   });
 
+  test('拖到卡片外面松手，之后头一次按回车照样打开项目', async () => {
+    render(<Flow items={seven} />);
+    fireEvent(card(), new MouseEvent('pointerdown', { bubbles: true, clientX: 300 }));
+    fireEvent(document.body, new MouseEvent('pointerup', { bubbles: true, clientX: 200 }));
+    expect(middle()).toBe('b');
+    await new Promise(done => setTimeout(done, 5));
+    // 回车在链接上就是一次点击；没被拦下来是 true
+    expect(fireEvent.click(card().querySelector('a')!)).toBe(true);
+  });
+
+  test('双击两侧的卡只走第一下：第二下点到的是正转过来的另一张；过一会儿再点照常换', () => {
+    render(<Flow items={seven} />);
+    const click = (i: number, time: number) => fireEvent(document.querySelectorAll('.v4-flow-card')[i], Object.defineProperty(new MouseEvent('click', { bubbles: true, cancelable: true }), 'timeStamp', { value: time }));
+    click(2, 1000);
+    click(4, 1120);
+    expect(middle()).toBe('c');
+    click(4, 1450);
+    expect(middle()).toBe('e');
+  });
+
   test('触控板横划：一下只换一张；上下滚不管', () => {
     render(<Flow items={seven} />);
-    const wheel = (init: WheelEventInit) => { const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }); fireEvent(card(), e); return e.defaultPrevented; };
+    let clock = 0; // 不用真的时间：电脑忙的时候两下会隔得很远
+    const wheel = (init: WheelEventInit) => {
+      const e = Object.defineProperty(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }), 'timeStamp', { value: clock += 16 });
+      fireEvent(card(), e);
+      return e.defaultPrevented;
+    };
     expect(wheel({ deltaY: 90, deltaX: 10 })).toBe(false);
     expect([wheel({ deltaX: 30 }), middle()]).toEqual([true, 'a']);
     wheel({ deltaX: 30 });

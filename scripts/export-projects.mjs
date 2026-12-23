@@ -3,7 +3,7 @@
 // 只读 github-tidings 的数据，不改它；联网只取项目的头像和封面图。每天自动跑由 scripts/schedule.sh 装。
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,7 +19,7 @@ const TIDINGS = process.env.TIDINGS_DIR ?? join(main, '../github-tidings');
 if (!existsSync(join(TIDINGS, 'data'))) fail(`找不到 ${TIDINGS}/data，用 TIDINGS_DIR 指定 github-tidings 的位置`);
 const DATA = join(TIDINGS, 'data');
 const load = path => import(join(TIDINGS, path));
-const { readLatestSnapshot, readJson } = await load('src/store.js');
+const { readLatestSnapshot, readJson, writeAtomic } = await load('src/store.js');
 const { readProfile, shownGenerated } = await load('src/profiles/index.js');
 const { dailySeries } = await load('src/web/project-card.js');
 const { readSkillsBoard } = await load('src/boards/skills.js');
@@ -51,7 +51,7 @@ function item(source, id, { description, ownerId, ...more } = {}) {
   const g = shownGenerated(profile);
   const own = profile?.description || description || '';
   const uses = g?.use ?? [];
-  if (ADULT.test([source, own, g?.line, g?.what, g?.tag, ...uses, ...(g?.scene ?? [])].join('\n'))) {
+  if (ADULT.test([source, more.name, own, g?.line, g?.what, g?.tag, ...uses, ...(g?.scene ?? [])].join('\n'))) {
     dropped.add(source);
     return [];
   }
@@ -141,10 +141,12 @@ function followSystemProxy() {
 }
 followSystemProxy();
 
-async function get(url) {
-  // 网站图标的地址是别人网页里写的，不让它指到本机的服务上
+/** 网站图标的地址是别人网页里写的，不让它指到本机的服务上：每跳一步都要是 https */
+async function get(url, hops = 5) {
   if (!url.startsWith('https://')) throw new Error(`不是 https：${url}`);
-  const res = await fetch(url, { signal: AbortSignal.timeout(25_000), headers: { 'user-agent': 'Mozilla/5.0' } });
+  const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(25_000), headers: { 'user-agent': 'Mozilla/5.0' } });
+  const to = res.status > 300 && res.status < 400 && res.headers.get('location');
+  if (to && hops) return get(new URL(to, url).href, hops - 1);
   if (!res.ok) throw new Error(`${url} 返回 ${res.status}`);
   return res;
 }
@@ -164,7 +166,15 @@ async function siteIcon(host) {
   return new URL(icons[0]?.href ?? '/apple-touch-icon.png', page.url).href;
 }
 
-const before = readJson(OUT) ?? {};
+/** 上一次导出的。坏了就当没有，不然以后每次都卡在这里 */
+let before = {};
+try {
+  before = readJson(OUT) ?? {};
+} catch (e) {
+  log(`上一次导出的读不出来，头像和封面全部重取：${e.message}`);
+}
+/** 平台给出去的图只有这三种（server/src/v4/exampleImage.ts） */
+const PICTURE = /^(\x89PNG|\xff\xd8\xff|RIFF.{4}WEBP)/s;
 /** 头像由平台自己给，免得看的人连不上 GitHub。每次都重取，这次没取到的用上一次的，还没有就空着；没有编号的取到过就不再问 */
 async function avatars() {
   const old = before.avatars ?? {};
@@ -173,7 +183,7 @@ async function avatars() {
     if (!id && old[owner]) return [owner, old[owner]];
     try {
       const image = Buffer.from(await (await get(id === SITE ? await siteIcon(owner) : await avatarUrl(owner, 176))).arrayBuffer());
-      if (id === SITE && image.toString('latin1', 1, 4) !== 'PNG') throw new Error('网站没有能用的图标');
+      if (!PICTURE.test(image.toString('latin1', 0, 12))) throw new Error('取到的不是图片');
       return [owner, image.toString('base64')];
     } catch (e) {
       missed.push(`${owner}（${e.message}）`);
@@ -208,15 +218,13 @@ async function covers() {
 }
 
 const content = { boards, avatars: await avatars(), covers: await covers() };
-mkdirSync(HOME, { recursive: true });
-writeFileSync(`${OUT}.part`, JSON.stringify(content));
-renameSync(`${OUT}.part`, OUT);
+writeAtomic(OUT, JSON.stringify(content));
 log(`已导出 ${OUT}：${boards.map(b => `${b.id} ${b.day} ${b.items.length} 个`).join('，')}${dropped.size ? `；没放成人内容 ${dropped.size} 个：${[...dropped].join('、')}` : ''}`);
 
 if (process.argv.includes('--server')) {
   const dest = '/srv/trainee-hub/shared/projects.json';
   try {
-    ssh(`umask 022 && cat > ${dest}.part && mv ${dest}.part ${dest}`, { input: readFileSync(OUT) });
+    ssh(`umask 022 && cat > ${dest}.$$ && mv ${dest}.$$ ${dest}`, { input: readFileSync(OUT) });
   } catch (e) {
     fail(e.message);
   }

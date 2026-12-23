@@ -1,5 +1,5 @@
 // GitHub Tidings 下面的两个榜（issue #144）：涨星榜切近 7 天、近 30 天；历史榜一个来源一行，写的是其中装得最多的那个 Skill。
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fmtDate } from '../lib/time';
 import type { Board, Project } from './api';
@@ -66,15 +66,23 @@ function Rank({ title, note, board, extra, value, line }: { title: string; note:
   const all = open === board?.id;
   const list = useRef<HTMLOListElement>(null);
   useShuffle(list, board?.id);
+  // 点完「看全部」「收起」，鼠标底下换成了某一行，或者又是这个按钮：双击时第二下不算
+  const toggled = useRef(-Infinity);
+  const again = (e: MouseEvent) => e.timeStamp - toggled.current < 400;
+  function toggle(e: MouseEvent) {
+    if (again(e)) return;
+    toggled.current = e.timeStamp;
+    setOpen(all ? undefined : board?.id);
+  }
   return (
     <section aria-label={title}>
       <header className="v4-rank-head">
         <h2>{title}</h2>
-        <p className="v4-hint">{[note, board && `数据到 ${fmtDate(board.day)}`].filter(Boolean).join(' · ')}</p>
+        <p className="v4-hint">{[note, board && `数据到 ${fmtDate(board.day)}`, items.some(p => p.ai) && '简介由 AI 写'].filter(Boolean).join(' · ')}</p>
         {extra}
       </header>
       {items.length === 0 && <p className="v4-hint v4-rank-none">还没有数据。</p>}
-      <ol ref={list} className="v4-rank-list">
+      <ol ref={list} className="v4-rank-list" onClickCapture={e => { if (again(e)) e.preventDefault(); }}>
         {(all ? items : items.slice(0, FIRST)).map((p, i) => {
           const key = `${p.source}/${p.name}`;
           const [number, unit] = value(p).split(' ');
@@ -94,7 +102,7 @@ function Rank({ title, note, board, extra, value, line }: { title: string; note:
           );
         })}
       </ol>
-      {items.length > FIRST && <button type="button" className="v4-rank-more" aria-expanded={all} onClick={() => setOpen(all ? undefined : board?.id)}>{all ? '收起' : `看全部 ${items.length} 个`}</button>}
+      {items.length > FIRST && <button type="button" className="v4-rank-more" aria-expanded={all} onClick={toggle}>{all ? '收起' : `看全部 ${items.length} 个`}</button>}
     </section>
   );
 }

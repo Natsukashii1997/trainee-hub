@@ -15,9 +15,10 @@ const run = promisify(execFile);
 
 const CODE = {
   'src/store.js': `
-    import { existsSync, readFileSync, readdirSync } from 'node:fs';
-    import { join } from 'node:path';
+    import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+    import { dirname, join } from 'node:path';
     export const readJson = p => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : null);
+    export const writeAtomic = (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); };
     export function readLatestSnapshot(data, board) {
       const dir = join(data, 'snapshots', board);
       return existsSync(dir) ? readJson(join(dir, readdirSync(dir).sort().at(-1))) : null;
@@ -35,17 +36,27 @@ const CODE = {
   'src/listed.js': `export const knownProjects = () => new Map([[3, { id: 3, fullName: 'X/Find', ownerId: 33 }]]);`,
   'src/categories/index.js': `export const readCategories = () => ({ get: ({ fullName }) => (fullName === 'y/more' ? { id: 4 } : null) });`,
   'src/map-limit.js': 'export const mapLimit = (items, n, fn) => Promise.all(items.map(fn));',
-  // 替掉联网：头像站给「img:编号」；问编号的接口只认得 y；c/pick 没传过封面；site.example 的首页写着三张图标，trick.example 的图标指到本机
-  'fetch.mjs': `globalThis.fetch = async url => {
+  // 替掉联网：头像站给写着编号的图；问编号的接口只认得 y；c/pick 没传过封面；site.example 跳到 www，首页写着三张图标；
+  // trick.example 的图标指到本机，jump.example 的图标跳到本机，loop.example 一直跳
+  'fetch.mjs': `const png = text => new Response(Buffer.from('\\x89PNG:' + text, 'latin1'));
+  const page = (url, html) => Object.defineProperty(new Response(html), 'url', { value: url });
+  const jump = to => new Response('', { status: 302, headers: { location: to } });
+  globalThis.fetch = async (url, { redirect } = {}) => {
     if (process.env.OFFLINE) throw new Error('连不上');
+    if (redirect !== 'manual') throw new Error('会自己跟着跳转走');
     if (url === 'https://api.github.com/users/y') return Response.json({ id: 44 });
     if (url === 'https://github.com/c/pick') return new Response('<meta property="og:image" content="https://opengraph.githubassets.com/1/c/pick"/>');
-    if (url === 'https://site.example/') return Object.defineProperty(new Response('<link rel="icon" href="/s.png" sizes="32x32"><link rel="icon" href="/l.png" sizes="512x512"><link href="img/m.png" rel="apple-touch-icon">'), 'url', { value: 'https://www.site.example/home/' });
-    if (url === 'https://www.site.example/home/img/m.png') return new Response('.PNG:m');
-    if (url === 'https://trick.example/') return Object.defineProperty(new Response('<link rel="icon" href="http://127.0.0.1:5325/x" sizes="180x180">'), 'url', { value: url });
-    if (url === 'http://127.0.0.1:5325/x') return new Response('.PNG:本机');
+    if (url === 'https://site.example/') return jump('https://www.site.example/home/');
+    if (url === 'https://www.site.example/home/') return page(url, '<link rel="icon" href="/s.png" sizes="32x32"><link rel="icon" href="/l.png" sizes="512x512"><link href="img/m.png" rel="apple-touch-icon">');
+    if (url === 'https://www.site.example/home/img/m.png') return png('m');
+    if (url === 'https://trick.example/') return page(url, '<link rel="icon" href="http://127.0.0.1:5325/x" sizes="180x180">');
+    if (url === 'https://jump.example/') return page(url, '<link rel="icon" href="/x" sizes="180x180">');
+    if (url === 'https://jump.example/x') return jump('http://127.0.0.1:5325/x');
+    if (url === 'http://127.0.0.1:5325/x') return png('local');
+    if (url === 'https://loop.example/') return jump('/');
     const id = url.match(/^https:\\/\\/avatars\\.githubusercontent\\.com\\/u\\/(\\d+)\\?/)?.[1];
-    return id ? new Response('img:' + id) : new Response('', { status: 404 });
+    if (id && process.env.BLOCKED) return new Response('<html>');
+    return id ? png(id) : new Response('', { status: 404 });
   };`,
 };
 
@@ -82,6 +93,7 @@ function setup(t) {
   db.close();
   return {
     write,
+    out: join(home, 'projects.json'),
     /** 改上一次导出的文件 */
     edit(change) {
       const body = JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'));
@@ -94,7 +106,7 @@ function setup(t) {
       return {
         log: stdout,
         boards: Object.fromEntries(boards.map(b => [b.id, b])),
-        avatars: Object.fromEntries(Object.entries(avatars).map(([owner, image]) => [owner, Buffer.from(image, 'base64').toString()])),
+        avatars: Object.fromEntries(Object.entries(avatars).map(([owner, image]) => [owner, Buffer.from(image, 'base64').toString('latin1').replace('\x89PNG:', 'img:')])),
         covers: Object.fromEntries(Object.entries(covers).map(([source, c]) => [source, { ...c, image: Buffer.from(c.image, 'base64').toString() }])),
       };
     },
@@ -150,17 +162,32 @@ test('历史榜：带上 Skill 名和安装量；头像在 GitHub 上的按账�
     { skill: 'find', source: 'x/find', repo: 'x/find', installs: 90, count: 1 }, { skill: 'more', source: 'y/more', repo: 'y/more', installs: 80, count: 3 },
     { skill: 'alias', source: 'sentry/dev', repo: 'sentry/dev', installs: 70, count: 1 }, { skill: 'lark-doc', source: 'open.feishu.cn', repo: null, installs: 60, count: 28 },
     { skill: 'site', source: 'site.example', repo: null, installs: 50, count: 1 }, { skill: 'gone', source: 'gone.example', repo: null, installs: 40, count: 1 },
-    { skill: 'trick', source: 'trick.example', repo: null, installs: 30, count: 1 },
+    { skill: 'trick', source: 'trick.example', repo: null, installs: 30, count: 1 }, { skill: 'jump', source: 'jump.example', repo: null, installs: 20, count: 1 },
+    { skill: 'loop', source: 'loop.example', repo: null, installs: 10, count: 1 },
   ] });
   const first = await exportAll();
   assert.deepEqual(first.boards.skills.items.map(i => [i.source, i.name, i.installs, i.skills, i.line]), [
     ['x/find', 'find', 90, 1, '找技能'], ['y/more', 'more', 80, 3, ''], ['sentry/dev', 'alias', 70, 1, ''], ['open.feishu.cn', 'lark-doc', 60, 28, ''],
     ['site.example', 'site', 50, 1, ''], ['gone.example', 'gone', 40, 1, ''], ['trick.example', 'trick', 30, 1, ''],
+    ['jump.example', 'jump', 20, 1, ''], ['loop.example', 'loop', 10, 1, ''],
   ]);
-  // 飞书和 Sentry 在 skills.sh 上不写账号，用查过的编号；网站挑够清楚的里面最小的，打不开的、图标指到本机的空着
-  assert.deepEqual(first.avatars, { x: 'img:33', y: 'img:44', c: 'img:77', sentry: 'img:1396951', 'open.feishu.cn': 'img:54944174', 'site.example': '.PNG:m' });
-  assert.match(first.log, /这次没取到 2 个：gone\.example.+trick\.example/);
+  // 飞书和 Sentry 在 skills.sh 上不写账号，用查过的编号；网站挑够清楚的里面最小的；打不开的、图标指到或跳到本机的、一直跳的空着
+  assert.deepEqual(first.avatars, { x: 'img:33', y: 'img:44', c: 'img:77', sentry: 'img:1396951', 'open.feishu.cn': 'img:54944174', 'site.example': 'img:m' });
+  assert.match(first.log, /这次没取到 4 个：gone\.example.+trick\.example.+jump\.example（不是 https：http:\/\/127\.0\.0\.1:5325\/x）/);
   assert.deepEqual((await exportAll({ OFFLINE: '1' })).avatars, first.avatars);
+  // 给了回应、但不是图（比如被中间的登录页拦了）
+  const blocked = await exportAll({ BLOCKED: '1' });
+  assert.deepEqual(blocked.avatars, first.avatars);
+  assert.match(blocked.log, /x（取到的不是图片）/);
+});
+
+test('上一次导出的文件坏了：说一声，全部重取，不会卡在那里', async t => {
+  const { out, exportAll } = setup(t);
+  const first = await exportAll();
+  writeFileSync(out, '{"boards":[');
+  const again = await exportAll();
+  assert.deepEqual([again.boards, again.avatars, Object.keys(again.covers)], [first.boards, first.avatars, Object.keys(first.covers)]);
+  assert.match(again.log, /上一次导出的读不出来/);
 });
 
 test('精选的封面：没有合适的项目图用作者头像；一周内不重取，到期或算法改了才重取，取不到用上一次的', async t => {
@@ -180,14 +207,16 @@ test('精选的封面：没有合适的项目图用作者头像；一周内不�
   assert.equal((await exportAll()).covers['c/pick'].rule, rule);
 });
 
-test('成人内容不放进来，不管写在名字、描述还是中文简介里；没放哪几个写进日志，说到未成年人的不算', async t => {
+test('成人内容不放进来，不管写在项目名、Skill 名、描述还是中文简介里；没放哪几个写进日志，说到未成年人的不算', async t => {
   const { write, exportAll } = setup(t);
   write('data/profiles/1.json', profile('未成年人上网保护'));
   write('data/profiles/2.json', profile('聚合客户端', { tag: '成人内容' }));
   write('data/profiles/3.json', { description: 'An NSFW gallery' });
   write('data/snapshots/d30/2026-12-18.json', { statDay: '2026-12-18', entries: [['a/ok', 1], ['b/x', 2], ['c/y', 3], ['d/Hentai-Park', 4]].map(([fullName, projectId]) => ({ fullName, projectId, gain: 1, total: 2 })) });
+  write('data/skills.json', { day: '2026-12-20', entries: ['find', 'porn-search'].map((skill, i) => ({ skill, source: `e/${i}`, repo: null, installs: 1, count: 1 })) });
   const { boards, avatars, log } = await exportAll();
   assert.deepEqual(boards.d30.items.map(i => i.source), ['a/ok']);
-  assert.match(log, /没放成人内容 3 个：b\/x、c\/y、d\/Hentai-Park/);
+  assert.deepEqual(boards.skills.items.map(i => i.name), ['find']);
+  assert.match(log, /没放成人内容 4 个：b\/x、c\/y、d\/Hentai-Park、e\/1/);
   assert.ok(!('b' in avatars));
 });

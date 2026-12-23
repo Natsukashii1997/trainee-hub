@@ -27,7 +27,7 @@ afterEach(() => { cleanup(); animate.mockClear(); });
 
 test('涨星榜先看近 7 天，可以切到近 30 天，刷新还在；以前的榜单地址落到近 7 天', () => {
   open([d7, d30, skills]);
-  expect(board('涨星榜').getByText('新增 Star · 数据到 12.18')).toBeTruthy();
+  expect(board('涨星榜').getByText('新增 Star · 数据到 12.18 · 简介由 AI 写')).toBeTruthy();
   expect(rows('涨星榜')[0].textContent).toBe('1Aweek1 a一句话+1,200');
   expect(rows('涨星榜')[0].getAttribute('title')).toBe('a/week1\n共 2.3 万 Star\n一句话\n完整介绍\n简介由 Codex 写于 12.18');
   fireEvent.click(screen.getByRole('button', { name: '近 30 天' }));
@@ -66,25 +66,35 @@ test('第一次滚到眼前才画线', () => {
   vi.unstubAllGlobals();
 });
 
-test('先露出 10 个，点一下看全部，再点收起', () => {
+test('先露出 10 个，点一下看全部，再点收起；双击时第二下落在换到鼠标底下的那一行或按钮上，不算', () => {
   open([d7, d30, skills]);
   expect(rows('涨星榜')).toHaveLength(10);
   expect(board('历史榜').queryByRole('button')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '看全部 12 个' }));
+  /** time 是第几毫秒点的；没被拦下来是 true */
+  const click = (el: Element, time: number) => fireEvent(el, Object.defineProperty(new MouseEvent('click', { bubbles: true, cancelable: true }), 'timeStamp', { value: time }));
+  const button = (name: string) => screen.getByRole('button', { name });
+  click(button('看全部 12 个'), 1000);
   expect(rows('涨星榜')).toHaveLength(12);
-  fireEvent.click(screen.getByRole('button', { name: '收起' }));
+  expect([click(rows('涨星榜')[10], 1180), click(rows('涨星榜')[10], 1500)]).toEqual([false, true]);
+  click(button('收起'), 2000);
+  expect(rows('涨星榜')).toHaveLength(10);
+  click(button('看全部 12 个'), 2180);
   expect(rows('涨星榜')).toHaveLength(10);
 });
 
 test('历史榜按 Skill 安装量，点进去是 skills.sh；悬停看来源、完整介绍和简介是谁写的', () => {
   open([d7, d30, skills]);
-  expect(board('历史榜').getByText('Skill 累计安装 · 数据到 12.22')).toBeTruthy();
+  expect(board('历史榜').getByText('Skill 累计安装 · 数据到 12.22 · 简介由 AI 写')).toBeTruthy();
   const [first, second] = rows('历史榜');
   expect(first.textContent).toBe('1find-skills vercel-labs一句话490.1万');
   expect(first.getAttribute('href')).toBe('https://www.skills.sh/vercel-labs/skills');
   expect(first.getAttribute('title')).toBe('find-skills · vercel-labs/skills\n一句话\n完整介绍\n简介由 Codex 写于 12.18');
   expect(second.textContent).toBe('2Olark-doc open.feishu.cn102.2万');
   expect(second.getAttribute('title')).toBe('lark-doc · open.feishu.cn\n这个来源有 28 个 Skill 上榜，这里是装得最多的');
+  cleanup();
+  // 一条 AI 写的都没有，就不这么标
+  open([{ ...skills, items: [make('a/raw', { ai: null })] }]);
+  expect(board('历史榜').getByText('Skill 累计安装 · 数据到 12.22')).toBeTruthy();
 });
 
 test('头像取不出来就换成首字母；少一个榜时说明没有数据', () => {

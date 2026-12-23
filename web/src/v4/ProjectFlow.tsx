@@ -1,6 +1,6 @@
 // GitHub Tidings 上面的卡片切换（issue #144，常浩 2026-12-23 从三版里选的 A）：中间一张正对，两侧后退、转角、压暗，叠成一排，铺满窗口宽。
 // 退多少、转多少照 coverflow23 看得见的样子自己写的；每张的底色和铺法来自它自己的封面（scripts/covers.mjs）。
-import { type CSSProperties, Fragment, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, type MouseEvent, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Project } from './api';
 import { byline, count, plus, trendLine } from './projectParts';
@@ -28,14 +28,21 @@ export function ProjectFlow({ items, playing, onPlaying }: { items: Project[]; p
   const now = items[index];
   const stage = useRef<HTMLOListElement>(null);
   const dragged = useSteer(stage, go);
+  /** 点两侧的卡。双击时第二下点到的是正转过来的另一张，不算 */
+  const picked = useRef(-Infinity);
+  const pick = (d: number, time: number) => {
+    if (time - picked.current < 400) return;
+    picked.current = time;
+    go(d);
+  };
 
   return (
     <section className="v4-flow" aria-label="精选项目">
       <ol ref={stage} className="v4-flow-stage" onDragStart={e => e.preventDefault()}
-        onClickCapture={e => { if (dragged.current) { dragged.current = false; e.preventDefault(); e.stopPropagation(); } }}>
+        onClickCapture={e => { if (dragged.current) { e.preventDefault(); e.stopPropagation(); } }}>
         {Array.from({ length: total }, (_, i) => {
           const d = away(i, at);
-          return <Card key={i} project={items[i % n]} d={d} was={away(i, from)} onPick={d ? () => go(d) : undefined} />;
+          return <Card key={i} project={items[i % n]} d={d} was={away(i, from)} onPick={d ? e => pick(d, e.timeStamp) : undefined} />;
         })}
       </ol>
       {n > 1 && (
@@ -76,7 +83,7 @@ function sizeOf(name: string) {
 }
 
 /** d 离中间几张，was 是换之前离中间几张；中间那张整张是链接，两侧的点一下转到中间 */
-function Card({ project: p, d, was, onPick }: { project: Project; d: number; was: number; onPick?: () => void }) {
+function Card({ project: p, d, was, onPick }: { project: Project; d: number; was: number; onPick?: (e: MouseEvent) => void }) {
   const id = useId();
   const on = d === 0;
   const { image, how, dark, bg, bg2, accent, ratio, whole, cut } = p.cover ?? { image: p.avatar, how: 'logo', dark: false, bg: '#eef3f8', bg2: '#eef3f8', accent: '#7fa3c7', ratio: 1, whole: false, cut: false };
@@ -166,6 +173,7 @@ function useSteer(stage: RefObject<HTMLElement | null>, go: (step: number) => vo
       start = null;
       if (Math.abs(moved) < 48) return;
       dragged.current = true;
+      setTimeout(() => { dragged.current = false; }); // 那次点击紧跟着就来；在卡片外面松手的没有，留着会吞掉下一次回车
       go(moved < 0 ? 1 : -1);
     }
     function onWheel(e: WheelEvent) {
