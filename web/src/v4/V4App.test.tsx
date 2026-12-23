@@ -116,6 +116,7 @@ describe('登录', () => {
     // 首页滚动带的占位里也有「周报助手」，先等地址变
     await waitFor(() => expect(where()).toBe('/v4/share?type=prompt'));
     expect(await screen.findByRole('link', { name: '周报助手' })).toBeTruthy();
+    expect(sessionStorage.getItem('v4.return')).toBeNull(); // 用过就忘，下次登录不再被送来这里
   });
 
   test('飞书登录失败跳回来还是首页，原因写在登录按钮下面；要去的那一页还记着', async () => {
@@ -194,12 +195,14 @@ describe('登录', () => {
   });
 
   test('退出后回到首页；连不上后端时显示原因，可以重试', async () => {
+    sessionStorage.setItem('v4.return', '/v4/knowledge'); // 之前没登录时想去的页面，退出时一起清掉
     const view = open('/v4/share');
     fireEvent.click(await screen.findByRole('button', { name: '账号：林夏' }));
     click('退出登录');
     expect(await screen.findByRole('button', { name: '登录' })).toBeTruthy();
     expect(where()).toBe('/v4');
     expect(screen.queryByText('登录后打开刚才那一页。')).toBeNull();
+    expect(sessionStorage.getItem('v4.return')).toBeNull();
     expect(me).toBeNull();
     view.unmount();
 
@@ -219,8 +222,12 @@ describe('登录', () => {
     override = () => (down ? { status: 502, body: {} } : undefined);
     me = LIN;
     const home = open('/v4');
-    expect((await screen.findByRole('alert')).textContent).toBe('服务出错（502），请稍后重试');
+    expect((await screen.findByRole('alert')).textContent).toContain('服务出错（502）');
+    down = false;
+    click('重试');
+    expect(await screen.findByRole('button', { name: '账号：林夏' })).toBeTruthy();
     home.unmount();
+    down = true;
     open('/v4/share');
     expect((await screen.findByRole('alert')).textContent).toContain('服务出错（502）');
     down = false;
@@ -350,7 +357,7 @@ describe('上传', () => {
   test('提交时登录过期：留在表单、内容不丢', async () => {
     open('/v4/share/new');
     await screen.findByRole('heading', { name: '上传分享' });
-    // 进页面时取的用途标签先取完：它要是碰上登录过期，门口会直接送去登录页
+    // 进页面时取的用途标签先取完：它要是碰上登录过期，门口会直接送回首页
     await screen.findByRole('button', { name: '写作与表达' });
     fill();
     me = null;

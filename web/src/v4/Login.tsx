@@ -52,7 +52,11 @@ export function SignIn({ options }: { options: LoginOptions | null }) {
           {options?.feishu && <a href={FEISHU_LOGIN_URL}>飞书登录</a>}
         </div>
       )}
-      {tip && !open && <p className="v4-login-tip" role={problem ? 'alert' : 'status'}>{tip}</p>}
+      {tip && !open && (
+        <p className="v4-login-tip" role={problem ? 'alert' : 'status'}>
+          {tip}{error && <button type="button" className="v4-link" onClick={() => void refresh()}>重试</button>}
+        </p>
+      )}
     </div>
   );
 }
