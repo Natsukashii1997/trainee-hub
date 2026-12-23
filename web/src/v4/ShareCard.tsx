@@ -2,8 +2,8 @@
 // 去掉上传人姓名与配图，统一用 6 套晴空蓝同源色卡承载内容；右下角动作与次数合一，悬停展开、点击滚轮翻数。
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { type ResourceSummary, type ResourceType, setFavorite, takeResource, TYPE_TEXT } from './api';
-import { coverText, type Paint, parseGithubUrl, promptStyleOf } from './cover';
+import { type Paint, recordGithub, type ResourceSummary, type ResourceType, setFavorite, sizeText, takeResource, TYPE_TEXT } from './api';
+import { coverText, EXCERPT, parseGithubUrl, promptStyleOf } from './cover';
 import { useAct } from './session';
 
 const CopyIco = () => (
@@ -56,22 +56,23 @@ function renderPromptText(text: string): ReactNode {
 
 export default function ShareCard({ resource: r, paint, onFavorite }: { resource: ResourceSummary; paint: Paint; onFavorite: (on: boolean) => void }) {
   const isSkill = r.type === 'skill';
-  const gh = isSkill ? parseGithubUrl(`${r.summary} ${r.example}`) : null;
+  const gh = r.githubUrl ? parseGithubUrl(r.githubUrl) : null;
   const text = coverText(r);
   const style = promptStyleOf(text);
   const { busy: favBusy, act: favAct } = useAct();
   const { busy: takeBusy, act: takeAct } = useAct();
-  const [count, setCount] = useState(r.helpCount);
+  const [count, setCount] = useState(r.useCount);
   const [done, setDone] = useState(false);
   const [rollKey, setRollKey] = useState(0);
   const timer = useRef<number>(0);
 
-  useEffect(() => setCount(r.helpCount), [r.helpCount]);
+  useEffect(() => setCount(r.useCount), [r.useCount]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  // 服务端记下了才翻数字；GitHub 的由链接自己打开新标签页，这里只记一次
   const onTake = () => {
     void takeAct(async () => {
-      const msg = await takeResource(r);
+      const msg = gh ? void await recordGithub(r.id) : await takeResource(r);
       setCount(c => c + 1);
       setRollKey(k => k + 1);
       setDone(true);
@@ -81,9 +82,9 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
     });
   };
 
-  const verb = isSkill ? (gh ? '去下载' : '下载') : '复制';
+  const verb = isSkill ? '下载' : '复制';
   const doneVerb = isSkill ? '已下载' : '已复制';
-  const showPromptSummary = !isSkill && Boolean(r.example.trim()) && Boolean(r.summary.trim());
+  const showPromptSummary = !isSkill && Boolean(r.example.trim() || r.excerpt.trim()) && Boolean(r.summary.trim());
   const tagText = r.tags[0] ?? '';
 
   return (
@@ -122,8 +123,8 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
             <div className="v4-skill-lockup">
               <span className="v4-skill-emblem" aria-hidden="true">{gh ? <GithubIco /> : <PkgIco />}</span>
               <div className="v4-skill-origin">
-                <span className="v4-skill-origin-main">{gh ? gh.display : `${r.title}.zip`}</span>
-                <span className="v4-skill-origin-sub">{gh ? 'GitHub 开源仓库' : 'ZIP 工作流包'}</span>
+                <span className="v4-skill-origin-main">{gh ? gh.display : r.packageName}</span>
+                <span className="v4-skill-origin-sub">{gh ? 'GitHub 开源仓库' : `ZIP 压缩包 · ${sizeText(r.packageSize ?? 0)}`}</span>
               </div>
             </div>
             <div className="v4-skill-hero-copy">
@@ -140,11 +141,13 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
         <div className="v4-tile-meta">
           {tagText ? <span className="v4-tile-tag">{tagText}</span> : <span />}
           {gh ? (
-            <a className={`v4-take-pill${done ? ' done' : ''}`} href={gh.url} target="_blank" rel="noreferrer" aria-label={`前往 GitHub 下载「${r.title}」`} onClick={() => setCount(c => c + 1)}>
+            <a className={`v4-take-pill${done ? ' done' : ''}`} href={gh.url} target="_blank" rel="noreferrer" aria-label={`前往 GitHub 下载「${r.title}」`} onClick={onTake}>
               <span className="v4-take-ico"><ExtIco /></span>
               <span className="v4-take-verb">去下载</span>
               <span className="v4-take-sep" aria-hidden="true" />
-              <span className="v4-take-reel"><span className="v4-take-num">{count}</span></span>
+              <span className="v4-take-reel">
+                <span key={rollKey} className={`v4-take-num${rollKey > 0 ? ' roll-in' : ''}`}>{count}</span>
+              </span>
             </a>
           ) : (
             <button
@@ -187,7 +190,8 @@ export interface PreviewDraft {
 /** 上传创作台右侧的 1:1 实时卡片预览（与分享墙完全同源排版） */
 export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
   const isSkill = draft.type === 'skill';
-  const promptText = draft.content.trim() || '粘贴你的 Prompt，这里会实时呈现出排版好的收藏卡片…';
+  // 和分享墙用同一段字：正文开头 200 字，去掉 Markdown 记号
+  const promptText = coverText({ example: '', excerpt: draft.content.trim().slice(0, EXCERPT), summary: '' }) || '粘贴你的 Prompt，这里会实时呈现出排版好的收藏卡片…';
   const style = promptStyleOf(promptText);
   const tagText = draft.tags[0] || 'AI 自动归类';
   const showPromptSummary = !isSkill && Boolean(draft.summary.trim());

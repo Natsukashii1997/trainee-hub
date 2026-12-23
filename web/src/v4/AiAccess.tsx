@@ -8,6 +8,7 @@ const EXECUTORS: Executor[] = ['claude', 'codex'];
 const FEATURES: Record<AiFeature, { name: string; reads: string; writes: string }> = {
   skill_info: { name: 'Skill 使用说明和标签', reads: '上传包里的 SKILL.md、文件列表、脚本依赖', writes: '上传表单，作者确认后保存' },
   prompt_vars: { name: 'Prompt 变量建议', reads: 'Prompt 正文', writes: '上传表单，作者确认后保存' },
+  classify: { name: '用途标签归类', reads: '上传时填的标题、介绍、正文；Skill 读 SKILL.md、文件列表或 GitHub 仓库名', writes: '上传表单，作者看过再发布' },
 };
 
 export default function AiAccess() {

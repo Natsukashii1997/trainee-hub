@@ -2,7 +2,7 @@
 // 条件都在地址里，能分享、能后退；工具栏自带「我的收藏」筛选与「+ 上传分享」主入口。
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fetchResources, fetchTags } from './api';
+import { fetchResources, fetchTags, type ResourcePage, type ResourceSummary } from './api';
 import { paintsOf } from './cover';
 import { Masonry } from './Masonry';
 import { Empty, Loaded, More } from './parts';
@@ -17,13 +17,13 @@ export default function Share() {
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
   const [text, setText] = useState(q);
-  const [onlyFav, setOnlyFav] = useState(false);
+  const onlyFav = params.get('fav') === '1';
   const segRef = useRef<HTMLDivElement>(null);
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
 
   useEffect(() => setText(q), [q]);
-  const load = usePages(offset => fetchResources({ type, tag, q }, offset), [type, tag, q]);
+  const load = usePages<ResourceSummary, ResourcePage>(offset => fetchResources({ type, tag, q, fav: onlyFav ? '1' : '' }, offset), [type, tag, q, onlyFav ? '1' : '']);
   const tags = useLoad(fetchTags, []).data ?? (tag ? [tag] : []);
 
   const activeIdx = Math.max(0, TYPES.findIndex(([v]) => v === type));
@@ -46,14 +46,20 @@ export default function Share() {
     set('q', text.trim());
   };
 
-  const allRows = load.data?.rows ?? [];
-  const favCount = allRows.filter(r => r.favorited).length;
-  const rows = onlyFav ? allRows.filter(r => r.favorited) : allRows;
-  const paints = new Map(paintsOf(rows.map(r => r.id)).map((p, i) => [rows[i].id, p]));
+  const rows = load.data?.rows ?? [];
+  const paints = new Map(paintsOf(rows).map((p, i) => [rows[i].id, p]));
   const filtered = Boolean(type || tag || q || onlyFav);
 
+  // 只看收藏时取消收藏，这张当场拿掉
+  const onFavorite = (id: string, on: boolean) => load.setData(old => {
+    const gone = onlyFav && !on;
+    return {
+      favorites: old.favorites + (on ? 1 : -1), total: old.total - (gone ? 1 : 0),
+      rows: gone ? old.rows.filter(r => r.id !== id) : old.rows.map(r => (r.id === id ? { ...r, favorited: on } : r)),
+    };
+  });
+
   const resetAll = () => {
-    setOnlyFav(false);
     setText('');
     setParams({});
   };
@@ -92,13 +98,13 @@ export default function Share() {
                 type="button"
                 className="v4-share-fav"
                 aria-pressed={onlyFav}
-                onClick={() => setOnlyFav(v => !v)}
+                onClick={() => set('fav', onlyFav ? '' : '1')}
               >
                 <svg viewBox="0 0 24 24" width="15" height="15" fill={onlyFav ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
                   <path d="M6 3h12v18l-6-4.5L6 21z" />
                 </svg>
                 <span>我的收藏</span>
-                {load.data && <span className="v4-share-fav-n">{favCount}</span>}
+                {load.data && <span className="v4-share-fav-n">{load.data.favorites}</span>}
               </button>
 
               <form className="v4-share-search" role="search" onSubmit={search}>
@@ -144,7 +150,7 @@ export default function Share() {
               ))}
             </div>
             {load.data && (
-              <p className="v4-share-count">{onlyFav ? `${rows.length} 篇已收藏` : `共 ${load.data.total} 个`}</p>
+              <p className="v4-share-count">{onlyFav ? `${load.data.total} 篇已收藏` : `共 ${load.data.total} 个`}</p>
             )}
           </div>
         </div>
@@ -165,11 +171,11 @@ export default function Share() {
                       key={r.id}
                       resource={r}
                       paint={paints.get(r.id)!}
-                      onFavorite={on => load.setRow(r.id, { favorited: on })}
+                      onFavorite={on => onFavorite(r.id, on)}
                     />
                   ))}
                 </Masonry>
-                {!onlyFav && <More shown={allRows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />}
+                <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
               </div>
             )}
           </Loaded>

@@ -597,6 +597,7 @@ html:has(.v4-studio), body:has(.v4-studio), .v4-page:has(.v4-studio) { overflow-
 .v4-page .v4-gh-input-wrap input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; font-family: var(--v4-mono); font-size: 13.5px; color: var(--v4-fg); }
 .v4-gh-input-wrap input::placeholder { color: #8c9fb2; }
 .v4-gh-parsed { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; border-radius: 10px; background: #eef7ff; color: #0b3a6e; font-size: 13px; }
+.v4-gh-parsed a:hover { text-decoration: underline; }
 .v4-gh-parsed code { font-family: var(--v4-mono); font-weight: 600; color: var(--v4-blue); }
 
 .v4-studio-input { width: 100%; height: 42px; padding: 0 14px; border-radius: 11px; background: #fff; border: 1px solid var(--v4-line); font: inherit; font-size: 14.5px; color: var(--v4-fg); outline: none; transition: border-color 160ms ease, box-shadow 160ms ease; }
@@ -826,6 +827,8 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 /* 榜单纯净悬停卡片 */
 .v4-rank-tip { position: fixed; z-index: 55; max-width: 310px; padding: 12px 14px; border-radius: 12px; background: rgb(11 27 43 / 0.95); color: #fff; font-size: 12.5px; line-height: 19px; box-shadow: 0 12px 30px -8px rgb(11 27 43 / 0.35); pointer-events: none; }
 .v4-rank-tip-head { font-family: var(--v4-mono); font-size: 11.5px; color: #7cc4ff; margin-bottom: 4px; }
+/* 只给读屏听的话 */
+.v4-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .v4-flow-card, .v4-flow-body, .v4-flow-top, .v4-flow-wing, .v4-flow-dot, .v4-seg-thumb, .v4-mini-thumb, .v4-rank-line, .v4-rank-bar-fill { animation: none; transition: none; }

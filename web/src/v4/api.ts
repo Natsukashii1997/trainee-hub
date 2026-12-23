@@ -12,6 +12,10 @@ export const MAX_PACKAGE_MB = 10;
 export interface Me { id: string; name: string; avatarUrl: string | null; isAdmin: boolean }
 export interface LoginOptions { feishu: boolean; demo: { key: string; name: string; isAdmin: boolean }[] }
 
+/** 卡片底色，名字和后端 resources.ts 的 PAINTS 一致 */
+export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow'] as const;
+export type Paint = (typeof PAINTS)[number];
+
 export interface ResourceSummary {
   id: string;
   type: ResourceType;
@@ -34,6 +38,16 @@ export interface ResourceSummary {
   fillable: boolean;
   /** 点过「帮到我了」的人数 */
   helpCount: number;
+  /** 被复制、填表、下载、去 GitHub 过几次 */
+  useCount: number;
+  /** 上传的人选的底色；以前的为空，按编号定 */
+  paint: Paint | null;
+  /** Prompt 正文的开头一段 */
+  excerpt: string;
+  /** Skill 的来源，二选一：ZIP 的文件名和字节数，或 GitHub 仓库地址 */
+  packageName: string | null;
+  packageSize: number | null;
+  githubUrl: string | null;
   isOwner: boolean;
   /** 别人收录的，署的是我的名字 */
   byMe: boolean;
@@ -52,6 +66,8 @@ export interface ResourceVersion {
   ai?: AiTrace | null;
   /** files：包里的文件名；早先上传的没有 */
   package: { name: string; size: number; sha256: string; files?: string[] | null } | null;
+  /** Skill 放在 GitHub 上时的仓库地址，这时没有文件包 */
+  githubUrl?: string | null;
 }
 export interface Help {
   people: number;
@@ -69,14 +85,22 @@ export interface ResourceDetail extends ResourceSummary {
   unpublished: { by: string; reason: string; at: string; byAuthor: boolean } | null;
   /** 从飞书收录来的；ofOthers：署的是别人的名字 */
   collected: { messageUrl: string; agent: string; model: string; by: string; at: string; ofOthers: boolean } | null;
+  /** 用途标签是 AI 归类的，留痕；人选的为空 */
+  tagsAi?: AiTrace | null;
 }
-export interface InfoInput { title: string; summary: string; tags: string[]; original: boolean }
+export interface InfoInput {
+  title: string; summary: string; tags: string[]; original: boolean;
+  paint?: Paint;
+  /** 标签来自哪次 AI 归类 */
+  tagsTaskId?: string;
+}
 export interface VersionInput {
   content: string;
   exampleInput: string;
   exampleOutput: string;
   changelog: string;
   package?: { name: string; data: string };
+  githubUrl?: string;
   /** 截图的 base64；keep 是沿用当前版本的 */
   exampleImage?: string;
   aiTaskId?: string;
@@ -122,13 +146,15 @@ export const fetchMe = () => json<{ me: Me }>('/me').then(r => r.me);
 
 /** 一页：total 是符合条件的总数 */
 export interface Page<T> { rows: T[]; total: number }
+/** favorites：同样条件下我收藏了几个 */
+export interface ResourcePage extends Page<ResourceSummary> { favorites: number }
 const query = (params: Record<string, string | number>) => {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v) qs.set(k, String(v));
   return qs.size ? `?${qs}` : '';
 };
-export const fetchResources = (filter: { type: string; tag: string; q: string }, offset: number): Promise<Page<ResourceSummary>> =>
-  json<{ resources: ResourceSummary[]; total: number }>(`/resources${query({ ...filter, offset })}`).then(r => ({ rows: r.resources, total: r.total }));
+export const fetchResources = (filter: { type: string; tag: string; q: string; fav: string }, offset: number): Promise<ResourcePage> =>
+  json<{ resources: ResourceSummary[]; total: number; favorites: number }>(`/resources${query({ ...filter, offset })}`).then(r => ({ rows: r.resources, total: r.total, favorites: r.favorites }));
 /** 用途标签（PRD v4.0 第 2、6 节），管理者在管理页改 */
 export const fetchTags = () => json<{ tags: string[] }>('/tags').then(r => r.tags);
 /** 我上传的，外加它们本周帮到几位同事 */
@@ -221,7 +247,7 @@ export const createAgentKey = (name: string, purpose: KeyPurpose) => json<{ toke
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
 
 export type Executor = 'claude' | 'codex';
-export type AiFeature = 'skill_info' | 'prompt_vars';
+export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify';
 export const EXECUTOR_TEXT: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
 /** AI 产出的留痕：wanted 是原定执行方，转交给备用时 handover 写原因 */
 export interface AiTrace { executor: Executor; model: string; at: string; wanted: Executor; handover: string }
@@ -267,6 +293,9 @@ export async function takeResource(r: { id: string; type: ResourceType }): Promi
   setTimeout(() => URL.revokeObjectURL(href), 10_000);
   return `已下载 ${name}`;
 }
+
+/** 去 GitHub 下载：仓库由链接打开，这里只记一次取用 */
+export const recordGithub = (id: string) => json(`/resources/${id}/use`, 'POST', { method: 'github' });
 
 /** 填表取用：拿当前版本的正文回来填，并记一次取用 */
 export const takeForForm = (id: string) => json<{ content: string; versionNo: number }>(`/resources/${id}/use`, 'POST', { method: 'form' });

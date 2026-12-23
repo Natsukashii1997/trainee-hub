@@ -24,7 +24,7 @@ export default function Discover() {
             <div className="v4-news-source-bar">
               {count > 0 && (
                 <>
-                  <span>{`今日 ${count} 篇精选`}</span>
+                  <span>{`${count} 篇精选`}</span>
                   <span className="v4-news-source-sep" aria-hidden="true" />
                 </>
               )}

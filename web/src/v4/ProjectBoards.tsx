@@ -26,7 +26,7 @@ export function ProjectBoards({ boards }: { boards: Board[] }) {
       <div className="v4-tidings-inner">
         <div className="v4-ranks-intro">
           <h2>热门榜单</h2>
-          <p>实时增速与长期装机口碑</p>
+          <p>近期增速与长期装机口碑</p>
         </div>
         <div ref={host} className={`v4-ranks${seen ? ' seen' : ''}`}>
           <Rank

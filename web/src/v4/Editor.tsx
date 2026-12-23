@@ -3,15 +3,16 @@
 import { type DragEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  addVersion, changeStatus, createResource, editResource, fetchResource, fetchTags, type InfoInput, MAX_IMAGE_MB, MAX_PACKAGE_MB, MAX_TAGS, messageOf, packageProblem, readImage, readPackage,
+  addVersion, changeStatus, createResource, editResource, fetchResource, fetchTags, type InfoInput, MAX_IMAGE_MB, MAX_PACKAGE_MB, MAX_TAGS, messageOf, type Paint, packageProblem, readImage, readPackage,
   type ResourceDetail, type ResourceType, sizeText, type VersionInput,
 } from './api';
-import { AiAssist } from './AiAssist';
-import { guessTags, type Paint, PAINT_META, parseGithubUrl, smartPaintFor } from './cover';
+import { AiAssist, traceText } from './AiAssist';
+import { PAINT_META, parseGithubUrl, smartPaintFor } from './cover';
 import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 import { ShareCardPreview } from './ShareCard';
 import { readDetails, readSkill, type SkillInfo, zipFolder } from './skillFile';
+import { useAutoTags } from './useAutoTags';
 import { applyIdeas, type VariableIdea, variablesOf } from './variables';
 
 type Info = InfoInput;
@@ -19,13 +20,17 @@ type Info = InfoInput;
 type Draft = Omit<VersionInput, 'package' | 'exampleImage'> & { file: File | null; image: File | null; kept: string };
 const NO_DRAFT: Draft = { content: '', exampleInput: '', exampleOutput: '', changelog: '', file: null, image: null, kept: '' };
 
-const infoProblem = (i: Info) => (!i.title.trim() ? '标题还没填' : !i.summary.trim() ? '一句话介绍还没填' : '');
-/** publish：发新版本沿用既有后端要求 */
-function draftProblem(type: ResourceType, d: Draft, publish: boolean): string {
-  if (type === 'skill') return d.file ? packageProblem(d.file) ?? '' : 'Skill 的 ZIP 还没选';
-  if (!d.content.trim()) return 'Prompt 正文还没填';
-  return publish && !d.exampleOutput.trim() && !d.image && !d.kept ? '发布 Prompt 要有效果样例（输出的文字或截图）；还没有的话先存草稿' : '';
+const infoProblem = (i: Info) => (i.title.trim() ? '' : '标题还没填');
+const WAIT_TAGS = 'AI 正在归类，几秒就好；看过标签再点发布，也可以直接自己选';
+const BAD_REPO = '请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）';
+/** 放在 GitHub 上的 Skill 发新版本只改地址，用 ZIP 的换文件包 */
+function draftProblem(type: ResourceType, d: Draft): string {
+  if (type === 'prompt') return d.content.trim() ? '' : 'Prompt 正文还没填';
+  if (d.githubUrl !== undefined) return parseGithubUrl(d.githubUrl) ? '' : BAD_REPO;
+  return d.file ? packageProblem(d.file) ?? '' : 'Skill 的 ZIP 还没选';
 }
+/** 归类只看开头，后端也只读这么多 */
+const CLASSIFY_READS = 8000;
 async function toVersion(type: ResourceType, { file, image, kept, ...rest }: Draft): Promise<VersionInput> {
   const shot = image ? { exampleImage: await readImage(image) } : kept ? { exampleImage: 'keep' } : {};
   return { ...rest, ...shot, ...(type === 'skill' && file ? { package: await readPackage(file) } : {}) };
@@ -46,7 +51,6 @@ export function NewResource() {
   const [dragOver, setDragOver] = useState(false);
   const [githubUrl, setGithubUrl] = useState('');
   const [tags, setTags] = useState<string[]>([]);
-  const [aiState, setAiState] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [manualTags, setManualTags] = useState(false);
   const [paint, setPaint] = useState<Paint>(type === 'skill' ? 'sky' : 'yellow');
   const [manualPaint, setManualPaint] = useState(false);
@@ -61,16 +65,12 @@ export function NewResource() {
   const created = useRef(false);
   const autoFill = useRef({ title: '', summary: '' });
   const zipTurn = useRef(0);
-  const aiTimer = useRef<number>(0);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const segRef = useRef<HTMLDivElement>(null);
   const segBtns = useRef<(HTMLButtonElement | null)[]>([]);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
 
-  useEffect(() => () => {
-    zipTurn.current++;
-    window.clearTimeout(aiTimer.current);
-  }, []);
+  useEffect(() => () => { zipTurn.current++; }, []);
 
   const activeTypeIdx = type === 'skill' ? 1 : 0;
   useLayoutEffect(() => {
@@ -83,37 +83,38 @@ export function NewResource() {
   const parsedGh = parseGithubUrl(githubUrl);
   const vars = type === 'prompt' ? variablesOf(content) : [];
 
-  // 根据输入内容自动触发 AI 归类（手动微调后不再覆盖，除非点击「重新识别」）
-  const runAiTag = (force = false) => {
-    if (manualTags && !force) return;
-    window.clearTimeout(aiTimer.current);
-    const hasSignal = Boolean(
-      (type === 'prompt' ? content.trim() : (skillSource === 'zip' ? file : parsedGh)) || title.trim(),
-    );
-    if (!hasSignal || availableTags.length === 0) {
-      setAiState('idle');
-      if (!manualTags) setTags([]);
-      return;
-    }
-    setAiState('scanning');
-    const blob = `${title} ${summary} ${content} ${file?.name ?? ''} ${parsedGh?.display ?? ''}`;
-    aiTimer.current = window.setTimeout(() => {
-      const guessed = guessTags(blob, availableTags, type);
-      setTags(guessed);
-      if (!manualPaint) setPaint(smartPaintFor(guessed, type));
-      setAiState('done');
-    }, 420);
-  };
-
-  useEffect(() => {
-    runAiTag(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [type, skillSource, content, title, summary, file, githubUrl, availableTags.length]);
+  // 有内容可归类时给出它的特征；标题、介绍改了也重新归一次。手动选过标签就不再自动归，除非点「重新识别」
+  const source = type === 'prompt' ? content.trim() : skillSource === 'github' ? parsedGh?.url ?? '' : file ? `${file.name} ${file.size} ${file.lastModified}` : '';
+  const ai = useAutoTags({
+    signature: source && availableTags.length ? JSON.stringify([type, skillSource, source, title.trim(), summary.trim()]) : '',
+    off: manualTags,
+    input: async () => {
+      const about = { type, title: title.trim(), summary: summary.trim() };
+      if (type === 'prompt') return { ...about, content: content.trim().slice(0, CLASSIFY_READS) };
+      if (skillSource === 'github') return { ...about, repo: parsedGh!.display };
+      // 包里读不出 SKILL.md 也能归，只是只看得到文件名
+      const skill = await readDetails(file!).then(d => d.skill, () => '');
+      return { ...about, content: skill.slice(0, CLASSIFY_READS), files: zipInfo?.files ?? [file!.name] };
+    },
+    onTags: next => {
+      setTags(next);
+      if (!manualPaint) setPaint(smartPaintFor(next, type));
+    },
+  });
+  // 归完了，「正在归类」那句就不留着
+  useEffect(() => { if (ai.phase !== 'scanning') setProblem(p => (p === WAIT_TAGS ? '' : p)); }, [ai.phase]);
+  const chosen = tags.join('、');
+  const aiText = manualTags ? (chosen ? `已选标签：${chosen}` : '还没选标签')
+    : ai.phase === 'scanning' ? 'AI 正在识别归类…'
+      : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填$/, '')}，${chosen ? `先沿用：${chosen}` : '请自己选标签'}`
+        : ai.phase === 'done' ? (chosen ? `AI 已自动归类：${chosen}` : 'AI 没看出用途，请自己选标签')
+          : '输入内容后由 AI 自动识别归类';
+  const aiLook = manualTags ? 'done' : ai.phase === 'failed' ? 'idle' : ai.phase;
 
   const switchType = (next: ResourceType) => {
     setType(next);
     setProblem('');
-    if (!manualPaint) setPaint(next === 'skill' ? 'sky' : 'yellow');
+    if (!manualPaint) setPaint(smartPaintFor(manualTags ? tags : [], next));
   };
 
   const pickZip = async (get: () => Promise<File>) => {
@@ -162,7 +163,7 @@ export function NewResource() {
 
   const toggleTag = (t: string) => {
     setManualTags(true);
-    setAiState('done');
+    setProblem('');
     setTags(cur => {
       if (cur.includes(t)) return cur.filter(x => x !== t);
       if (cur.length >= MAX_TAGS) return cur;
@@ -179,31 +180,25 @@ export function NewResource() {
         const wrongPkg = packageProblem(file);
         if (wrongPkg) { setProblem(wrongPkg); return; }
       } else if (!parsedGh) {
-        setProblem('请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）');
+        setProblem(BAD_REPO);
         return;
       }
     }
     if (!title.trim()) { setProblem('标题还没填'); return; }
 
-    // GitHub Skill 形态的后端存储待二期接入：前端已完成完整校验与卡片预览形态，这里给清晰提示不发无效请求
-    if (type === 'skill' && skillSource === 'github') {
-      setProblem('GitHub 链接型 Skill 已完成前端形态，等待后端接口接入后即可直接发布；当前可切换「上传 ZIP 包」立即发布。');
-      return;
-    }
+    // 标签由 AI 归，也要人看过才上架：没归完先不发
+    if (!manualTags && ai.phase === 'scanning') { setProblem(WAIT_TAGS); return; }
 
     setProblem('');
-    const cleanTitle = title.trim();
-    const fallbackSummary = summary.trim()
-      || (type === 'prompt'
-        ? content.trim().replace(/\s+/g, ' ').slice(0, 80)
-        : (zipInfo?.description.trim().slice(0, 120) || `${cleanTitle} 工作流 Skill`));
-    const finalTags = tags.length > 0 ? tags : guessTags(`${cleanTitle} ${fallbackSummary} ${content}`, availableTags, type);
-
     void act(async () => {
-      const version: VersionInput = type === 'prompt'
-        ? { content: content.trim(), exampleInput: '', exampleOutput: content.trim().slice(0, 200), changelog: '' }
-        : { content: '', exampleInput: '', exampleOutput: '', changelog: '', package: await readPackage(file!) };
-      const made = await createResource(type, { title: cleanTitle, summary: fallbackSummary, tags: finalTags, original: false }, version);
+      const version: VersionInput = {
+        content: type === 'prompt' ? content.trim() : '', exampleInput: '', exampleOutput: '', changelog: '',
+        ...(type === 'prompt' ? {} : skillSource === 'github' ? { githubUrl: parsedGh!.url } : { package: await readPackage(file!) }),
+      };
+      const made = await createResource(type, {
+        title: title.trim(), summary: summary.trim(), tags, original: false, paint,
+        ...(!manualTags && ai.result ? { tagsTaskId: ai.result.taskId } : {}),
+      }, version);
       created.current = true;
       let done = '已发布，全员可见';
       try {
@@ -377,14 +372,18 @@ export function NewResource() {
                           setGithubUrl(v);
                           setProblem('');
                           const g = parseGithubUrl(v);
-                          if (g && !title.trim()) setTitle(g.repo);
+                          if (!g) return;
+                          // 仓库名是一个字一个字敲出来的，标题没手改过就一直跟着
+                          const last = autoFill.current.title;
+                          autoFill.current = { title: g.repo, summary: '' };
+                          setTitle(cur => (!cur.trim() || cur === last ? g.repo : cur));
                         }}
                       />
                     </div>
                     {parsedGh && (
                       <div className="v4-gh-parsed">
                         <span>已识别仓库：<code>{parsedGh.display}</code></span>
-                        <span>点击直达 GitHub 下载 ↗</span>
+                        <a href={parsedGh.url} target="_blank" rel="noreferrer">点击直达 GitHub 下载 ↗</a>
                       </div>
                     )}
                   </div>
@@ -428,23 +427,17 @@ export function NewResource() {
               </span>
               <div className="v4-ai-tag-box">
                 <div className="v4-ai-status-row">
-                  <span className={`v4-ai-pill ${aiState}`}>
+                  <span className={`v4-ai-pill ${aiLook}`} role="status" title={!manualTags && ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
                     <svg className="v4-ai-sparkle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z" />
                     </svg>
-                    <span>
-                      {aiState === 'scanning'
-                        ? 'AI 正在识别归类…'
-                        : aiState === 'done' && tags.length > 0
-                        ? `${manualTags ? '已选标签' : 'AI 已自动归类'}：${tags.join('、')}`
-                        : '输入内容后由 AI 自动识别归类'}
-                    </span>
+                    <span>{aiText}</span>
                   </span>
-                  {aiState !== 'idle' && (
+                  {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
                     <button
                       type="button"
                       className="v4-btn-retag"
-                      onClick={() => { setManualTags(false); runAiTag(true); }}
+                      onClick={() => { setManualTags(false); ai.again(); }}
                     >
                       重新识别
                     </button>
@@ -564,12 +557,12 @@ export function NewVersion() {
 }
 function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
   const { content, exampleInput, exampleOutput } = r.version;
-  const [draft, setDraft] = useState<Draft>({ ...NO_DRAFT, content, exampleInput, exampleOutput, kept: r.version.exampleImage ?? '' });
+  const [draft, setDraft] = useState<Draft>({ ...NO_DRAFT, content, exampleInput, exampleOutput, kept: r.version.exampleImage ?? '', ...(r.version.githubUrl ? { githubUrl: r.version.githubUrl } : {}) });
   const [problem, setProblem] = useState('');
   const { busy, act } = useAct();
   const navigate = useNavigate();
   const save = () => {
-    const wrong = draftProblem(r.type, draft, r.status === 'published');
+    const wrong = draftProblem(r.type, draft);
     setProblem(wrong);
     if (wrong) return;
     void act(async () => {
@@ -584,7 +577,12 @@ function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
       <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
     </>}>
       <p className="v4-hint">现在是第 {r.version.no} 版。{r.status === 'published' ? '保存后全员拿到的就是新版本，' : ''}旧版本会保留。</p>
-      {r.type === 'skill' && <PackagePicker file={draft.file} onPick={file => setDraft(d => ({ ...d, file }))} />}
+      {draft.githubUrl !== undefined && (
+        <Field label="GitHub 仓库地址" required>
+          {id => <input id={id} type="url" className="v4-input" maxLength={500} value={draft.githubUrl} onChange={e => setDraft({ ...draft, githubUrl: e.target.value })} />}
+        </Field>
+      )}
+      {r.type === 'skill' && draft.githubUrl === undefined && <PackagePicker file={draft.file} onPick={file => setDraft(d => ({ ...d, file }))} />}
       <VersionFields type={r.type} value={draft} onChange={setDraft} />
       <Field label="更新说明" hint="改了什么，方便别人判断要不要换新版">
         {id => <input id={id} className="v4-input" maxLength={500} value={draft.changelog} onChange={e => setDraft({ ...draft, changelog: e.target.value })} />}
@@ -637,7 +635,7 @@ export function InfoFields({ value, onChange, ofOthers }: { value: Info; onChang
       <Field label="标题" required>
         {id => <input id={id} className="v4-input" maxLength={100} value={value.title} onChange={e => onChange({ ...value, title: e.target.value })} />}
       </Field>
-      <Field label="一句话介绍" required hint="说清它帮人做成什么">
+      <Field label="一句话介绍" hint="可以不填；说清它帮人做成什么">
         {id => <input id={id} className="v4-input" maxLength={300} value={value.summary} onChange={e => onChange({ ...value, summary: e.target.value })} />}
       </Field>
       <div className="v4-field" role="group" aria-label="用途标签">
@@ -679,7 +677,7 @@ function VersionFields({ type, value, onChange, onTags }: { type: ResourceType; 
         <AiAssist<{ variables: VariableIdea[] }> key="ai-p" feature="prompt_vars" label="让 AI 找出该变成空格的地方" disabled={!value.content.trim()} input={async () => ({ content: value.content })}>
           {({ variables }, task, close) => <VariableIdeas ideas={variables} content={value.content} close={close} onUse={content => { onChange({ ...value, content, aiTaskId: task.id }); close(); }} />}
         </AiAssist>
-      ) : (
+      ) : value.githubUrl === undefined && (
         <AiAssist<{ usage: string; tags: string[] }> key="ai-s" feature="skill_info" label="让 AI 起草使用说明和标签" disabled={!value.file}
           input={async () => ({ ...(await readDetails(value.file!)), files: (await readSkill(value.file!)).files })}>
           {({ usage, tags }, task, close) => (
@@ -695,7 +693,7 @@ function VersionFields({ type, value, onChange, onTags }: { type: ResourceType; 
         </AiAssist>
       )}
       <Field label="效果样例：输入" hint="可以不填">{area('exampleInput', 3, 5000)}</Field>
-      <Field label="效果样例：输出" hint={type === 'prompt' ? '文字和截图至少有一样才能发布，别人先看效果再决定用不用' : '可以不填'}>{area('exampleOutput', 6, 20000)}</Field>
+      <Field label="效果样例：输出" hint="可以不填；有的话别人先看效果再决定用不用">{area('exampleOutput', 6, 20000)}</Field>
       <ShotPicker image={value.image} kept={value.kept} onChange={(image, kept) => onChange({ ...value, image, kept })} />
     </>
   );

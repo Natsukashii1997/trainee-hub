@@ -9,20 +9,23 @@ import Share from './Share';
 
 const make = (over: Partial<ResourceSummary> = {}): ResourceSummary => ({
   id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
-  publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', exampleImage: null, fillable: false, helpCount: 3,
+  publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', exampleImage: null, fillable: false, helpCount: 3, useCount: 0, paint: null, excerpt: '', packageName: null, packageSize: null, githubUrl: null,
   isOwner: false, byMe: false, canManage: false, ...over,
 });
 
 let store: ResourceSummary[];
 let calls: string[];
+/** 服务端说我收藏了几个，可以比这一页里的多 */
+let favorites: number;
 
 beforeEach(() => {
   store = [];
   calls = [];
+  favorites = 0;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const path = decodeURIComponent(input.replace('/api/v4', ''));
     calls.push(`${init?.method ?? 'GET'} ${path}`);
-    if (path.startsWith('/resources')) return new Response(JSON.stringify({ resources: store, total: store.length }));
+    if (path.startsWith('/resources')) return new Response(JSON.stringify({ resources: path.includes('fav=1') ? store.filter(r => r.favorited) : store, total: path.includes('fav=1') ? favorites : store.length, favorites }));
     if (path === '/tags') return new Response(JSON.stringify({ tags: ['写作与表达', '数据处理'] }));
     if (path === '/me') return new Response(JSON.stringify({ me: { id: 'm', name: '林夏', avatarUrl: null, isAdmin: false } }));
     return new Response(JSON.stringify({ ok: true }));
@@ -57,11 +60,12 @@ describe('分享页', () => {
   });
 
   test('卡片：Prompt 带引号文摘、Skill 工具铭牌、不显示上传人、只留 AI 标签与一体取用计数', async () => {
-    store = [make({ fillable: true }), make({ id: 'r2', type: 'skill', title: '数据清洗包', summary: '丢进表格自动清洗', example: '', tags: ['数据处理'], helpCount: 5 })];
+    store = [make({ fillable: true, useCount: 7, paint: 'violet' }), make({ id: 'r2', type: 'skill', title: '数据清洗包', summary: '丢进表格自动清洗', example: '', tags: ['数据处理'], useCount: 5, packageName: 'clean-v2.zip', packageSize: 20480 })];
     open();
     const [prompt, skill] = await screen.findAllByRole('article');
     expect(within(prompt).getByRole('link', { name: '周报助手' }).getAttribute('href')).toBe('/v4/share/r1');
-    expect(within(prompt).getByRole('button', { name: '复制「周报助手」' }).textContent).toContain('3');
+    expect(within(prompt).getByRole('button', { name: '复制「周报助手」' }).textContent).toContain('7');
+    expect(prompt.dataset.paint).toBe('violet');
     expect(prompt.querySelector('.v4-tile-quote')?.textContent).toBe('“');
     expect(prompt.textContent).toContain('样例开头');
     expect(prompt.textContent).toContain('写作与表达');
@@ -69,6 +73,8 @@ describe('分享页', () => {
 
     expect(within(skill).getByRole('link', { name: '数据清洗包' }).getAttribute('href')).toBe('/v4/share/r2');
     expect(within(skill).getByRole('button', { name: '下载「数据清洗包」' }).textContent).toContain('5');
+    expect(skill.textContent).toContain('clean-v2.zip');
+    expect(skill.textContent).toContain('20 KB');
     expect(skill.textContent).toContain('丢进表格自动清洗');
     expect(skill.textContent).toContain('数据处理');
     expect(skill.textContent).not.toContain('林夏');
@@ -78,14 +84,34 @@ describe('分享页', () => {
     expect(calls).toContain('PUT /favorites/r1');
   });
 
-  test('我的收藏筛选只展示已收藏卡片', async () => {
+  test('GitHub 上的 Skill：点「去下载」开仓库并记一次取用，记上了数字才加一（#158）', async () => {
+    store = [make({ id: 'r2', type: 'skill', title: '超能力', example: '', useCount: 9, githubUrl: 'https://github.com/obra/superpowers' })];
+    open();
+    const card = await screen.findByRole('article');
+    expect(card.textContent).toContain('obra/superpowers');
+    const go = within(card).getByRole('link', { name: '前往 GitHub 下载「超能力」' });
+    expect(go.getAttribute('href')).toBe('https://github.com/obra/superpowers');
+    fireEvent.click(go);
+    await waitFor(() => expect(go.textContent).toContain('10'));
+    expect(calls).toContain('POST /resources/r2/use');
+  });
+
+  test('我的收藏由服务端筛，数量是全部收藏；取消收藏当场拿掉（#158）', async () => {
+    favorites = 60;
     store = [make({ id: 'r1', title: '已藏Prompt', favorited: true }), make({ id: 'r2', title: '未藏Skill', type: 'skill', favorited: false })];
     open();
     await screen.findAllByRole('article');
-    fireEvent.click(screen.getByRole('button', { name: /我的收藏/ }));
-    expect(screen.getAllByRole('article')).toHaveLength(1);
+    const button = screen.getByRole('button', { name: /我的收藏/ });
+    expect(button.textContent).toContain('60');
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1));
+    expect(calls).toContain('GET /resources?fav=1');
     expect(screen.getByRole('link', { name: '已藏Prompt' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: '未藏Skill' })).toBeNull();
+    expect(screen.getByText('60 篇已收藏')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '收藏「已藏Prompt」' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: '已藏Prompt' })).toBeNull());
+    expect(button.textContent).toContain('59');
   });
 });
 

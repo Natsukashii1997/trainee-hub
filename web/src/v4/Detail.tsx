@@ -32,10 +32,11 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
         {r.original && <span className="v4-badge">原创</span>}
       </div>
       <h1 className="v4-h1">{r.title}</h1>
-      <p className="v4-lead">{r.summary}</p>
+      {r.summary && <p className="v4-lead">{r.summary}</p>}
       <p className="v4-hint">
         {[r.authorName, r.publishedAt ? `${fmtFull(r.publishedAt)} 上架` : '', ...r.tags].filter(Boolean).join(' · ')}
       </p>
+      {r.tagsAi && <p className="v4-hint v4-ai">用途标签由 AI 归类：{traceText(r.tagsAi)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
       {r.unpublished && (
         <p className="v4-alert">
           {r.unpublished.by} 在 {fmtCn(r.unpublished.at)}下架了它{r.unpublished.reason ? `，原因：${r.unpublished.reason}` : '，没写原因'}。其他成员现在看不到。{r.unpublished.byAuthor && !r.canManage ? '这是原作者撤下的，只有原作者能恢复。' : ''}
@@ -90,6 +91,14 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
               <ul>{v.package.files.map(f => <li key={f}>{f}</li>)}</ul>
             </details>
           )}
+        </section>
+      )}
+
+      {v.githubUrl && (
+        <section className="v4-section" aria-label="GitHub 仓库">
+          <h2 className="v4-h2">GitHub 仓库</h2>
+          <p><a className="v4-link" href={v.githubUrl} target="_blank" rel="noreferrer">{v.githubUrl.replace('https://github.com/', '')}</a></p>
+          <p className="v4-hint">平台只存地址，不检查仓库里的内容，用之前自己看一眼。</p>
         </section>
       )}
 

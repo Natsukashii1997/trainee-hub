@@ -55,9 +55,7 @@ function Decide({ capture: c, onDone, onClose }: { capture: Capture; onDone: () 
     const wrong = existing ? ''
       : !info.title.trim() ? (faq ? '问题还没填' : '标题还没填')
         : !faq && info.title.trim().length > 100 ? '标题最多 100 个字'
-          : !faq && !info.summary.trim() ? '一句话介绍还没填'
-            : !content.trim() ? (faq ? '答案还没填' : '正文还没填')
-              : publish && !exampleOutput.trim() ? '上架要有效果样例；还没有的话先存草稿' : '';
+          : !content.trim() ? (faq ? '答案还没填' : '正文还没填') : '';
     setProblem(wrong);
     if (wrong) return;
     void act(async () => {
@@ -96,7 +94,7 @@ function Decide({ capture: c, onDone, onClose }: { capture: Capture; onDone: () 
             {id => <textarea id={id} className="v4-input" rows={8} maxLength={faq ? 20000 : 50000} value={content} onChange={e => setContent(e.target.value)} />}
           </Field>
           {shareable && (
-            <Field label="效果样例" hint="上架必须有，别人先看效果再决定用不用">
+            <Field label="效果样例" hint="可以不填；有的话别人先看效果再决定用不用">
               {id => <textarea id={id} className="v4-input" rows={5} maxLength={20000} value={exampleOutput} onChange={e => setExample(e.target.value)} />}
             </Field>
           )}

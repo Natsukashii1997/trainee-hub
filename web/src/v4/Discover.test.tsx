@@ -19,10 +19,10 @@ function open(...replies: object[]) {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-test('显示精选、今日总数和 AIHOT 来源；更新成功时不出提示', async () => {
+test('显示精选、总数和 AIHOT 来源；更新成功时不出提示', async () => {
   open({ selected: { data: [item], checkedAt: at, failed: false } });
   expect((await screen.findByRole('link', { name: '一条资讯' })).getAttribute('href')).toBe(item.aihot);
-  expect(screen.getByText('今日 1 篇精选')).toBeTruthy();
+  expect(screen.getByText('1 篇精选')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'AIHOT' }).getAttribute('href')).toBe('https://aihot.news');
   expect(screen.queryByText(/没更新成功/)).toBeNull();
 });

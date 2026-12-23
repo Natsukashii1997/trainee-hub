@@ -1,12 +1,15 @@
-// 分享页卡片的封面、色板、GitHub 解析与 AI 标签辅助（issue #140）
-import type { ResourceSummary, ResourceType } from './api';
+// 分享页卡片的封面、色板、GitHub 地址解析（issue #140、#158）
+import { type Paint, PAINTS, type ResourceSummary, type ResourceType } from './api';
 
-/** 封面上放什么字：效果样例优先，没有就放介绍。去掉 Markdown 的标题号、加粗、反引号，留下换行 */
-export function coverText(r: Pick<ResourceSummary, 'example' | 'summary'>): string {
-  const text = (r.example.trim() ? r.example : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n{3,}/g, '\n\n').trim();
+/** 封面上放什么字：效果样例优先，没有就放 Prompt 正文的开头，都没有就放介绍。去掉 Markdown 的标题号、加粗、反引号，留下换行 */
+export function coverText(r: Pick<ResourceSummary, 'example' | 'excerpt' | 'summary'>): string {
+  const from = r.example.trim() ? r.example : r.excerpt;
+  const text = (from.trim() ? from : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n{3,}/g, '\n\n').trim();
   // 服务端只给开头 200 字，后面还有就说明一下
-  return r.example.length >= 200 ? `${text}…` : text;
+  return from.length >= EXCERPT ? `${text}…` : text;
 }
+/** 服务端给的样例、正文开头最多这么多字 */
+export const EXCERPT = 200;
 
 export type CoverSize = 'xl' | 'l' | 'm' | 's';
 /** 字越少字号越大；汉字算 1，英文和数字算半个，每换一行按多占半行算 */
@@ -28,9 +31,6 @@ export function promptStyleOf(text: string): PromptStyle {
 }
 
 /** 底色取自 v4 的主色、深墨色和点阵四色（2 深锚点 + 4 清透粉彩），样式在 pages.css 的 .v4-tile[data-paint] */
-export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow'] as const;
-export type Paint = (typeof PAINTS)[number];
-
 export const PAINT_META: { id: Paint; name: string; dot: string }[] = [
   { id: 'yellow', name: '暖阳柔米', dot: '#f8eab9' },
   { id: 'blue', name: '晴空蓝', dot: '#0070e0' },
@@ -40,11 +40,14 @@ export const PAINT_META: { id: Paint; name: string; dot: string }[] = [
   { id: 'green', name: '嫩芽浅绿', dot: '#def2cd' },
 ];
 
-/** 按编号定颜色；和前面三张不重复，避免相邻撞色 */
-export function paintsOf(ids: (string | null)[]): Paint[] {
+/** 上传的人选过底色就用选的；没选过的（以前上传的）按编号定，和前面三张不重复，避免相邻撞色 */
+export function paintsOf(cards: { id: string; paint: Paint | null }[]): Paint[] {
   const used: number[] = [];
-  return ids.map(id => {
-    if (id === null) return PAINTS[0];
+  return cards.map(({ id, paint }) => {
+    if (paint) {
+      used.push(PAINTS.indexOf(paint));
+      return paint;
+    }
     let at = [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PAINTS.length;
     while (used.slice(-3).includes(at)) at = (at + 1) % PAINTS.length;
     used.push(at);
@@ -52,41 +55,28 @@ export function paintsOf(ids: (string | null)[]): Paint[] {
   });
 }
 
-export interface GithubRepo { owner: string; repo: string; display: string; url: string }
-/** 从 GitHub 链接解析 owner/repo */
+export interface GithubRepo { repo: string; display: string; url: string }
+/** 站内功能页，不是仓库 */
+const NOT_OWNER = new Set(['about', 'apps', 'collections', 'enterprise', 'explore', 'features', 'login', 'marketplace', 'notifications', 'orgs', 'pricing', 'search', 'settings', 'sponsors', 'topics', 'trending', 'users']);
+/** 只认 github.com 的仓库地址；和后端 server/src/v4/github.ts 是同一套规则，存下来的以后端整理的为准 */
 export function parseGithubUrl(raw: string): GithubRepo | null {
-  const m = raw.trim().match(/github\.com\/([^/\s#?]+)\/([^/\s#?]+)/i);
-  if (!m) return null;
-  const owner = m[1];
-  const repo = m[2].replace(/\.git$/, '');
-  const trimmed = raw.trim();
-  return { owner, repo, display: `${owner}/${repo}`, url: /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}` };
+  const s = raw.trim();
+  let u: URL;
+  try {
+    u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  if (!/^(www\.)?github\.com$/.test(u.hostname) || u.port || u.username || u.password) return null;
+  const [owner = '', name = '', kind, ...rest] = u.pathname.split('/').filter(Boolean);
+  const repo = name.replace(/\.git$/, '');
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) || NOT_OWNER.has(owner.toLowerCase()) || !/^[\w.-]{1,100}$/.test(repo) || /^\.+$/.test(repo)) return null;
+  const inside = (kind === 'tree' || kind === 'blob') && rest.length ? `/${[kind, ...rest].join('/')}` : '';
+  const url = `https://github.com/${owner}/${repo}${inside}`;
+  return url.length <= 500 ? { repo, display: `${owner}/${repo}`, url } : null;
 }
 
-const TAG_KEYWORDS: Record<string, string[]> = {
-  '写作与表达': ['周报', '邮件', '写作', '润色', '发言', '文案', '汇报', '挑刺', '纪要', '总结', '表达', '老板'],
-  '调研与分析': ['竞品', '调研', '访谈', '分析', '报告', '洞察', '行业', '拆解', '提纲', '用户', '研究'],
-  '数据处理': ['数据', 'excel', 'sql', '表格', '透视', '坪效', '同比', '环比', '统计', 'csv', 'pivot', '月报', '清洗'],
-  '产品与设计': ['prd', '产品', '设计', '需求', '原型', 'ui', '交互', '体验', '评审', '验收', '海报'],
-  '编程与开发': ['代码', '编程', '开发', 'skill', 'github', 'agent', '前端', 'python', 'bug', '重构', 'api', 'review', 'claude'],
-  '销售与营销': ['客户', '销售', '拜访', '营销', '转化', '成交', '方案', '增长', '获客', '话术'],
-  '办公与自动化': ['会议', '纪要', '自动化', '工作流', '飞书', '日程', '待办', '效率', '文档', '整理', 'weekly'],
-  '日常与趣味': ['食谱', '旅游', '电影', '读书', '运动', '日常', '生活', '学习', '英语', '健身', '冰箱'],
-};
-
-/** 按标题和内容自动归类匹配的用途标签（仅从当前可用标签中挑选） */
-export function guessTags(text: string, available: string[], type: ResourceType): string[] {
-  const blob = text.trim().toLowerCase();
-  if (blob.length < 2 || available.length === 0) return [];
-  const scored = available.map(name => {
-    const kw = TAG_KEYWORDS[name] ?? [name.toLowerCase()];
-    return { name, score: kw.reduce((s, k) => s + (blob.includes(k) ? 1 : 0), 0) };
-  }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
-  if (scored.length > 0) return scored.slice(0, 2).map(x => x.name);
-  const fallback = type === 'skill' ? '办公与自动化' : '写作与表达';
-  return available.includes(fallback) ? [fallback] : [available[0]];
-}
-
+/** 没手动选底色时，跟着第一个用途标签走 */
 const TAG_PAINT: Record<string, Paint> = {
   '写作与表达': 'yellow',
   '调研与分析': 'ink',

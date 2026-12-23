@@ -21,7 +21,7 @@ let copied: string[];
 
 const make = (over: Partial<ResourceDetail> = {}): ResourceDetail => ({
   id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
-  publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', fillable: false, helpCount: 0,
+  publishedAt: '2026-12-20T02:00:00Z', updatedAt: '2026-12-20T02:00:00Z', favorited: false, example: '样例开头', fillable: false, helpCount: 0, useCount: 0, paint: null, excerpt: '', packageName: null, packageSize: null, githubUrl: null,
   help: { people: 0, week: { people: 0, noted: 0 }, mine: null, notes: [] }, isOwner: false, byMe: false, canManage: false, collected: null,
   version: { no: 1, content: '正文第一版', exampleInput: '', exampleOutput: '样例全文', changelog: '', createdAt: '2026-12-20T02:00:00Z', package: null },
   versions: [{ no: 1, changelog: '', createdAt: '2026-12-20T02:00:00Z' }], unpublished: null, ...over,
@@ -38,8 +38,9 @@ function backend({ method, path, body }: Call): Reply {
     const q = new URLSearchParams(query);
     const hit = store.filter(r => r.status === 'published' && (!q.get('type') || r.type === q.get('type')) && (!q.get('q') || r.title.includes(q.get('q')!)));
     const from = Number(q.get('offset') ?? 0);
-    return { body: { resources: hit.slice(from, from + 50), total: hit.length } };
+    return { body: { resources: hit.slice(from, from + 50), total: hit.length, favorites: hit.filter(r => r.favorited).length } };
   }
+  if (route === '/ai/tasks') return { status: 503, body: { error: 'AI 助手不在线。可以先自己填' } };
   if (route === '/tags') return { body: { tags: ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发'] } };
   if (route === '/admin/tags') return { body: { tags: [] } };
   if (route === '/admin/knowledge') return { body: { configured: false, running: false, cards: 0, last: null } };
@@ -320,9 +321,15 @@ describe('上传', () => {
     expect(screen.getByRole('alert').textContent).toBe('标题还没填');
     expect(sent('POST', '/resources')).toHaveLength(0);
     type(/^标题/, '竞品速览');
+    // 还在归类时先不发；AI 助手不在线就说明，标签可以空着
+    click('发布分享');
+    expect(screen.getByRole('alert').textContent).toMatch(/AI 正在归类/);
+    expect(sent('POST', '/resources')).toHaveLength(0);
+    expect(await screen.findByText('AI 助手不在线，请自己选标签')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     click('发布分享');
     expect(await screen.findByText('已发布，全员可见')).toBeTruthy();
-    expect(sent('POST', '/resources')[0].body.summary).toBe('分析{{竞品}}');
+    expect(sent('POST', '/resources')[0].body).toMatchObject({ summary: '', tags: [], exampleOutput: '' });
     expect(sent('POST', '/resources/r9/publish')).toHaveLength(1);
   });
 
@@ -331,10 +338,11 @@ describe('上传', () => {
     await screen.findByRole('heading', { name: '上传分享' });
     fill();
     fireEvent.click(await screen.findByRole('button', { name: '调研与分析' }));
+    click('色卡：云雾丁香');
     click('发布分享');
     expect(await screen.findByText('已发布，全员可见')).toBeTruthy();
     expect(sent('POST', '/resources')[0].body).toEqual({
-      type: 'prompt', title: '竞品速览', summary: '十分钟看懂竞品', tags: ['调研与分析'], original: false, content: '分析{{竞品}}', exampleInput: '', exampleOutput: '分析{{竞品}}', changelog: '',
+      type: 'prompt', title: '竞品速览', summary: '十分钟看懂竞品', tags: ['调研与分析'], original: false, paint: 'violet', content: '分析{{竞品}}', exampleInput: '', exampleOutput: '', changelog: '',
     });
     expect(store[0].status).toBe('published');
   });
@@ -344,6 +352,7 @@ describe('上传', () => {
     open('/v4/share/new');
     await screen.findByRole('heading', { name: '上传分享' });
     fill();
+    fireEvent.click(await screen.findByRole('button', { name: '写作与表达' }));
     click('发布分享');
     expect(await screen.findByText('已存成草稿，但没上架成功：上架失败')).toBeTruthy();
     const left = screen.queryByRole('button', { name: '发布分享' });
@@ -358,6 +367,7 @@ describe('上传', () => {
     await screen.findByRole('heading', { name: '上传分享' });
     await screen.findByRole('button', { name: '写作与表达' });
     fill();
+    click('写作与表达');
     me = null;
     click('发布分享');
     expect(await screen.findByText(/登录已过期/)).toBeTruthy();
@@ -374,6 +384,7 @@ describe('上传', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     type(/^标题/, '周报');
     type(/^一句话介绍/, '写周报');
+    click('数据处理');
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
     expect(sent('POST', '/resources')[0].body.package).toEqual({ name: '周报.zip', data: btoa('PK-test') });
@@ -383,6 +394,100 @@ describe('上传', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'GitHub 地址' }));
     type('GitHub 仓库地址', 'https://github.com/vercel-labs/agent-skills');
     expect(await screen.findByText('vercel-labs/agent-skills', { selector: 'code' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /点击直达 GitHub 下载/ }).getAttribute('href')).toBe('https://github.com/vercel-labs/agent-skills');
+    // 标题跟着仓库名走，手改过就不动
+    type('GitHub 仓库地址', 'https://github.com/obra/superpowers.git');
+    expect((screen.getByLabelText(/^标题/) as HTMLInputElement).value).toBe('superpowers');
+    click('编程与开发');
+    click('发布分享');
+    await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(2));
+    expect(sent('POST', '/resources')[1].body).toMatchObject({ type: 'skill', title: 'superpowers', githubUrl: 'https://github.com/obra/superpowers', tags: ['编程与开发'] });
+    expect(sent('POST', '/resources')[1].body.package).toBeUndefined();
+  });
+});
+
+describe('用途标签由 AI 归类（issue #158）', () => {
+  const trace = { executor: 'claude', wanted: 'claude', model: 'claude-x', handover: '', at: '2026-12-24T02:00:00Z' };
+  /** 每次排的任务要归的内容；answers 里有才算做完 */
+  let asked: string[];
+  let answers: Record<string, string[]>;
+  beforeEach(() => {
+    asked = [];
+    answers = {};
+    override = c => {
+      if (c.path === '/ai/tasks') { asked.push(String(c.body.content)); return { status: 201, body: { id: `t${asked.length - 1}` } }; }
+      const id = c.path.match(/^\/ai\/tasks\/t(\d)$/)?.[1];
+      if (!id) return undefined;
+      const tags = answers[asked[Number(id)]];
+      return { body: { task: tags ? { id: `t${id}`, status: 'done', error: '', result: { tags }, trace } : { id: `t${id}`, status: 'running', error: '', result: null, trace } } };
+    };
+  });
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+  test('归好的标签自己选上，底色跟着走，发布时带上是哪次归的；点「重新识别」再问一次', async () => {
+    answers = { 做周报: ['数据处理', '写作与表达'] };
+    open('/v4/share/new');
+    await screen.findByRole('button', { name: '数据处理' });
+    type(/^Prompt 内容/, '做周报');
+    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
+    expect(pressed('数据处理')).toBe('true');
+    expect(pressed('色卡：冰川雾蓝')).toBe('true');
+    click('重新识别');
+    await waitFor(() => expect(asked).toEqual(['做周报', '做周报']));
+    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
+    type(/^标题/, '周报');
+    await waitFor(() => expect(asked).toHaveLength(3));
+    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
+    click('发布分享');
+    await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
+    expect(sent('POST', '/resources')[0].body).toMatchObject({ tags: ['数据处理', '写作与表达'], tagsTaskId: 't2', paint: 'sky' });
+  });
+
+  test('内容改了，旧内容迟到的结果不算；自己选了标签，AI 不再改，发布也不算 AI 归的', async () => {
+    open('/v4/share/new');
+    await screen.findByRole('button', { name: '数据处理' });
+    type(/^Prompt 内容/, '旧内容');
+    await waitFor(() => expect(asked).toEqual(['旧内容']));
+    type(/^Prompt 内容/, '新内容');
+    answers = { 旧内容: ['数据处理'], 新内容: ['产品与设计'] };
+    expect(await screen.findByText('AI 已自动归类：产品与设计')).toBeTruthy();
+    expect(pressed('数据处理')).toBe('false');
+    click('写作与表达');
+    expect(screen.getByText('已选标签：产品与设计、写作与表达')).toBeTruthy();
+    type(/^标题/, '标题');
+    click('发布分享');
+    await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
+    expect(sent('POST', '/resources')[0].body.tagsTaskId).toBeUndefined();
+    expect(asked).toHaveLength(2);
+  });
+});
+
+describe('放在 GitHub 上的 Skill（issue #158）', () => {
+  const githubUrl = 'https://github.com/obra/superpowers';
+  const skill = () => make({ type: 'skill', title: '超能力', githubUrl, isOwner: true, canManage: true, tagsAi: { executor: 'claude', wanted: 'claude', model: 'claude-x', handover: '', at: '2026-12-24T02:00:00Z' }, version: { ...make().version, content: '', exampleOutput: '', githubUrl } });
+
+  test('详情页：按钮去仓库并记一次取用；写明标签是 AI 归的', async () => {
+    store = [skill()];
+    open('/v4/share/r1');
+    const go = await screen.findByRole('link', { name: '前往 GitHub 下载「超能力」' });
+    expect(go.getAttribute('href')).toBe(githubUrl);
+    fireEvent.click(go);
+    await waitFor(() => expect(sent('POST', '/resources/r1/use')[0].body).toEqual({ method: 'github' }));
+    expect(within(screen.getByRole('region', { name: 'GitHub 仓库' })).getByRole('link').getAttribute('href')).toBe(githubUrl);
+    expect(screen.getByText(/用途标签由 AI 归类：Claude（claude-x）/)).toBeTruthy();
+  });
+
+  test('发新版本：改的是地址，不要求 ZIP；地址不对当场说明', async () => {
+    store = [skill()];
+    open('/v4/share/r1/version');
+    const box = await screen.findByLabelText(/^GitHub 仓库地址/);
+    expect(screen.queryByLabelText('选择 Skill 的 ZIP')).toBeNull();
+    fireEvent.change(box, { target: { value: 'https://evil.com/a/b' } });
+    click('保存新版本');
+    expect(screen.getByRole('alert').textContent).toContain('有效的 GitHub 仓库地址');
+    fireEvent.change(box, { target: { value: `${githubUrl}/tree/main/skills` } });
+    click('保存新版本');
+    await waitFor(() => expect(sent('POST', '/resources/r1/versions')[0].body).toMatchObject({ githubUrl: `${githubUrl}/tree/main/skills` }));
   });
 });
 
@@ -596,7 +701,7 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
 
   test('管理页 AI 接入：看得到两家状态；换默认、单独指定、设备用都马上存', async () => {
     me = ZHOU;
-    const view = { byDefault: 'codex', executors: [{ id: 'claude', problem: '没有登录', checkedAt: trace.at }, { id: 'codex', problem: '', checkedAt: trace.at }], features: [{ id: 'skill_info', executor: null, backup: null }, { id: 'prompt_vars', executor: null, backup: null }] };
+    const view = { byDefault: 'codex', executors: [{ id: 'claude', problem: '没有登录', checkedAt: trace.at }, { id: 'codex', problem: '', checkedAt: trace.at }], features: [{ id: 'skill_info', executor: null, backup: null }, { id: 'prompt_vars', executor: null, backup: null }, { id: 'classify', executor: null, backup: null }] };
     override = c => {
       if (c.path !== '/admin/ai') return undefined;
       if (c.method === 'PUT') { if (c.body.feature === 'default') view.byDefault = String(c.body.executor); else Object.assign(view.features.find(f => f.id === c.body.feature)!, c.body); }
@@ -607,6 +712,7 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
     expect(await within(box).findByText(/Claude：没有登录/)).toBeTruthy();
     fireEvent.click(within(box).getByRole('button', { name: 'Claude' }));
     await waitFor(() => expect(within(box).getByRole('button', { name: 'Claude' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(within(box).getByLabelText('「用途标签归类」的执行方')).toBeTruthy();
     const backup = within(box).getByLabelText('「Prompt 变量建议」的备用执行方') as HTMLSelectElement;
     expect([...backup.options].map(o => o.text)).toEqual(['不设', 'Codex']);
     fireEvent.change(backup, { target: { value: 'codex' } });
@@ -880,21 +986,22 @@ describe('从飞书收录（issue #128）', () => {
     };
   });
 
-  test('改好再确认并上架：没样例先拦住；写明由谁提取、署谁的名', async () => {
+  test('改好再确认并上架：样例和介绍可以不填；写明由谁提取、署谁的名', async () => {
     open('/v4/me?tab=captures');
     expect((await screen.findByText(/许诺说的/)).textContent).toBe('许诺说的 · 由 亚古兽、gpt 提取于 12.21 10:30 · 飞书原消息');
     click('处理「周报提示词」');
     expect(screen.queryByLabelText('这是我原创的')).toBeNull();
     expect(screen.getByText('上架后署名 许诺，对方可以随时撤下。')).toBeTruthy();
+    type(/^标题/, '');
     click('确认并上架');
-    expect(screen.getByRole('alert').textContent).toBe('上架要有效果样例；还没有的话先存草稿');
+    expect(screen.getByRole('alert').textContent).toBe('标题还没填');
     expect(sent('POST', '/captures/c1/confirm')).toHaveLength(0);
     type(/^正文/, '改过的正文');
-    type('效果样例', '本周完成三件事');
+    type(/^标题/, '周报提示词');
     fireEvent.click(await screen.findByRole('button', { name: '写作与表达' }));
     click('确认并上架');
     await waitFor(() => expect(where()).toBe('/v4/share/r7'));
-    expect(sent('POST', '/captures/c1/confirm')[0].body).toEqual({ destination: 'share', title: '周报提示词', summary: '三句话写周报', tags: ['写作与表达'], content: '改过的正文', exampleOutput: '本周完成三件事' });
+    expect(sent('POST', '/captures/c1/confirm')[0].body).toEqual({ destination: 'share', title: '周报提示词', summary: '三句话写周报', tags: ['写作与表达'], content: '改过的正文', exampleOutput: '' });
     expect(store[0].status).toBe('published');
   });
 
