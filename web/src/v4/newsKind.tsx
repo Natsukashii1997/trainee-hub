@@ -37,17 +37,24 @@ const LEADS = '与和及在对从以将被让向把为用或并可已由给比�
 /** 单个字里只有这些后面能断行，其余的（超、约、首、与……）跟着后一个词 */
 const TAILS = '的了等后前中上下时';
 
+/** 每个词从第几个字开始；浏览器不会分词就返回 null */
+function wordStarts(t: string): Set<number> | null {
+  if (!('Segmenter' in Intl)) return null;
+  const starts = new Set([...new Intl.Segmenter('zh', { granularity: 'word' }).segment(t)].map(x => x.index));
+  for (const w of WHOLE) for (let at = t.indexOf(w); at >= 0; at = t.indexOf(w, at + 1)) for (let k = 1; k < w.length; k++) starts.delete(at + k);
+  return starts;
+}
+
 /** 标题能断行的地方：只在词和词之间，标点跟着前面的词。拼起来就是原文；浏览器不会分词就整段返回 */
 export function phrases(text: string): string[] {
   const t = keepModelNbsp(text);
-  if (!('Segmenter' in Intl)) return [t];
-  const inside = new Set<number>();
-  for (const w of WHOLE) for (let at = t.indexOf(w); at >= 0; at = t.indexOf(w, at + 1)) for (let k = 1; k < w.length; k++) inside.add(at + k);
+  const starts = wordStarts(t);
+  if (!starts) return [t];
   const parts = [''];
   let prev = '';
   for (const { segment, index } of new Intl.Segmenter('zh', { granularity: 'word' }).segment(t)) {
     const single = (x: string, ok: string) => x.length === 1 && CJK.test(x) && !ok.includes(x);
-    const canBreak = prev && !inside.has(index) && (CJK.test(segment) || CJK.test(prev) || /[，：；。！？、]$/.test(prev))
+    const canBreak = prev && starts.has(index) && (CJK.test(segment) || CJK.test(prev) || /[，：；。！？、]$/.test(prev))
       && !/^[，。：、；！？）》」”%\s]/.test(segment) && !/[（《「“\s]$/.test(prev)
       && !single(segment, LEADS) && !single(prev, TAILS);
     if (canBreak) parts.push(segment);
@@ -65,14 +72,17 @@ export interface Headline { before: string; key: string; after: string }
 
 /** 开头的「谁」：一个机构或人名，可以带「团队」「员工」这类称呼 */
 const WHO = "[\\u4e00-\\u9fff]{0,6}\\s?[A-Za-z0-9 .&'’()\\-\\u00a0]{0,40}(?:团队|员工|作者|官方|研究员|物理学家 [A-Za-z ]+)?\\s?";
-/** 转述类的在前：长的先认，「报告称」不会只认成「报告」 */
-const SAYS = '报告称|论文指出|数据显示|介绍|报告揭示|报告揭露|报告显示|研究发现|研究调查|前线复盘|转述|转评|转发|讲解|解读|解析|详解|分析|研究|调查|发现|实测|总结|通报|分享|透露|披露|指出|表示|警告|预测|谈|称';
-const DOES = '宣布成立|宣布推出|宣布|发布|推出|上线|开源|新增|改进|提议|支持|实现';
-/** 动词后面接着这些就不是「谁做了什么」：研究人员、研究院、发布会、开源模型是一个词，「发布两个月」「发布后」说的是时间 */
-const NOT_VERB = '(?!人员|员|院|者|会|率|师|商|室|团队|机构|成果|结果|显示|表明|模型|项目(?!间)|社区|所(?!有)|生(?![成产物])'
+/** 说话类：后面接什么都是说的内容。长的先认，「报告称」不会只认成「报告」 */
+const TELLS = '报告称|论文指出|数据显示|报告揭示|报告揭露|报告显示|研究发现|研究调查|前线复盘|转述|转评|转发|透露|披露|指出|表示|警告|预测|谈及|谈到|谈|称';
+const SAYS = '介绍|讲解|解读|解析|详解|分析|调查|发现|实测|总结|通报|分享';
+const DOES = '宣布成立|宣布推出|宣布|发布|推出|上线|新增|改进|提议|支持|实现';
+/** 动词后面接着这些就不是「谁做了什么」：研究院、发布会、支持度是一个词，「发布两个月」「发布后」说的是时间 */
+const NOT_VERB = '(?!人员|员|院|者|会|率|师|商|室|度|成果|结果|表明|所(?!有)|界(?!面)|生(?![成产物])'
   + '|后(?![端台训])|前(?![沿端])|时(?![间序])|以来|当天|不到|\\s?(?:\\d{1,3}|[一两二三四五六七八九十几半]+)\\s?多?(?:个多?月|个?小时|周|天|年))';
-const OPENING = new RegExp(`^${WHO}(?:${SAYS}|${DOES})${NOT_VERB}\\s?`);
-const LAUNCH = new RegExp(`^${WHO}(?:${DOES})${NOT_VERB}`);
+/** 「开源模型」「研究团队」也是一个词，「发布模型」「推出项目」不是 */
+const BOTH = '(?:研究|开源)(?!模型|项目|社区|团队|机构)';
+const OPENING = new RegExp(`^${WHO}(?:${TELLS}|(?:${SAYS}|${DOES}|${BOTH})${NOT_VERB})\\s?`);
+const LAUNCH = new RegExp(`^${WHO}(?:${DOES}|开源(?!模型|项目|社区))${NOT_VERB}`);
 /** 「发布报告：…」发布的东西没有名字，重点在冒号后面 */
 const UNNAMED = /(?:报告|研究|论文|博客|文章|指南|公告)$/;
 /** 句子后半截的补充 */
@@ -98,6 +108,9 @@ function firstStop(t: string, stops: string): number {
  */
 export function splitHeadline(title: string): Headline {
   const t = keepModelNbsp(title).trim();
+  const starts = wordStarts(t);
+  /** 分出来的每一段各占一行，所以只能在词和词之间分：「称赞」不能分成「称」和「赞」 */
+  const canCut = (at: number) => !starts || at >= t.length || starts.has(at);
   let from = 0;
   let to = t.length;
   const colon = firstStop(t, '：');
@@ -111,12 +124,12 @@ export function splitHeadline(title: string): Headline {
 
   const opening = t.slice(from, to).match(OPENING)?.[0] ?? '';
   // 冒号后面再出现的「谁」要带英文名，免得把「能力研究」当成机构
-  if (opening.trim().length > 2 && (from === 0 || /[A-Za-z]/.test(opening)) && widthOf(t.slice(from + opening.length, to)) >= 4) from += opening.length;
+  if (opening.trim().length > 2 && canCut(from + opening.length) && (from === 0 || /[A-Za-z]/.test(opening)) && widthOf(t.slice(from + opening.length, to)) >= 4) from += opening.length;
   // 「某某在某榜以 1346 分首秀第 4 名」：重点是成绩
   const score = t.slice(from, to).search(/以\u00a0\d/);
-  if (score > 0 && widthOf(t.slice(from, from + score)) >= 12) from += score;
+  if (score > 0 && canCut(from + score) && widthOf(t.slice(from, from + score)) >= 12) from += score;
   const extra = t.slice(from, to).search(EXTRA);
-  if (extra > 0 && widthOf(t.slice(from, from + extra)) >= 8 && widthOf(t.slice(from + extra)) >= 4) to = from + extra;
+  if (extra > 0 && canCut(from + extra) && widthOf(t.slice(from, from + extra)) >= 8 && widthOf(t.slice(from + extra)) >= 4) to = from + extra;
   return { before: t.slice(0, from), key: t.slice(from, to), after: t.slice(to) };
 }
 
