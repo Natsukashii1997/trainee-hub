@@ -96,9 +96,9 @@ describe('工具', () => {
     }
     assert.equal((await use(mcp, 'record_feedback', { useful: true, _caller: caller('om_9') })).text, '找不到他最近记录的问答，没有记');
     assert.deepEqual(await use(mcp, 'record_answer', { question: '问', _caller: caller('om_stale') }), { error: true, text: '处理的时候这里又来了新消息' });
-    assert.equal((await use(mcp, 'record_answer', { question: ' ', _caller: caller('om_9') })).text, '管培生平台没接受（400）：提问不能为空');
+    assert.equal((await use(mcp, 'record_answer', { question: ' ', _caller: caller('om_9') })).text, '平台没接受（400）：提问不能为空');
     assert.match((await use(createMcp({ base, key: 'x', im }), 'search', { query: '退费' })).text, /401/);
-    assert.equal((await use(createMcp({ base: 'http://127.0.0.1:1', key, im }), 'search', { query: '退费' })).text, '连不上管培生平台');
+    assert.equal((await use(createMcp({ base: 'http://127.0.0.1:1', key, im }), 'search', { query: '退费' })).text, '连不上平台');
     assert.deepEqual(await rows(), before);
   });
 

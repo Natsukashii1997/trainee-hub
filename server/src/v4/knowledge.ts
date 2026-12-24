@@ -132,12 +132,12 @@ const pairs = (s: string) => {
   return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)));
 };
 
-/** 原料全文、最相关的几页全文、其余页面的标题。只有给了全文的页面才允许 AI 建议更新，免得没看过就覆盖 */
+/** 原料全文、最相关的几页全文、其余页面的标题。只有给了全文的页面才允许 AI 建议更新，免得没看过就覆盖；带上版本号，整理期间被人改过的存的时候会撞上 409 */
 export async function wikiInput(pool: pg.Pool, m: Member, b: Body): Promise<Body> {
   needAdmin(m);
   const { rows: [source] } = await pool.query<{ title: string; content: string }>('select title, content from wiki_source where id = $1', [text(b, 'sourceId', '原料编号', 36, true)]);
   if (!source) throw new ApiError(404, '没有这份原料');
-  const { rows: pages } = await pool.query<{ id: string; title: string; topic: string; summary: string; content: string }>('select id, title, topic, summary, content from wiki_page order by updated_at desc limit 500');
+  const { rows: pages } = await pool.query<{ id: string; title: string; topic: string; summary: string; content: string; version: number }>('select id, title, topic, summary, content, version from wiki_page order by updated_at desc limit 500');
   const about = pairs(`${source.title}${source.content}`);
   const near = pages
     .map(p => { const own = [...pairs(p.title + p.topic + p.summary)]; return { p, score: own.filter(x => about.has(x)).length / (own.length || 1) }; })

@@ -10,7 +10,7 @@ import { EditInfo, NewResource, NewVersion } from './Editor';
 import HomeV4 from './HomeV4';
 import Projects from './Projects';
 import Knowledge from './Knowledge';
-import { AddSource, EditPage } from './KnowledgeEdit';
+import { AddSource, EditPage, NewPage } from './KnowledgeEdit';
 import KnowledgePage from './KnowledgePage';
 import { SignIn } from './Login';
 import Mine from './Mine';
@@ -40,6 +40,7 @@ export default function V4App() {
           <Route path="knowledge" element={<Knowledge />} />
           <Route path="knowledge/qa" element={<Qa />} />
           <Route path="knowledge/add" element={<AddSource />} />
+          <Route path="knowledge/new" element={<NewPage />} />
           <Route path="knowledge/:id" element={<KnowledgePage />} />
           <Route path="knowledge/:id/edit" element={<EditPage />} />
           <Route path="search" element={<Search />} />

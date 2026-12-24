@@ -13,7 +13,7 @@ const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const TOOLS = [
   {
     name: 'search',
-    description: '搜平台：知识库页面、工具（Prompt、Skill）、历史问答。回答公司业务、流程、工具类问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。摘要只有一句，要引用具体内容先打开原文读。',
+    description: '搜平台：知识库页面、工具（Prompt、Skill）、历史问答。回答问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。知识库页面只给标题和一句摘要，正文要登录网站看，所以只按摘要答并附上网址，不要编正文。',
     inputSchema: { type: 'object', properties: { query: { type: 'string', description: '关键词，如「补考 退费」' } }, required: ['query'] },
   },
   {
@@ -64,10 +64,10 @@ function createApi({ base, key, get = fetch }: Pick<McpOptions, 'base' | 'key' |
         method, headers: { authorization: `Bearer ${key}`, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15_000),
       });
     } catch {
-      throw new Error('连不上管培生平台');
+      throw new Error('连不上平台');
     }
     const data = obj(await res.json().catch(() => null));
-    if (!res.ok) throw new Error(`管培生平台没接受（${res.status}）：${str(data.error) || '没有说明原因'}`);
+    if (!res.ok) throw new Error(`平台没接受（${res.status}）：${str(data.error) || '没有说明原因'}`);
     return data;
   }
   return { root, api };

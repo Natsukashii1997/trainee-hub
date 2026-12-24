@@ -12,7 +12,7 @@ function inline(text: string, links: Record<string, string>): ReactNode[] {
     if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>;
     if (part.startsWith('[[')) {
       const name = part.slice(2, -2).trim();
-      return links[name] ? <Link key={i} className="v4-link" to={`/v4/knowledge/${links[name]}`}>{name}</Link> : <Fragment key={i}>{name}</Fragment>;
+      return Object.hasOwn(links, name) ? <Link key={i} className="v4-link" to={`/v4/knowledge/${links[name]}`}>{name}</Link> : <Fragment key={i}>{name}</Fragment>;
     }
     const at = part.indexOf('](');
     return <a key={i} className="v4-link" href={part.slice(at + 2, -1)} target="_blank" rel="noreferrer">{part.slice(1, at)}</a>;
@@ -20,7 +20,8 @@ function inline(text: string, links: Record<string, string>): ReactNode[] {
 }
 
 const BULLET = /^\s*[-*+]\s+/;
-const NUMBER = /^\s*\d+[.)、]\s*/;
+/** 点和括号后面要有空格，不然 3.14 开头的句子会被当成列表 */
+const NUMBER = /^\s*(\d+)(?:[.)]\s+|、\s*)/;
 const HEADING = /^(#{1,6})\s+(.+)$/;
 const FENCE = /^\s*```/;
 const QUOTE = /^\s*>\s?/;
@@ -47,7 +48,7 @@ export function Markdown({ text, links = {} }: { text: string; links?: Record<st
       const mark = BULLET.test(line) ? BULLET : NUMBER;
       const end = run(i, l => mark.test(l));
       const items = lines.slice(i, end).map((l, n) => <li key={n}>{inline(l.replace(mark, ''), links)}</li>);
-      out.push(mark === BULLET ? <ul key={i}>{items}</ul> : <ol key={i}>{items}</ol>);
+      out.push(mark === BULLET ? <ul key={i}>{items}</ul> : <ol key={i} start={Number(line.match(NUMBER)![1])}>{items}</ol>);
       i = end;
     } else if (QUOTE.test(line)) {
       const end = run(i, l => QUOTE.test(l));

@@ -990,13 +990,13 @@ describe('知识库', () => {
     me = ZHOU;
     const source = { id: 's1', title: '提问笔记', url: '', size: 12, createdAt: at, pages: 0 };
     let sources: unknown[] = [];
-    const suggestion = { pageId: 'p1', title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', why: '补了一条' };
+    const suggestion = { pageId: 'p1', version: 2, title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', why: '补了一条' };
     wiki(c => {
       if (c.path === '/ai') return { body: { features: { wiki: { executor: 'claude', problem: '' } } } };
       if (c.path === '/knowledge/sources' && c.method === 'POST') { sources = [source]; return { status: 201, body: { id: 's1' } }; }
       if (c.path === '/knowledge/sources') return { body: { sources } };
       if (c.path === '/ai/tasks') return { status: 201, body: { id: 't1' } };
-      if (c.path === '/ai/tasks/t1') return { body: { task: { id: 't1', status: 'done', error: '', result: { pages: [suggestion] }, trace: { executor: 'claude', model: 'm', at, wanted: 'claude', handover: '' } } } };
+      if (c.path === '/ai/tasks/t1') return { body: { task: { id: 't1', status: 'done', error: '', result: { pages: [suggestion], dropped: 1 }, trace: { executor: 'claude', model: 'm', at, wanted: 'claude', handover: '' } } } };
       return undefined;
     });
     open('/v4/knowledge/add');
@@ -1010,10 +1010,39 @@ describe('知识库', () => {
     expect(await within(box).findByText('现在的内容')).toBeTruthy();
     expect(within(box).queryByRole('button', { name: '存草稿' })).toBeNull(); // 已发布的页面不给退成草稿
     expect(sent('PUT', '/knowledge/pages/p1')).toEqual([]);
+    expect(screen.getByText(/另有 1 条建议不能用/)).toBeTruthy();
+    // 收起再打开，没处理的建议还在
+    click('整理「提问笔记」');
+    expect(box.closest('[hidden]')).toBeTruthy();
+    click('整理「提问笔记」');
+    expect(box.closest('[hidden]')).toBeNull();
     fireEvent.click(within(box).getByRole('button', { name: '发布' }));
     await waitFor(() => expect(sent('PUT', '/knowledge/pages/p1').map(c => c.body)).toEqual([
-      { title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', publish: true, version: 3, sourceIds: ['s1'], aiTaskId: 't1' }]));
+      { title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', publish: true, version: 2, sourceIds: ['s1'], aiTaskId: 't1' }]));
     expect(sent('POST', '/ai/tasks')[0].body).toEqual({ feature: 'wiki', sourceId: 's1' });
+  });
+
+  test('编辑：输入框里回车不会发布；点了按钮才存，带着版本号', async () => {
+    me = ZHOU;
+    wiki();
+    open('/v4/knowledge/p1/edit');
+    fireEvent.submit((await screen.findByLabelText('标题')).closest('form')!);
+    expect(sent('PUT', '/knowledge/pages/p1')).toEqual([]);
+    type('标题', '新标题');
+    click('撤回成草稿');
+    await waitFor(() => expect(sent('PUT', '/knowledge/pages/p1').map(c => c.body)).toEqual([
+      { title: '新标题', topic: '方法', summary: '先说目标', content: page.content, publish: false, version: 3 }]));
+    await waitFor(() => expect(where()).toBe('/v4/knowledge/p1'));
+  });
+
+  test('自己写一页：不经过 AI 也能新建', async () => {
+    me = ZHOU;
+    wiki(c => (c.path === '/knowledge/pages' ? { status: 201, body: { page } } : undefined));
+    open('/v4/knowledge/new');
+    fireEvent.change(await screen.findByLabelText('标题'), { target: { value: '手写的' } });
+    type(/^正文/, '内容');
+    click('发布');
+    await waitFor(() => expect(sent('POST', '/knowledge/pages').map(c => c.body)).toEqual([{ title: '手写的', topic: '', summary: '', content: '内容', publish: true }]));
   });
 
   test('普通成员打开写入的地址，只看到说明', async () => {

@@ -203,7 +203,7 @@ export interface QaEntry {
 export const fetchQa = (q: string, filter: string, offset: number): Promise<Page<QaEntry>> =>
   json<{ entries: QaEntry[]; total: number }>(`/qa${query({ q, filter, offset })}`).then(r => ({ rows: r.entries, total: r.total }));
 export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
-/** 飞书知识库里一篇文档的卡片，正文在飞书 */
+/** 知识库的一页（列表里的样子） */
 export interface KnowledgeCard { id: string; title: string; summary: string; topic: string; status: 'draft' | 'published'; updatedAt: string }
 export interface KnowledgePage extends KnowledgeCard {
   content: string; version: number; ai: AiTrace | null;
@@ -214,8 +214,8 @@ export interface KnowledgePage extends KnowledgeCard {
 }
 export interface PageInput { title: string; topic: string; summary: string; content: string; publish: boolean; version?: number; sourceIds?: string[]; aiTaskId?: string }
 export interface WikiSource { id: string; title: string; url: string; size: number; createdAt: string; pages: number }
-/** AI 的一条建议；pageId 为空是新建 */
-export interface WikiSuggestion { pageId: string; title: string; topic: string; summary: string; content: string; why: string }
+/** AI 的一条建议；pageId 为空是新建；version 是它依据的那一版 */
+export interface WikiSuggestion { pageId: string; version: number | null; title: string; topic: string; summary: string; content: string; why: string }
 export const fetchKnowledge = (filter: { q: string; topic: string; status: string }, offset: number): Promise<Page<KnowledgeCard>> =>
   json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
 export const fetchTopics = () => json<{ topics: { name: string; count: number }[] }>('/knowledge/topics').then(r => r.topics);

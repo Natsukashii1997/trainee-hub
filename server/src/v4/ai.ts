@@ -130,9 +130,10 @@ const SPECS: Record<Feature, Spec> = {
         if (!title || !content || content.length > MAX_CONTENT || clash || seen.has(key) || (old && seen.has(str(old.id)))) return [];
         seen.add(key);
         if (old) seen.add(str(old.id));
-        return [{ pageId: old ? str(old.id) : '', title, topic: str(p.topic).slice(0, 30), summary: str(p.summary).slice(0, 200), content, why: str(p.why).slice(0, 300) }];
+        return [{ pageId: old ? str(old.id) : '', version: old ? Number(old.version) : null, title, topic: str(p.topic).slice(0, 30), summary: str(p.summary).slice(0, 200), content, why: str(p.why).slice(0, 300) }];
       });
-      return { pages: pages.slice(0, 3) };
+      const kept = pages.slice(0, 3);
+      return { pages: kept, dropped: out.pages.length - kept.length };
     },
   },
 };

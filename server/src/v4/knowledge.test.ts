@@ -73,6 +73,14 @@ describe('页面', () => {
     assert.equal((await call(null, '/knowledge')).status, 401);
   });
 
+  test('按主题筛选，能和关键词一起用', async () => {
+    await save();
+    await save({ title: '分支', topic: 'Git', content: '先说目标' });
+    assert.deepEqual(await titles('bob', '?topic=Git'), ['分支']);
+    assert.deepEqual(await titles('bob', `?topic=${encodeURIComponent('方法')}&q=${encodeURIComponent('目标')}`), ['怎样提问']);
+    assert.deepEqual(await titles('bob', '?topic=没有'), []);
+  });
+
   test('只有管理者能写；每存一次留一版；拿旧版本号来存不覆盖', async () => {
     for (const [path, method] of [['/knowledge/pages', 'POST'], ['/knowledge/sources', 'POST'], ['/knowledge/sources', 'GET']]) assert.equal((await call('bob', path, method, method === 'POST' ? page() : undefined)).status, 403);
     const p = await save();
@@ -120,8 +128,21 @@ describe('AI 整理', () => {
     assert.deepEqual([result.pages.length, result.pages[0].pageId], [1, old.id]);
     assert.equal((await call('admin', `/knowledge/pages/${old.id}`)).body.page.content, old.content);
     const { pageId: _p, why: _w, ...fields } = result.pages[0];
-    const saved = (await call('admin', `/knowledge/pages/${old.id}`, 'PUT', { ...fields, version: 1, publish: true, sourceIds: [sourceId], aiTaskId: id })).body.page;
+    assert.equal(fields.version, 1);
+    const saved = (await call('admin', `/knowledge/pages/${old.id}`, 'PUT', { ...fields, publish: true, sourceIds: [sourceId], aiTaskId: id })).body.page;
     assert.deepEqual([saved.content, saved.ai.executor, saved.ai.model, saved.sources[0].id], ['更新后的正文', 'claude', 'claude-x', sourceId]);
+  });
+
+  test('整理期间页面被改过：旧建议存不进去，不盖掉新内容', async () => {
+    await next();
+    const old = await save();
+    const { id } = (await call('admin', '/ai/tasks', 'POST', { feature: 'wiki', sourceId: await source() })).body;
+    await next();
+    await call('admin', `/knowledge/pages/${old.id}`, 'PUT', page({ content: '刚手改的', version: 1 }));
+    await call('agent', '/agent/ai/done', 'POST', { id, output: { pages: [suggest({ pageId: old.id, title: '怎样提问', content: '按旧正文写的' })] } });
+    const { pageId, why: _w, ...fields } = (await call('admin', `/ai/tasks/${id}`)).body.task.result.pages[0];
+    assert.equal((await call('admin', `/knowledge/pages/${pageId}`, 'PUT', { ...fields, publish: true, aiTaskId: id })).status, 409);
+    assert.equal((await call('admin', `/knowledge/pages/${pageId}`)).body.page.content, '刚手改的');
   });
 
   test('没给过全文的页面不许更新；和别的页面重名、空的、多出来的都去掉', async () => {
@@ -134,5 +155,6 @@ describe('AI 整理', () => {
     await call('agent', '/agent/ai/done', 'POST', { id, output: { pages } });
     const { result } = (await call('admin', `/ai/tasks/${id}`)).body.task;
     assert.deepEqual(result.pages.map((p: Obj) => [p.pageId, p.title]), [['', '新页'], ['', '二'], ['', '三']]);
+    assert.equal(result.dropped, 4);
   });
 });
