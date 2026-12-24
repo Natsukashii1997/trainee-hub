@@ -1,9 +1,9 @@
 // AI News 速读与更多资讯：首尾循环翻页、重点句式加粗、纯净摘要、分类快筛与来源清洗。
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { NewsEvent } from './api';
 import { NewsDeck } from './NewsDeck';
-import { cleanSource, keepModelNbsp, pureSummary, splitHeadline } from './newsKind';
+import { cleanSource, keepModelNbsp, Phrases, phrases, pureSummary, splitHeadline } from './newsKind';
 
 const make = (n: number, over: Partial<NewsEvent> = {}): NewsEvent => ({
   id: `n${n}`,
@@ -117,22 +117,56 @@ describe('速读循环牌组', () => {
 });
 
 describe('排版与数据清洗辅助函数', () => {
-  test('splitHeadline 根据句式判断关键信息加粗', () => {
-    expect(splitHeadline('OpenAI 发布 GPT-6.2 Cyber，可几乎无需人工介入破解路由器固件')).toEqual({
-      lead: 'OpenAI 发布 GPT-6.2 Cyber，',
-      sub: '可几乎无需人工介入破解路由器固件',
-      key: 'lead',
-    });
-    expect(splitHeadline('Anthropic 发布报告：内部研究员 AI 智能体支出中位数一年增长约 100 倍')).toEqual({
-      lead: 'Anthropic 发布报告：',
-      sub: '内部研究员 AI 智能体支出中位数一年增长约 100 倍',
-      key: 'sub',
-    });
-    expect(splitHeadline('vLLM 从第一天起支持 Meta 29.6B 多模态模型')).toEqual({
-      lead: 'vLLM 从第一天起支持 Meta\u00a029.6B 多模态模型',
-      sub: '',
-      key: 'lead',
-    });
+  test.each([
+    // 关键信息在中间：谁发布的、后面的补充都放轻
+    ['OpenAI 发布 ', 'GPT-6.2 Cyber，', '可几乎无需人工介入破解路由器固件'],
+    ['SemiAnalysis 分析', '美国国会通过 S. 6088 出口管制法案', '及其对半导体供应链的影响'],
+    ['Thinking Machines Lab 研究 ', 'Inkling 2 训练中的奖励寻求行为', '并开源四项评测基准'],
+    // 在末尾
+    ['Anthropic 发布报告：', '内部研究员 AI 智能体支出中位数一年增长约 100 倍', ''],
+    ['Cloudflare 前线复盘：', '如何防御 AI 驱动的网络攻击', ''],
+    ['Claude Sonnet 5.6 (Max) 在 Agent Arena Index ', '以 1346 分首秀第 4 名', ''],
+    ['Anthropic 复盘 AI 自我改进 14 天等待期试点：', '能力研究用量降至 0.3%', ''],
+    // 在开头
+    ['', '英伟达 2026 年投资至少 700 亿美元，', '参与 148 轮融资被称“AI 央行”'],
+    // 认不出轻重的整句加粗
+    ['', 'vLLM 从第一天起支持 Meta 29.6B 多模态模型', ''],
+    ['', '第1条', ''],
+  ])('关键信息加粗：%s【%s】%s', (before, key, after) => {
+    const head = splitHeadline(before + key + after);
+    expect(Object.values(head).map(x => x.replace(/\u00a0/g, ' '))).toEqual([before, key, after]);
+  });
+
+  test('标题只在词和词之间断行，拼起来一字不差', () => {
+    const title = 'SemiAnalysis 分析美国国会通过 S. 6088 出口管制法案及其对半导体供应链的影响，约 9100 个智能体';
+    const parts = phrases(title);
+    expect(parts.join('').replace(/\u00a0/g, ' ')).toBe(title);
+    for (const word of ['出口管制', '法案', '半导体', '供应链', '影响，', '智能体', 'S.\u00a06088', '约\u00a09100\u00a0个']) {
+      expect(parts.filter(p => p.includes(word))).toHaveLength(1);
+    }
+    const { container } = render(<Phrases>{title}</Phrases>);
+    expect(container.querySelectorAll('wbr')).toHaveLength(parts.length - 1);
+  });
+
+  test('卡片放不下时换小字，还放不下就收短摘要；放得下就不动', () => {
+    const size = (over: { normal: number; tight: number }) => {
+      // 正文区高 300、摘要高 130、底行高 40；底行的位置决定超出多少
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.matches('.v4-deck-body') ? 300 : this.matches('.v4-deck-sum') ? 130 : 40;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.matches('.v4-deck-meta') ? 260 + (this.closest('.tight') ? over.tight : over.normal) : 0;
+      });
+      vi.spyOn(window, 'getComputedStyle').mockReturnValue({ lineHeight: '26px' } as CSSStyleDeclaration);
+      const { container } = render(<NewsDeck items={many(1)} />);
+      const state = [container.querySelector('.v4-deck-body')!.classList.contains('tight'), container.querySelector<HTMLElement>('.v4-deck-sum')!.style.getPropertyValue('-webkit-line-clamp')];
+      cleanup();
+      vi.restoreAllMocks();
+      return state;
+    };
+    expect(size({ normal: 0, tight: 0 })).toEqual([false, '']);
+    expect(size({ normal: 60, tight: 0 })).toEqual([true, '']);
+    expect(size({ normal: 90, tight: 30 })).toEqual([true, '3']);
   });
 
   test('keepModelNbsp / cleanSource / pureSummary 正常工作', () => {

@@ -1,4 +1,5 @@
-// AI News 的类别、标题重点拆行、来源清洗与纯净摘要提取。
+// AI News 的类别、标题里的关键信息和断行、来源清洗与纯净摘要提取。
+import { Fragment } from 'react';
 import type { NewsItem } from './api';
 
 export interface Kind {
@@ -21,35 +22,98 @@ export const kindOf = (category: string): Kind => (Object.hasOwn(KINDS, category
 
 export const categoryKey = (category: string): string => (Object.hasOwn(KINDS, category) ? category : 'other');
 
-/** 保护英文型号中的空格（如 Opus 5.6、GPT-6.2）不断行，其余按容器宽度自然换行 */
-export const keepModelNbsp = (text: string): string => text.replace(/([A-Za-z]) (?=[A-Z]*\d)/g, '$1\u00a0');
+/** 型号、数量里的空格不断行：Opus 5.6、S. 6088、第 4 名、约 9100 个 */
+export const keepModelNbsp = (text: string): string => text
+  .replace(/([A-Za-z]\.?) (?=[A-Z]*\d)/g, '$1\u00a0')
+  .replace(/([约第超近以达至仅前]) (?=\d)/g, '$1\u00a0')
+  .replace(/(\d) (?=(?:多?[个名位款项倍座轮年月日家人条页种类次组张台岁天分万亿]|小时|美元))/g, '$1\u00a0');
 
-export interface SplitHeadline {
-  lead: string;
-  sub: string;
-  key: 'lead' | 'sub';
+const CJK = /[\u4e00-\u9fff]/;
+/** 分词会拆开、但不该断行的词 */
+const WHOLE = ['智能体', '大模型', '多模态', '供应链', '半导体', '机器人', '开源', '基准', '数据中心', '出口管制', '语言模型', '后训练', '预训练', '物理学家', '数学家', '科学家'];
+/** 单个字里只有这些能放在行首，其余的（体、性、名、的……）跟着前一个词 */
+const LEADS = '与和及在对从以将被让向把为用或并可已由给比是';
+/** 单个字里只有这些后面能断行，其余的（超、约、首、与……）跟着后一个词 */
+const TAILS = '的了等后前中上下时';
+
+/** 标题能断行的地方：只在词和词之间，标点跟着前面的词。拼起来就是原文；浏览器不会分词就整段返回 */
+export function phrases(text: string): string[] {
+  const t = keepModelNbsp(text);
+  if (!('Segmenter' in Intl)) return [t];
+  const inside = new Set<number>();
+  for (const w of WHOLE) for (let at = t.indexOf(w); at >= 0; at = t.indexOf(w, at + 1)) for (let k = 1; k < w.length; k++) inside.add(at + k);
+  const parts = [''];
+  let prev = '';
+  for (const { segment, index } of new Intl.Segmenter('zh', { granularity: 'word' }).segment(t)) {
+    const single = (x: string, ok: string) => x.length === 1 && CJK.test(x) && !ok.includes(x);
+    const canBreak = prev && !inside.has(index) && (CJK.test(segment) || CJK.test(prev) || /[，：；。！？、]$/.test(prev))
+      && !/^[，。：、；！？）》」”%\s]/.test(segment) && !/[（《「“\s]$/.test(prev)
+      && !single(segment, LEADS) && !single(prev, TAILS);
+    if (canBreak) parts.push(segment);
+    else parts[parts.length - 1] += segment;
+    prev = segment;
+  }
+  return parts;
 }
 
-const INTRO_COLON_RE = /(?:报告|复盘|访谈|指南|评测|回应|警告|预测|解读|观点|点评|回顾|宣布|称|透露|披露|指出)：$/;
+/** 按词断行的标题，配合样式里的 word-break: keep-all */
+export const Phrases = ({ children }: { children: string }) => phrases(children).map((p, i) => <Fragment key={i}>{i > 0 && <wbr />}{p}</Fragment>);
 
-/** 速读主卡标题重点拆行：统一字号，根据句式把核心信息设为加粗（冒号前引语轻字、冒号后结论加粗；逗号前主事件加粗、逗号后补充轻字） */
-export function splitHeadline(title: string): SplitHeadline {
-  const t = keepModelNbsp(title).trim();
+/** before、after 是轻字，key 是加粗的关键信息；三段拼起来就是原标题 */
+export interface Headline { before: string; key: string; after: string }
+
+/** 开头的「谁」：一个机构或人名，可以带「团队」「员工」这类称呼 */
+const WHO = "[\\u4e00-\\u9fff]{0,6}\\s?[A-Za-z0-9 .&'’()\\-\\u00a0]{0,40}(?:团队|员工|作者|官方|研究员|物理学家 [A-Za-z ]+)?\\s?";
+/** 转述类的在前：长的先认，「报告称」不会只认成「报告」 */
+const SAYS = '报告称|论文指出|数据显示|介绍|报告揭示|报告揭露|报告显示|研究发现|研究调查|前线复盘|转述|转评|转发|讲解|解读|解析|详解|分析|研究|调查|发现|实测|总结|通报|分享|透露|披露|指出|表示|警告|预测|谈|称';
+const DOES = '宣布成立|宣布推出|宣布|发布|推出|上线|开源|新增|改进|提议|支持|实现';
+const OPENING = new RegExp(`^${WHO}(?:${SAYS}|${DOES})\\s?`);
+const LAUNCH = new RegExp(`^${WHO}(?:${DOES})`);
+/** 「发布报告：…」发布的东西没有名字，重点在冒号后面 */
+const UNNAMED = /(?:报告|研究|论文|博客|文章|指南|公告)$/;
+/** 句子后半截的补充 */
+const EXTRA = /(?:及其|以及|并(?=开源|开放|提供|推出|发布|附|评|伴随|支持|入选|获)|同时)/;
+
+/** 大概占几个汉字宽 */
+const widthOf = (text: string): number => [...text].reduce((n, c) => n + (c > '\u2e7f' ? 1 : 0.55), 0);
+
+/** 括号、引号外面的第一个逗号或冒号 */
+function firstStop(t: string, stops: string): number {
   let depth = 0;
   for (let i = 0; i < t.length; i++) {
-    const ch = t[i];
-    if (ch === '《' || ch === '“' || ch === '（' || ch === '(') depth++;
-    else if (ch === '》' || ch === '”' || ch === '）' || ch === ')') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && (ch === '，' || ch === '：')) {
-      const lead = t.slice(0, i + 1).trim();
-      const sub = t.slice(i + 1).trim();
-      if (lead.length >= 6 && sub.length >= 6) {
-        const keySecond = ch === '：' && (INTRO_COLON_RE.test(lead) || lead.length <= 14);
-        return { lead, sub, key: keySecond ? 'sub' : 'lead' };
-      }
-    }
+    if ('《“（('.includes(t[i])) depth++;
+    else if ('》”）)'.includes(t[i])) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && stops.includes(t[i])) return i;
   }
-  return { lead: t, sub: '', key: 'lead' };
+  return -1;
+}
+
+/**
+ * 找出标题里的关键信息：谁说的、谁发布的放轻，说了什么、发布了什么加粗，「及其影响」「并开源」这类补充放轻。
+ * 关键信息在开头、中间、末尾都有可能；认不出轻重的整句加粗
+ */
+export function splitHeadline(title: string): Headline {
+  const t = keepModelNbsp(title).trim();
+  let from = 0;
+  let to = t.length;
+  const colon = firstStop(t, '：');
+  if (colon >= 0 && widthOf(t.slice(colon + 1)) >= 6) {
+    // 「World Labs 发布 Martel：…」重点是发布了什么，其余的重点在冒号后面
+    if (LAUNCH.test(t.slice(0, colon)) && !UNNAMED.test(t.slice(0, colon))) to = colon + 1;
+    else from = colon + 1;
+  }
+  const comma = firstStop(t.slice(from, to), '，；');
+  if (comma >= 0 && widthOf(t.slice(from, from + comma)) >= 5 && widthOf(t.slice(from + comma + 1)) >= 4) to = from + comma + 1;
+
+  const opening = t.slice(from, to).match(OPENING)?.[0] ?? '';
+  // 冒号后面再出现的「谁」要带英文名，免得把「能力研究」当成机构
+  if (opening.trim().length > 2 && (from === 0 || /[A-Za-z]/.test(opening)) && widthOf(t.slice(from + opening.length, to)) >= 4) from += opening.length;
+  // 「某某在某榜以 1346 分首秀第 4 名」：重点是成绩
+  const score = t.slice(from, to).search(/以\u00a0\d/);
+  if (score > 0 && widthOf(t.slice(from, from + score)) >= 12) from += score;
+  const extra = t.slice(from, to).search(EXTRA);
+  if (extra > 0 && widthOf(t.slice(from, from + extra)) >= 8 && widthOf(t.slice(from + extra)) >= 4) to = from + extra;
+  return { before: t.slice(0, from), key: t.slice(from, to), after: t.slice(to) };
 }
 
 /** 清洗来源名中的抓取技术后缀（如“（网页）”、“（RSS）”），保持对外产品观感简洁 */

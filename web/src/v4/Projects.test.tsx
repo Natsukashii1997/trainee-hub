@@ -42,7 +42,9 @@ test('精选按分类看；换分类从第一张开始，且对外界面不暴�
   expect(middle()).toBe('three');
   fireEvent.click(screen.getByRole('button', { name: '写代码' }));
   expect(middle()).toBe('one');
-  expect(screen.queryByText(/简介由|数据到/)).toBeNull();
+  expect(screen.queryByText(/简介由/)).toBeNull();
+  // 几个榜日期不同时写最新的那天
+  expect(screen.getByText('12.22 更新')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /自动播放/ })).toBeNull();
 });
 

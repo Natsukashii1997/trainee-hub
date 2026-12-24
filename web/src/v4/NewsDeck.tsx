@@ -2,7 +2,7 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmtDateTime } from '../lib/time';
 import type { NewsEvent } from './api';
-import { categoryKey, cleanSource, keepModelNbsp, kindOf, pureSummary, splitHeadline } from './newsKind';
+import { categoryKey, cleanSource, kindOf, Phrases, pureSummary, splitHeadline } from './newsKind';
 
 /** 上半区速读牌组条数 */
 export const DECK = 10;
@@ -50,6 +50,23 @@ interface CardContentProps {
   onStep: (step: 1 | -1) => void;
 }
 
+/** 卡片高度固定：标题加摘要放不下时先换小一号字，还放不下就把摘要收成几行，不能盖住下面的「看原文」和按钮 */
+function fitBody(body: HTMLElement) {
+  const sum = body.querySelector<HTMLElement>('.v4-deck-sum');
+  const meta = body.querySelector<HTMLElement>('.v4-deck-meta');
+  if (!meta) return;
+  // 用 offsetTop 量，不用 scrollHeight：后者会把入场动画的位移也算成超出
+  const overflow = () => meta.offsetTop + meta.offsetHeight - body.offsetTop - body.offsetHeight;
+  body.classList.remove('tight');
+  sum?.style.removeProperty('-webkit-line-clamp');
+  if (overflow() <= 0) return;
+  body.classList.add('tight');
+  const over = overflow();
+  if (!sum || over <= 0) return;
+  const line = parseFloat(getComputedStyle(sum).lineHeight);
+  sum.style.setProperty('-webkit-line-clamp', String(Math.max(1, Math.floor((sum.offsetHeight - over) / line + 0.01))));
+}
+
 function DeckCardInner({ item, index, total, interactive, onJump, onStep }: CardContentProps) {
   const kind = kindOf(item.category);
   const head = splitHeadline(item.title);
@@ -57,8 +74,14 @@ function DeckCardInner({ item, index, total, interactive, onJump, onStep }: Card
   const src = cleanSource(item.source);
   const ts = item.publishedAt ? fmtDateTime(item.publishedAt) : '';
 
-  const leadCls = `v4-deck-title-lead ${head.key === 'lead' ? 'v4-deck-title-key' : 'v4-deck-title-soft'}`;
-  const subCls = `v4-deck-title-sub ${head.key === 'sub' ? 'v4-deck-title-key' : 'v4-deck-title-soft'}`;
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const fit = () => { if (bodyRef.current) fitBody(bodyRef.current); };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [item]);
 
   return (
     <>
@@ -70,11 +93,12 @@ function DeckCardInner({ item, index, total, interactive, onJump, onStep }: Card
         <span className="v4-deck-pos">{`${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`}</span>
       </div>
 
-      <div className="v4-deck-body">
+      <div className="v4-deck-body" ref={bodyRef}>
         <h2 className="v4-deck-title v4-stagger-2">
           <a href={item.aihot} target="_blank" rel="noreferrer" tabIndex={interactive ? undefined : -1}>
-            <span className={leadCls}>{head.lead}</span>
-            {head.sub && <span className={subCls}>{head.sub}</span>}
+            {head.before && <span className="v4-deck-title-soft"><Phrases>{head.before}</Phrases></span>}
+            <strong className="v4-deck-title-key"><Phrases>{head.key}</Phrases></strong>
+            {head.after && <span className="v4-deck-title-soft"><Phrases>{head.after}</Phrases></span>}
           </a>
         </h2>
         {body && <p className="v4-deck-sum v4-stagger-3">{body}</p>}
@@ -381,7 +405,7 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
                         onClick={() => go(i)}
                       >
                         <i aria-hidden="true" />
-                        <span>{keepModelNbsp(x.title)}</span>
+                        <span><Phrases>{x.title}</Phrases></span>
                       </button>
                     </li>
                   );
@@ -473,7 +497,7 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
                         )}
                       </div>
                       <h3 className="v4-ed-title">
-                        <a href={x.aihot} target="_blank" rel="noreferrer">{keepModelNbsp(x.title)}</a>
+                        <a href={x.aihot} target="_blank" rel="noreferrer"><Phrases>{x.title}</Phrases></a>
                       </h3>
                       {body && <p className="v4-ed-summary">{body}</p>}
                     </article>
