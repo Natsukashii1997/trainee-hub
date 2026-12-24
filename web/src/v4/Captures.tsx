@@ -91,7 +91,7 @@ function Decide({ capture: c, onDone, onClose }: { capture: Capture; onDone: () 
         <>
           {faq
             ? <Field label="问题" required>{id => <input id={id} className="v4-input" maxLength={5000} value={info.title} onChange={e => setInfo({ ...info, title: e.target.value })} />}</Field>
-            : <InfoFields value={info} onChange={setInfo} ofOthers />}
+            : <InfoFields value={info} onChange={setInfo} ofOthers needSummary />}
           <Field label={faq ? '答案' : '正文'} required>
             {id => <textarea id={id} className="v4-input" rows={8} maxLength={faq ? 20000 : 50000} value={content} onChange={e => setContent(e.target.value)} />}
           </Field>

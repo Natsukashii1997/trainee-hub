@@ -115,7 +115,7 @@ export function useAct() {
 }
 
 /** 能「加载更多」的列表：换条件从头取；取下一页的途中换了条件，迟到的那页丢掉 */
-export function usePages<T extends { id: string }>(fetchPage: (offset: number) => Promise<Page<T>>, deps: string[]) {
+export function usePages<T extends { id: string }, P extends Page<T> = Page<T>>(fetchPage: (offset: number) => Promise<P & Page<T>>, deps: string[]) {
   const load = useLoad(() => fetchPage(0), deps);
   const { busy, act } = useAct();
   const key = JSON.stringify(deps);
@@ -129,7 +129,7 @@ export function usePages<T extends { id: string }>(fetchPage: (offset: number) =
       // 途中有人新上架，后面的会往后挪一位，去掉重复的
       const seen = new Set(old.rows.map(r => r.id));
       const rows = [...old.rows, ...next.rows.filter(r => !seen.has(r.id))];
-      return { rows, total: next.rows.length ? next.total : rows.length };
+      return { ...old, rows, total: next.rows.length ? next.total : rows.length };
     });
   });
   const setRow = (id: string, change: Partial<T>) => setData(old => ({ ...old, rows: old.rows.map(r => (r.id === id ? { ...r, ...change } : r)) }));

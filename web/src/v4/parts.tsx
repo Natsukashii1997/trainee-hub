@@ -1,7 +1,7 @@
 // v4 页面共用的小件（issue #114）：加载与空状态、标签、收藏、取用、资源卡片。
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { type Help, type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
+import { type Help, recordGithub, type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
 import { useAct } from './session';
 
 /** 点开的小面板：点别处或按 Esc 收起。box 挂在按钮和面板外面那一层 */
@@ -68,6 +68,12 @@ export function FavoriteButton({ id, title, on, onChange, icon }: { id: string; 
 export function TakeButton({ resource, primary, icon }: { resource: ResourceSummary; primary?: boolean; icon?: ReactNode }) {
   const { busy, act } = useAct();
   const verb = resource.type === 'prompt' ? '复制' : '下载';
+  if (resource.githubUrl) {
+    return (
+      <a className={`v4-btn-s${primary ? ' primary' : ''}`} href={resource.githubUrl} target="_blank" rel="noreferrer" aria-label={`前往 GitHub 下载「${resource.title}」`}
+        onClick={() => void act(async () => { await recordGithub(resource.id); })}>去 GitHub 下载</a>
+    );
+  }
   return (
     <button type="button" className={icon ? 'v4-round' : `v4-btn-s${primary ? ' primary' : ''}`} title={icon ? verb : undefined} disabled={busy} aria-label={`${verb}「${resource.title}」`}
       onClick={() => void act(() => takeResource(resource))}>
@@ -76,7 +82,7 @@ export function TakeButton({ resource, primary, icon }: { resource: ResourceSumm
   );
 }
 
-/** 列表卡片：以效果样例为主（PRD v4.0 第 4.2 节）；没有样例的 Skill 只显示介绍 */
+/** 列表卡片：以效果样例为主（PRD v4.0 第 4.2 节）；没有样例的 Prompt 放正文开头，Skill 只显示介绍 */
 export function ResourceCard({ resource: r, onFavorite, showStatus, extra }: {
   resource: ResourceSummary; onFavorite: (on: boolean) => void; showStatus?: boolean; extra?: ReactNode;
 }) {
@@ -88,9 +94,9 @@ export function ResourceCard({ resource: r, onFavorite, showStatus, extra }: {
         {r.original && <span className="v4-badge">原创</span>}
       </div>
       <h2 className="v4-card-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
-      <p className="v4-card-sum">{r.summary}</p>
+      {r.summary && <p className="v4-card-sum">{r.summary}</p>}
       {r.exampleImage && <img className="v4-card-image" src={r.exampleImage} alt={`「${r.title}」的效果样例`} loading="lazy" />}
-      {r.example && !r.exampleImage && <div className="v4-card-example"><p className="v4-card-label">效果样例</p><p className="v4-card-text">{r.example}</p></div>}
+      {(r.example || r.excerpt) && !r.exampleImage && <div className="v4-card-example"><p className="v4-card-label">{r.example ? '效果样例' : '正文'}</p><p className="v4-card-text">{r.example || r.excerpt}</p></div>}
       <p className="v4-card-meta">{[r.authorName, ...r.tags, r.helpCount > 0 && `帮到 ${r.helpCount} 人`].filter(Boolean).join(' · ')}</p>
       <div className="v4-row">
         <TakeButton resource={r} />

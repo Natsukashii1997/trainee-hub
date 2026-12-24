@@ -102,11 +102,39 @@ describe('新建与校验', () => {
     assert.match(String(skill.body.error), /文件包/);
   });
 
-  test('标题、介绍、正文必填；标签只能是八个用途之一、最多三个', async () => {
-    for (const bad of [{ title: '' }, { summary: '' }, { content: '' }, { tags: ['随便'] }, { tags: ['写作与表达', '数据处理', '产品与设计', '编程与开发'] }, { tags: '写作与表达' }, { original: 'yes' }]) {
+  test('标题、正文必填，介绍可以空着；标签只能是八个用途之一、最多三个', async () => {
+    for (const bad of [{ title: '' }, { content: '' }, { paint: 'red' }, { tags: ['随便'] }, { tags: ['写作与表达', '数据处理', '产品与设计', '编程与开发'] }, { tags: '写作与表达' }, { original: 'yes' }]) {
       const r = await call('alice', '/api/v4/resources', 'POST', prompt(bad));
       assert.equal(r.status, 400, JSON.stringify(bad));
     }
+    assert.equal((await call('alice', '/api/v4/resources', 'POST', prompt({ summary: '' }))).status, 201);
+  });
+
+  test('选的卡片底色存下来，列表里就是它；没选的为空；改信息时不带底色就不动（#158）', async () => {
+    const id = await create('alice', { title: '底色-选了', paint: 'violet' });
+    const plain = await create('alice', { title: '底色-没选' });
+    await publish('alice', id);
+    await publish('alice', plain);
+    const rows = (await call('bob', '/api/v4/resources?q=底色-')).body.resources as Body[];
+    assert.deepEqual(Object.fromEntries(rows.map(r => [r.title, r.paint])), { '底色-选了': 'violet', '底色-没选': null });
+    const info = { title: '底色-选了', summary: 's', tags: [], original: false };
+    assert.equal(((await call('alice', `/api/v4/resources/${id}/edit`, 'POST', info)).body.resource as Body).paint, 'violet');
+    assert.equal(((await call('alice', `/api/v4/resources/${id}/edit`, 'POST', { ...info, paint: 'ink' })).body.resource as Body).paint, 'ink');
+  });
+
+  test('卡片上的次数是真实取用次数，正文开头给卡片用；只看收藏由服务端筛，总数和收藏数对得上（#158）', async () => {
+    const id = await create('alice', { title: '次数-甲', content: '字'.repeat(300) });
+    const other = await create('alice', { title: '次数-乙' });
+    await publish('alice', id);
+    await publish('alice', other);
+    for (const who of ['bob', 'bob', 'alice']) assert.equal((await call(who, `/api/v4/resources/${id}/use`, 'POST', { method: 'copy' })).status, 200);
+    await call('bob', `/api/v4/favorites/${id}`, 'PUT');
+    const all = (await call('bob', '/api/v4/resources?q=次数-')).body;
+    assert.deepEqual([all.total, all.favorites], [2, 1]);
+    const fav = (await call('bob', '/api/v4/resources?q=次数-&fav=1')).body;
+    const [card] = fav.resources as Body[];
+    assert.deepEqual([fav.total, card.id, card.useCount, card.helpCount, card.excerpt], [1, id, 3, 0, '字'.repeat(200)]);
+    assert.equal((await call('alice', '/api/v4/resources?q=次数-&fav=1')).body.total, 0);
   });
 });
 
@@ -121,11 +149,8 @@ describe('状态与可见性', () => {
     assert.ok(listIds(await call('alice', '/api/v4/resources/mine')).includes(id));
   });
 
-  test('没有效果样例输出不能上架；只有所有者能上架', async () => {
-    const id = await create('alice', { exampleOutput: '' });
-    const r = await call('alice', `/api/v4/resources/${id}/publish`, 'POST', {});
-    assert.equal(r.status, 409);
-    assert.match(String(r.body.error), /效果样例/);
+  test('没有效果样例也能上架（#158）；只有所有者能上架', async () => {
+    await publish('alice', await create('alice', { exampleOutput: '' }));
     const id2 = await create('alice');
     assert.equal((await call('bob', `/api/v4/resources/${id2}/publish`, 'POST', {})).status, 404);
     assert.equal((await call('admin', `/api/v4/resources/${id2}/publish`, 'POST', {})).status, 403);

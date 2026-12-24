@@ -23,9 +23,10 @@ describe('摆放', () => {
 
 describe('封面', () => {
   test('有样例放样例，没有放介绍；去掉 Markdown 记号，截断的加省略号', () => {
-    expect(coverText({ example: '## 目标\n**30 秒内** 用 `SQL` 查完', summary: '介绍' })).toBe('目标\n30 秒内 用 SQL 查完');
-    expect(coverText({ example: ' \n', summary: '介绍' })).toBe('介绍');
-    expect(coverText({ example: '字'.repeat(200), summary: '' })).toBe(`${'字'.repeat(200)}…`);
+    expect(coverText({ example: '## 目标\n**30 秒内** 用 `SQL` 查完', excerpt: '正文', summary: '介绍' })).toBe('目标\n30 秒内 用 SQL 查完');
+    expect(coverText({ example: ' \n', excerpt: '正文开头', summary: '介绍' })).toBe('正文开头');
+    expect(coverText({ example: '', excerpt: '', summary: '介绍' })).toBe('介绍');
+    expect(coverText({ example: '字'.repeat(200), excerpt: '', summary: '' })).toBe(`${'字'.repeat(200)}…`);
   });
 
   test('字越少字号越大，换行多的按长的算', () => {
@@ -34,11 +35,15 @@ describe('封面', () => {
     expect(coverSize('a'.repeat(32))).toBe('xl');
   });
 
-  test('比例有上下限；颜色固定，和前面三张不重复，有截图的不占颜色', () => {
+  test('比例有上下限；颜色固定，和前面三张不重复，选过底色的照选的来', () => {
     expect([clampRatio(0.2), clampRatio(1), clampRatio(5)]).toEqual([MIN_RATIO, 1, MAX_RATIO]);
-    const paints = paintsOf(Array(12).fill('同一个编号'));
+    const paints = paintsOf(Array(12).fill({ id: '同一个编号', paint: null }));
     paints.forEach((p, i) => expect(paints.slice(Math.max(0, i - 3), i)).not.toContain(p));
-    expect(paintsOf(['a', null, 'b'])).toEqual([paintsOf(['a', 'b'])[0], expect.any(String), paintsOf(['a', 'b'])[1]]);
+    // 选过的用选的，旁边没选过的避开它（#158）
+    const [plain] = paintsOf([{ id: 'a', paint: null }]);
+    const near = paintsOf([{ id: 'x', paint: plain }, { id: 'y', paint: plain }, { id: 'a', paint: null }]);
+    expect(near.slice(0, 2)).toEqual([plain, plain]);
+    expect(near[2]).not.toBe(plain);
   });
 
   test('深图压深配白字，浅图提亮配深字，透明的当白底', () => {

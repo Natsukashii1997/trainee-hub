@@ -1,12 +1,12 @@
-// GitHub Tidings 上面的卡片切换（issue #144，常浩 2026-12-23 从三版里选的 A）：中间一张正对，两侧后退、转角、压暗，叠成一排，铺满窗口宽。
-// 退多少、转多少照 coverflow23 看得见的样子自己写的；每张的底色和铺法来自它自己的封面（scripts/covers.mjs）。
-import { type CSSProperties, Fragment, type MouseEvent, type RefObject, useEffect, useId, useRef, useState } from 'react';
+// GitHub Tidings 上面的 3D Coverflow 卡片切换：单卡自洽（封面、类型、项目名、介绍、适用功能、星数），侧翼静谧退后，底部极简圆点。
+import { type CSSProperties, Fragment, type MouseEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Project } from './api';
-import { byline, count, plus, trendLine } from './projectParts';
+import { count, isStill, plus } from './projectParts';
 
 /** 两侧各看得见几张 */
 const SIDE = 3;
+const AUTO_MS = 6500;
 
 /** 一圈 total 张，第 i 张离中间几张，左边是负的 */
 export function offset(i: number, at: number, total: number) {
@@ -14,8 +14,7 @@ export function offset(i: number, at: number, total: number) {
   return d > total / 2 ? d - total : d;
 }
 
-/** 不给 onPlaying 就没有播放按钮 */
-export function ProjectFlow({ items, playing, onPlaying }: { items: Project[]; playing: boolean; onPlaying?: (playing: boolean) => void }) {
+export function ProjectFlow({ items }: { items: Project[] }) {
   const n = items.length;
   // 首尾相接时一圈放两三份：换得最远时露出来的几张，也是从两头看不见的地方滑进来的。太少的不接，免得同一张露出两次
   const ring = n > 5;
@@ -27,7 +26,19 @@ export function ProjectFlow({ items, playing, onPlaying }: { items: Project[]; p
   const index = ((at % n) + n) % n;
   const now = items[index];
   const stage = useRef<HTMLOListElement>(null);
+  const paused = useRef(false);
   const dragged = useSteer(stage, go);
+  const [still] = useState(isStill);
+
+  // 自动轮播：减少动态效果、只有一张、悬停或聚焦在舞台内、或页面切走时不自动换
+  useEffect(() => {
+    if (n <= 1 || still) return;
+    const id = window.setInterval(() => {
+      if (!paused.current && !document.hidden) go(1);
+    }, AUTO_MS);
+    return () => window.clearInterval(id);
+  }, [n, still, at]);
+
   /** 点两侧的卡。双击时第二下点到的是正转过来的另一张，不算 */
   const picked = useRef(-Infinity);
   const pick = (d: number, time: number) => {
@@ -36,81 +47,133 @@ export function ProjectFlow({ items, playing, onPlaying }: { items: Project[]; p
     go(d);
   };
 
+  const activeAccent = now?.cover?.accent ?? '#0070e0';
+
   return (
     <section className="v4-flow" aria-label="精选项目">
-      <ol ref={stage} className="v4-flow-stage" onDragStart={e => e.preventDefault()}
-        onClickCapture={e => { if (dragged.current) { e.preventDefault(); e.stopPropagation(); } }}>
-        {Array.from({ length: total }, (_, i) => {
-          const d = away(i, at);
-          return <Card key={i} project={items[i % n]} d={d} was={away(i, from)} onPick={d ? e => pick(d, e.timeStamp) : undefined} />;
-        })}
-      </ol>
+      <div className="v4-flow-viewport">
+        <div className="v4-flow-glow" style={{ '--active-accent': activeAccent } as CSSProperties} aria-hidden="true" />
+        <ol
+          ref={stage}
+          className="v4-flow-stage"
+          onDragStart={e => e.preventDefault()}
+          onMouseEnter={() => { paused.current = true; }}
+          onMouseLeave={() => { paused.current = false; }}
+          onFocus={() => { paused.current = true; }}
+          onBlur={e => {
+            if (!stage.current?.contains(e.relatedTarget as Node | null)) paused.current = false;
+          }}
+          onClickCapture={e => { if (dragged.current) { e.preventDefault(); e.stopPropagation(); } }}
+        >
+          {Array.from({ length: total }, (_, i) => {
+            const d = away(i, at);
+            return <Card key={i} project={items[i % n]} d={d} was={away(i, from)} onPick={d ? e => pick(d, e.timeStamp) : undefined} />;
+          })}
+        </ol>
+      </div>
       {n > 1 && (
         <div className="v4-flow-ctl">
-          {onPlaying && (
-            <button type="button" className="v4-flow-play" aria-label={playing ? '暂停自动播放' : '自动播放'} onClick={() => onPlaying(!playing)}>
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d={playing ? 'M4 3h2.5v10H4zM9.5 3H12v10H9.5z' : 'M5 2.8v10.4L13 8z'} /></svg>
-            </button>
-          )}
-          {items.map((p, i) => (
-            <button key={p.source} type="button" className="v4-flow-dot" aria-label={`第 ${i + 1} 个：${p.name}`} aria-current={i === index || undefined} onClick={() => go(away(i, at, n))}>
-              {/* 外圈转满一圈就换下一张 */}
-              {i === index && <svg className={playing ? 'run' : undefined} viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" /><circle cx="13" cy="13" r="9" pathLength="1" onAnimationEnd={() => go(1)} /></svg>}
-            </button>
-          ))}
+          <button type="button" className="v4-flow-nav" aria-label="上一个项目" onClick={() => go(-1)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" /></svg>
+          </button>
+          <div className="v4-flow-dots">
+            {items.map((p, i) => (
+              <button
+                key={p.source}
+                type="button"
+                className="v4-flow-dot"
+                aria-label={`第 ${i + 1} 个：${p.name}`}
+                aria-current={i === index || undefined}
+                onClick={() => go(away(i, at, n))}
+              />
+            ))}
+          </div>
+          <button type="button" className="v4-flow-nav" aria-label="下一个项目" onClick={() => go(1)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
+          </button>
         </div>
       )}
-      <div className="v4-flow-about">
-        <ul>{now.uses.map(u => <li key={u}>{u}</li>)}</ul>
-        <p>
-          <span>{byline(now)}</span>
-          <a href={now.url} target="_blank" rel="noreferrer">
-            打开项目
-            <svg viewBox="0 0 6 10" width="6" height="10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 1l4 4-4 4" /></svg>
-          </a>
-        </p>
-      </div>
-      <p className="v4-hidden" aria-live={playing ? 'off' : 'polite'}>{`第 ${index + 1} 个，共 ${n} 个：${now.name}`}</p>
+      <p className="v4-hidden" aria-live={still ? 'polite' : 'off'}>{`第 ${index + 1} 个，共 ${n} 个：${now.name}`}</p>
     </section>
   );
 }
 
-const TREND = { width: 352, height: 58 };
-/** 名字最长 40 的字，放不下就缩：连字符、下划线后面可以换行，按最长的那一行算 */
+/** 名字最大 26px，放不下按连字符、下划线断行缩放 */
 function sizeOf(name: string) {
   const lines = name.split(/(?<=[-_])/).reduce<string[]>((rows, word) => ((rows.at(-1)! + word).length <= 16 ? [...rows.slice(0, -1), rows.at(-1)! + word] : [...rows, word]), ['']);
-  return Math.min(40, TREND.width / Math.max(...lines.map(l => l.length)) / 0.55);
+  return Math.min(26, Math.max(19, 280 / Math.max(...lines.map(l => l.length), 1) / 0.57));
+}
+
+function angleOf(d: number) {
+  if (d === 0) return '0deg';
+  const sign = -Math.sign(d);
+  const a = Math.abs(d);
+  const deg = a === 1 ? 33 : a === 2 ? 36 : 38;
+  return `${sign * deg}deg`;
 }
 
 /** d 离中间几张，was 是换之前离中间几张；中间那张整张是链接，两侧的点一下转到中间 */
 function Card({ project: p, d, was, onPick }: { project: Project; d: number; was: number; onPick?: (e: MouseEvent) => void }) {
-  const id = useId();
   const on = d === 0;
-  const { image, how, dark, bg, bg2, accent, ratio, whole, cut } = p.cover ?? { image: p.avatar, how: 'logo', dark: false, bg: '#eef3f8', bg2: '#eef3f8', accent: '#7fa3c7', ratio: 1, whole: false, cut: false };
+  const { image, how, dark, bg, bg2, accent, ratio, whole, cut } = p.cover ?? { image: p.avatar, how: 'logo', dark: false, bg: '#eef3f8', bg2: '#e4edf7', accent: '#0070e0', ratio: 1, whole: false, cut: false };
   const owner = p.source.split('/')[0];
-  const trend = trendLine(p.daily, { left: 0, right: TREND.width, top: 14, bottom: 54 });
   const x = Math.max(-SIDE - 1, Math.min(SIDE + 1, d));
-  // 转到中间的那张，暗的一边还是来的那一侧，慢慢退掉
+  const a = Math.abs(x);
   const side = d || was;
+  const style = {
+    '--d': x,
+    '--a': a,
+    '--side': Math.sign(side),
+    '--rot': angleOf(x),
+    '--br': on ? '1' : Math.max(0.72, 0.9 - a * 0.055).toFixed(2),
+    '--sat': on ? '1' : Math.max(0.28, 0.48 - a * 0.06).toFixed(2),
+    '--bg': bg,
+    '--bg2': bg2,
+    '--accent': accent,
+    '--ratio': ratio,
+    '--size': `${sizeOf(p.name).toFixed(1)}px`,
+  } as CSSProperties;
+
   return (
-    <li className={['v4-flow-card', on && 'on', Math.abs(d) > SIDE && 'off', dark && 'dark', whole && 'whole', cut && 'cut'].filter(Boolean).join(' ')} data-how={how} aria-hidden={on ? undefined : true} onClick={onPick}
-      style={{ '--d': x, '--a': Math.abs(x), '--side': Math.sign(side), '--deep': Math.min(Math.abs(side), SIDE), '--bg': bg, '--bg2': bg2, '--accent': accent, '--ratio': ratio, '--size': `${sizeOf(p.name).toFixed(1)}px` } as CSSProperties}>
-      <div className="v4-flow-art">{image ? <img src={image} alt="" onLoad={e => e.currentTarget.classList.add('in')} /> : <b>{owner[0].toUpperCase()}</b>}</div>
+    <li
+      className={['v4-flow-card', on && 'on', Math.abs(d) > SIDE && 'off', dark && 'dark', whole && 'whole', cut && 'cut'].filter(Boolean).join(' ')}
+      data-how={how}
+      aria-hidden={on ? undefined : true}
+      onClick={onPick}
+      style={style}
+    >
+      <div className="v4-flow-art">
+        {image ? <img src={image} alt="" onLoad={e => e.currentTarget.classList.add('in')} /> : <b>{owner[0].toUpperCase()}</b>}
+      </div>
+      <div className="v4-flow-top">
+        {p.kind ? <span className="v4-flow-kind">{p.kind}</span> : <span />}
+        <span className="v4-flow-ext" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 11L11 5M6.5 5H11v4.5" /></svg>
+        </span>
+      </div>
+      {!on && (
+        <div className="v4-flow-wing" aria-hidden="true">
+          <span className="v4-flow-wing-owner">{owner}</span>
+          <span className="v4-flow-wing-name">{p.name}</span>
+        </div>
+      )}
       <div className="v4-flow-body">
-        <p className="v4-flow-by">{[owner, p.kind].filter(Boolean).join(' · ')}</p>
+        <p className="v4-flow-by">{owner}</p>
         <h2>{on ? <a href={p.url} target="_blank" rel="noreferrer" title={p.intro || undefined}><Name>{p.name}</Name></a> : <Name>{p.name}</Name>}</h2>
-        <p className="v4-flow-line">{p.line || '还没有简介'}</p>
-        {trend && (
-          <svg className="v4-flow-trend" viewBox={`0 0 ${TREND.width} ${TREND.height}`} {...TREND} fill="none" aria-hidden="true">
-            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop stopColor="currentColor" stopOpacity="0.2" /><stop offset="1" stopColor="currentColor" stopOpacity="0" /></linearGradient>
-            <path d={`${trend.path}V${TREND.height}H0Z`} fill={`url(#${id})`} />
-            <path d={trend.path} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            <circle {...trend.end} r="4" fill="currentColor" />
-          </svg>
+        <p className="v4-flow-line">{p.line || p.intro || '还没有简介'}</p>
+        {p.uses.length > 0 && (
+          <ul className="v4-flow-uses">
+            {p.uses.map(u => <li key={u}>{u}</li>)}
+          </ul>
         )}
         <p className="v4-flow-num">
-          {p.stars !== null && <span>{count(p.stars)} Star</span>}
-          {p.gain !== null && <span>{`近 ${p.daily.length} 天 ${plus(p.gain)}`}</span>}
+          {p.stars !== null && (
+            <span className="v4-flow-stars">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 1.6l1.95 3.95 4.35.63-3.15 3.07.74 4.33L8 11.53 4.11 13.58l.74-4.33L1.7 6.18l4.35-.63z" /></svg>
+              {count(p.stars)} Star
+            </span>
+          )}
+          {p.gain !== null && <span className="v4-flow-gain">{`近 ${p.daily.length} 天 ${plus(p.gain)}`}</span>}
         </p>
       </div>
     </li>
@@ -126,17 +189,16 @@ const Name = ({ children }: { children: string }) => children.split(/(?<=[-_])/)
  */
 function swipes() {
   let at = 0, slid = 0;
-  let way = 0, since = 0, slowest = 0; // 这一下已经往哪边换过（0 是还没换）、什么时候换的、换过以后最慢到多少
+  let way = 0, since = 0, slowest = 0;
   return (x: number, time: number) => {
     const gap = Math.max(0, time - at);
     at = time;
     if (gap > 200) [slid, way] = [0, 0];
     if (x * way > 0) {
       slid = 0;
-      // 页面一卡，几下会并成一下，或者攒在一起才到，间隔就不准了：算最慢往快里估，算又快起来往慢里估
       const size = Math.abs(x);
       const most = size / Math.min(gap, 16);
-      slowest = time - since < 200 ? most : Math.min(slowest, most); // 刚换的时候手还在加速
+      slowest = time - since < 200 ? most : Math.min(slowest, most);
       if (size / Math.max(gap, 16) <= slowest * 2.5) return 0;
       way = 0;
     }
@@ -154,13 +216,12 @@ function useSteer(stage: RefObject<HTMLElement | null>, go: (step: number) => vo
     const el = stage.current!;
     const swipe = swipes();
     let start: number | null = null;
-    // 焦点原来在卡片里的跟着走；正在打字、按着组合键时不管
     function onKey(e: KeyboardEvent) {
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!step || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const from = e.target instanceof Element ? e.target : null;
       if (from?.closest('input, textarea, select, [contenteditable], header')) return;
-      const inside = el.contains(from); // 换完再问就晚了：原来那张的链接已经拿掉
+      const inside = el.contains(from);
       flushSync(() => go(step));
       if (inside) el.querySelector<HTMLElement>('.on a')?.focus();
     }
@@ -173,12 +234,12 @@ function useSteer(stage: RefObject<HTMLElement | null>, go: (step: number) => vo
       start = null;
       if (Math.abs(moved) < 48) return;
       dragged.current = true;
-      setTimeout(() => { dragged.current = false; }); // 那次点击紧跟着就来；在卡片外面松手的没有，留着会吞掉下一次回车
+      setTimeout(() => { dragged.current = false; });
       go(moved < 0 ? 1 : -1);
     }
     function onWheel(e: WheelEvent) {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-      e.preventDefault(); // 不然浏览器当成前进后退
+      e.preventDefault();
       const step = swipe(e.deltaX, e.timeStamp);
       if (step) go(step);
     }
@@ -192,7 +253,6 @@ function useSteer(stage: RefObject<HTMLElement | null>, go: (step: number) => vo
       window.removeEventListener('pointerup', onUp);
       el.removeEventListener('wheel', onWheel);
     };
-    // go 只往状态里加一步，不看当时是第几张，所以装一次就行
   }, []);
   return dragged;
 }

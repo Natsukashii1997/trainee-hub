@@ -3,7 +3,7 @@
 // 权限：上架、发新版本、改信息只有所有者；下架和恢复是所有者或管理者。
 // 收录别人的内容（PRD 5.6）另有原作者：上架后能撤下，撤下的只有原作者能恢复；草稿看不到。顺序固定为 看得到 → 有权限 → 状态对。
 import type pg from 'pg';
-import { checkAiTask } from './ai.ts';
+import { checkAiTask, tagsTaskOf } from './ai.ts';
 import type { ExampleImage } from './exampleImage.ts';
 import { hasWords } from './paging.ts';
 import type { Member } from './session.ts';
@@ -18,11 +18,18 @@ export class ApiError extends Error {
   }
 }
 
+/** 卡片底色，名字和 web/src/v4/cover.ts 的 PAINTS 一致 */
+export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow'] as const;
 export interface ResourceInput {
   title: string;
+  /** 可以空着 */
   summary: string;
   tags: string[];
   original: boolean;
+  /** 不给就不动（新建时为空，页面按编号定） */
+  paint?: (typeof PAINTS)[number] | null;
+  /** 标签来自哪次 AI 归类 */
+  tagsTaskId?: string;
 }
 export interface VersionInput {
   content: string;
@@ -35,28 +42,36 @@ export interface VersionInput {
   aiTaskId?: string;
   /** Skill 的文件包；Prompt 没有 */
   package: SkillPackage | null;
+  /** Skill 只给 GitHub 仓库地址时填，和文件包二选一 */
+  githubUrl?: string | null;
 }
 
 type ResourceRow = {
   id: string; type: string; title: string; summary: string; tags: string[]; author_name: string; original: boolean;
   status: string; owner_id: string; current_version_id: string | null; published_at: Date | null; updated_at: Date; favorited?: boolean;
   example?: string; image_no?: number | null; image_ratio?: number | null; fillable?: boolean; help_count?: number;
-  withdrawn_by_author: boolean; by_me: boolean;
+  withdrawn_by_author: boolean; by_me: boolean; paint: string | null;
+  excerpt?: string | null; use_count?: number; package_name?: string | null; package_size?: number | null; github_url?: string | null;
 };
 /** 当前成员是不是这个飞书编号的人（参数是成员编号） */
 const isPerson = (member: string, feishuId: string) => `exists (select 1 from member me where me.id = ${member} and ${feishuId} in (me.open_id, me.union_id))`;
 /** member 是放当前成员编号的参数位；by_me：我是署名的原作者 */
-const cols = (member: string) => `r.id, r.type, r.title, r.summary, r.tags, r.author_name, r.original, r.status, r.owner_id, r.current_version_id, r.published_at, r.updated_at,
+const cols = (member: string) => `r.id, r.type, r.title, r.summary, r.tags, r.author_name, r.original, r.status, r.owner_id, r.current_version_id, r.published_at, r.updated_at, r.paint,
   r.withdrawn_by_author, ${isPerson(member, 'r.author_feishu_id')} as by_me`;
 
 /**
- * 卡片要的三样：当前版本样例输出的开头一段；正文里有没有 {{变量}}（有就能填表，写法见 web/src/v4/variables.ts）；帮到了几个人
+ * 卡片要的：当前版本样例输出、Prompt 正文的开头一段，Skill 的来源（包名和大小，或 GitHub 地址）；正文里有没有 {{变量}}（有就能填表，写法见 web/src/v4/variables.ts）；帮到了几个人、取用过几次
  */
 const CARD = String.raw`(select left(v.example_output, 200) from resource_version v where v.id = r.current_version_id) as example,
   (r.type = 'prompt' and (select v.content ~ '\{\{\s*[^{}|\s][^{}]*\}\}' from resource_version v where v.id = r.current_version_id)) as fillable,
   (select v.no from resource_version v where v.id = r.current_version_id and (v.example_image is not null or v.image_from is not null)) as image_no,
   (select s.example_image_height::float8 / s.example_image_width from resource_version v join resource_version s on s.id = coalesce(v.image_from, v.id) where v.id = r.current_version_id) as image_ratio,
-  (select count(*)::int from resource_help h where h.resource_id = r.id) as help_count`;
+  (select count(*)::int from resource_help h where h.resource_id = r.id) as help_count,
+  (select count(*)::int from resource_use u where u.resource_id = r.id) as use_count,
+  (select left(v.content, 200) from resource_version v where v.id = r.current_version_id and r.type = 'prompt') as excerpt,
+  (select v.package_name from resource_version v where v.id = r.current_version_id) as package_name,
+  (select v.package_size from resource_version v where v.id = r.current_version_id) as package_size,
+  (select v.github_url from resource_version v where v.id = r.current_version_id) as github_url`;
 
 const imagePath = (id: string, no: number) => `/api/v4/resources/${id}/versions/${no}/image`;
 
@@ -64,7 +79,8 @@ function toSummary(r: ResourceRow, member: Member) {
   return {
     id: r.id, type: r.type, title: r.title, summary: r.summary, tags: r.tags, authorName: r.author_name, original: r.original,
     status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '', exampleImage: r.image_no ? imagePath(r.id, r.image_no) : null, imageRatio: r.image_ratio ?? null,
-    fillable: r.fillable ?? false, helpCount: r.help_count ?? 0,
+    fillable: r.fillable ?? false, helpCount: r.help_count ?? 0, useCount: r.use_count ?? 0, paint: r.paint, excerpt: r.excerpt ?? '',
+    packageName: r.package_name ?? null, packageSize: r.package_size ?? null, githubUrl: r.github_url ?? null,
     isOwner: r.owner_id === member.id, byMe: r.by_me, canManage: canManage(r, member),
   };
 }
@@ -106,11 +122,12 @@ async function lockVisible(c: pg.PoolClient, id: string, m: Member, mode: 'updat
 const event = (c: pg.PoolClient, resourceId: string, actorId: string, action: string, reason = '') =>
   c.query('insert into resource_event (resource_id, actor_id, action, reason) values ($1, $2, $3, $4)', [resourceId, actorId, action, reason]);
 
-/** 版本内容和资源类型要对得上：Prompt 要正文、不带文件包；Skill 要文件包，正文（使用说明）可空 */
+/** 版本内容和资源类型要对得上：Prompt 要正文、不带文件包；Skill 要文件包或 GitHub 地址，正文（使用说明）可空 */
 function checkVersionFits(type: string, v: VersionInput) {
-  if (type === 'prompt' && v.package) throw new ApiError(400, 'Prompt 不能附文件包');
+  if (type === 'prompt' && (v.package || v.githubUrl)) throw new ApiError(400, 'Prompt 不能附文件包或 GitHub 地址');
   if (type === 'prompt' && !v.content.trim()) throw new ApiError(400, '正文不能为空');
-  if (type === 'skill' && !v.package) throw new ApiError(400, 'Skill 每个版本都要附文件包（ZIP）');
+  if (type === 'skill' && !v.package && !v.githubUrl) throw new ApiError(400, 'Skill 每个版本都要附文件包（ZIP），或给 GitHub 仓库地址');
+  if (v.package && v.githubUrl) throw new ApiError(400, '文件包和 GitHub 地址只能给一个');
 }
 
 /** 当前版本的截图存在哪一版：发新版本沿用时只记这个编号，不再存一份 */
@@ -137,10 +154,10 @@ async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v:
   const image = v.exampleImage === 'keep' ? null : v.exampleImage ?? null;
   await checkStored(c, m, (p?.data.length ?? 0) + (image?.data.length ?? 0));
   const { rows } = await c.query<{ id: string; no: number }>(
-    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id, image_from, example_image_width, example_image_height)
-     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id, image_from, example_image_width, example_image_height, github_url)
+     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
      returning id, no`,
-    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null, from, image?.size?.width ?? null, image?.size?.height ?? null],
+    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null, from, image?.size?.width ?? null, image?.size?.height ?? null, v.githubUrl || null],
   );
   await c.query('update resource set current_version_id = $2, updated_at = now() where id = $1', [resourceId, rows[0].id]);
   return rows[0];
@@ -157,8 +174,8 @@ export async function insertResource(c: pg.PoolClient, m: Member, type: 'prompt'
   if (v.aiTaskId) await checkAiTask(c, m, v.aiTaskId, type);
   await checkTags(c, info.tags);
   const { rows } = await c.query<{ id: string }>(
-    `insert into resource (type, title, summary, tags, author_name, owner_id, original, author_feishu_id) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-    [type, info.title, info.summary, info.tags, author?.name ?? m.name, m.id, info.original, author?.feishuId ?? null],
+    `insert into resource (type, title, summary, tags, author_name, owner_id, original, author_feishu_id, paint, tags_ai_task_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+    [type, info.title, info.summary, info.tags, author?.name ?? m.name, m.id, info.original, author?.feishuId ?? null, info.paint ?? null, await tagsTaskOf(c, m, info.tagsTaskId ?? '', info.tags)],
   );
   await insertVersion(c, rows[0].id, m, v);
   await event(c, rows[0].id, m.id, 'create');
@@ -173,16 +190,17 @@ export const isAuthor = async (c: pg.PoolClient, m: Member, feishuId: string) =>
 export const TRACE = `json_build_object('executor', t.executor, 'model', t.model, 'at', t.finished_at, 'wanted', t.wanted, 'handover', t.handover)`;
 
 // 版本详情不带文件本身，只带包名、大小、指纹
-const VERSION_COLS = 'no, content, example_input, example_output, (example_image is not null or image_from is not null) as has_image, changelog, created_at, package_name, package_size, package_sha256, package_files, (select ' + TRACE + ' from ai_task t where t.id = ai_task_id) as ai';
+const VERSION_COLS = 'no, content, example_input, example_output, (example_image is not null or image_from is not null) as has_image, changelog, created_at, package_name, package_size, package_sha256, package_files, github_url, (select ' + TRACE + ' from ai_task t where t.id = ai_task_id) as ai';
 type VersionRow = {
   no: number; content: string; example_input: string; example_output: string; changelog: string; created_at: Date;
   ai: { executor: string; model: string; at: string; wanted: string; handover: string } | null;
-  package_name: string | null; package_size: number | null; package_sha256: string | null; package_files: string[] | null; has_image: boolean;
+  package_name: string | null; package_size: number | null; package_sha256: string | null; package_files: string[] | null; has_image: boolean; github_url: string | null;
 };
 const toVersion = (resourceId: string, v: VersionRow) => ({
   no: v.no, content: v.content, exampleInput: v.example_input, exampleOutput: v.example_output, changelog: v.changelog, createdAt: v.created_at,
   exampleImage: v.has_image ? imagePath(resourceId, v.no) : null, ai: v.ai,
   package: v.package_name ? { name: v.package_name, size: v.package_size, sha256: v.package_sha256, files: v.package_files } : null,
+  githubUrl: v.github_url,
 });
 
 export async function getResource(pool: pg.Pool, m: Member, id: string) {
@@ -201,6 +219,7 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
     ...toSummary(rows[0], m),
     unpublished: rows[0].status === 'unpublished' ? { ...(await lastUnpublish(pool, id))!, byAuthor: rows[0].withdrawn_by_author } : null,
     collected: await collectedOf(pool, id),
+    tagsAi: await tagsAiOf(pool, id),
     help: await helpOf(pool, m, id),
     version: toVersion(id, current.rows[0]),
     versions: versions.rows,
@@ -217,6 +236,12 @@ async function collectedOf(pool: pg.Pool, id: string) {
     [id],
   );
   return rows[0] ?? null;
+}
+
+/** 标签是 AI 归类的：谁、什么时候；人选的给 null */
+async function tagsAiOf(pool: pg.Pool, id: string) {
+  const { rows } = await pool.query<{ trace: unknown }>(`select ${TRACE} as trace from resource r join ai_task t on t.id = r.tags_ai_task_id where r.id = $1`, [id]);
+  return rows[0]?.trace ?? null;
 }
 
 /** 最近一次下架是谁、什么时候、为什么；已下架的资源本来就只有所有者和管理者看得到 */
@@ -307,12 +332,21 @@ export async function addVersion(pool: pg.Pool, m: Member, id: string, v: Versio
   return { no };
 }
 
+/** 从飞书收录时新建的（不是收藏已有的）：介绍和样例的要求比自己上传的严 */
+const FROM_CAPTURE = 'exists (select 1 from capture c where c.resource_id = $1 and c.target_id is distinct from c.resource_id)';
+
 export async function editResource(pool: pg.Pool, m: Member, id: string, info: ResourceInput) {
   await tx(pool, async c => {
     await checkTags(c, info.tags);
     const r = await lockVisible(c, id, m);
     if (r.owner_id !== m.id) throw new ApiError(403, '只有所有者能修改资源信息');
-    await c.query('update resource set title = $2, summary = $3, tags = $4, original = $5, updated_at = now() where id = $1', [id, info.title, info.summary, info.tags, info.original]);
+    if (!info.summary) {
+      const { rows } = await c.query<{ captured: boolean }>(`select ${FROM_CAPTURE} as captured`, [id]);
+      if (rows[0].captured) throw new ApiError(400, '收录的内容，一句话介绍不能为空');
+    }
+    // 标签改过就不再算 AI 归类的
+    await c.query(`update resource set title = $2, summary = $3, tags = $4, original = $5, paint = coalesce($6, paint), updated_at = now(),
+        tags_ai_task_id = case when tags @> $4 and tags <@ $4 then tags_ai_task_id end where id = $1`, [id, info.title, info.summary, info.tags, info.original, info.paint ?? null]);
     await event(c, id, m.id, 'edit');
   });
   return getResource(pool, m, id);
@@ -331,9 +365,11 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
     if (action !== 'publish' && r.owner_id !== m.id && !m.isAdmin && !byAuthor) throw new ApiError(403, '只有所有者或管理者能下架、恢复');
     if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
     if (action === 'publish') {
-      // Prompt 上架要有效果样例；Skill 上传即用，不要求（PRD v4.0 2026-12-18 修订）
-      const { rows } = await c.query<{ example_output: string; has_image: boolean }>('select example_output, (example_image is not null or image_from is not null) as has_image from resource_version where id = $1', [r.current_version_id]);
-      if (r.type === 'prompt' && !rows[0]?.example_output.trim() && !rows[0]?.has_image) throw new ApiError(409, '上架前要有效果样例（输出的文字或截图）');
+      // 自己上传的，效果样例选填（2026-12-24 的新上传页没有这一项，#158）；从飞书收录来的 Prompt 还是要有
+      const { rows } = await c.query<{ lacking: boolean }>(
+        `select ${FROM_CAPTURE}
+           and trim(v.example_output) = '' and v.example_image is null and v.image_from is null as lacking from resource_version v where v.id = $2`, [id, r.current_version_id]);
+      if (rows[0]?.lacking) throw new ApiError(409, '收录的内容上架前要有效果样例（输出的文字或截图）');
       await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
     } else if (action === 'unpublish') {
       await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now(), withdrawn_by_author = $2 where id = $1`, [id, r.by_me]);
@@ -346,14 +382,15 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
 }
 
 /** 取用：在同一个事务里锁行、判可见、读当前版本、写取用记录，返回的正文和记录的版本一定一致 */
-export async function useResource(pool: pg.Pool, m: Member, id: string, method: 'copy' | 'form') {
+export async function useResource(pool: pg.Pool, m: Member, id: string, method: 'copy' | 'form' | 'github') {
   return tx(pool, async c => {
     const r = await lockVisible(c, id, m, 'share');
-    if (r.type !== 'prompt') throw new ApiError(409, 'Skill 请用下载');
-    const { rows } = await c.query<{ id: string; no: number; content: string }>(
-      'select id, no, content from resource_version where id = $1 and resource_id = $2',
+    if (r.type !== 'prompt' && method !== 'github') throw new ApiError(409, 'Skill 请用下载');
+    const { rows } = await c.query<{ id: string; no: number; content: string; github_url: string | null }>(
+      'select id, no, content, github_url from resource_version where id = $1 and resource_id = $2',
       [r.current_version_id, id],
     );
+    if (method === 'github' && !rows[0].github_url) throw new ApiError(409, '这个资源不在 GitHub 上');
     await c.query('insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, $4)', [m.id, id, rows[0].id, method]);
     return { content: rows[0].content, versionNo: rows[0].no };
   });
@@ -364,12 +401,14 @@ export async function downloadPackage(pool: pg.Pool, m: Member, id: string) {
   return tx(pool, async c => {
     const r = await lockVisible(c, id, m, 'share');
     if (r.type !== 'skill') throw new ApiError(409, 'Prompt 请用复制取用');
-    const { rows } = await c.query<{ id: string; package: Buffer; package_name: string }>(
+    const { rows } = await c.query<{ id: string; package: Buffer | null; package_name: string }>(
       'select id, package, package_name from resource_version where id = $1 and resource_id = $2',
       [r.current_version_id, id],
     );
+    const file = rows[0].package;
+    if (!file) throw new ApiError(409, '这个 Skill 放在 GitHub 上，请去仓库下载');
     await c.query(`insert into resource_use (member_id, resource_id, version_id, method) values ($1, $2, $3, 'download')`, [m.id, id, rows[0].id]);
-    return { name: rows[0].package_name, data: rows[0].package };
+    return { name: rows[0].package_name, data: file };
   });
 }
 
@@ -390,6 +429,8 @@ export interface ListFilter {
   type?: string;
   tag?: string;
   words?: string[];
+  /** 只看我收藏的 */
+  favorited?: boolean;
   limit: number;
   offset?: number;
 }
@@ -397,7 +438,7 @@ export interface ListFilter {
 /** 搜索查这些：标题、介绍、作者、标签、当前版本的正文 */
 const SEARCH_TEXT = `concat_ws(' ', r.title, r.summary, r.author_name, array_to_string(r.tags, ' '), (select v.content from resource_version v where v.id = r.current_version_id))`;
 
-/** 已上架的列表（浏览、搜索、最近上新）：标题就命中的在前，其余按上架时间倒序；total 是符合条件的总数 */
+/** 已上架的列表（浏览、搜索、最近上新）：标题就命中的在前，其余按上架时间倒序；total 是符合条件的总数，favorites 是其中我收藏的 */
 export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
   const from = `from resource r
       where r.status = 'published'
@@ -405,15 +446,17 @@ export async function listPublished(pool: pg.Pool, m: Member, f: ListFilter) {
         and ($2::text is null or $2 = any (r.tags))
         and ${hasWords('$3', SEARCH_TEXT)}`;
   const params = [f.type ?? null, f.tag ?? null, f.words ?? []];
+  const mine = (member: string) => `exists (select 1 from resource_favorite fv where fv.member_id = ${member} and fv.resource_id = r.id)`;
   const [page, all] = await Promise.all([
     pool.query<ResourceRow>(
-      `select ${cols('$4')}, exists (select 1 from resource_favorite fv where fv.member_id = $4 and fv.resource_id = r.id) as favorited, ${CARD}
-         ${from} order by ${hasWords('$3', 'r.title')} desc, r.published_at desc, r.id limit $5 offset $6`,
-      [...params, m.id, f.limit, f.offset ?? 0],
+      `select ${cols('$4')}, ${mine('$4')} as favorited, ${CARD}
+         ${from} and (not $7::boolean or ${mine('$4')}) order by ${hasWords('$3', 'r.title')} desc, r.published_at desc, r.id limit $5 offset $6`,
+      [...params, m.id, f.limit, f.offset ?? 0, f.favorited ?? false],
     ),
-    pool.query<{ n: number }>(`select count(*)::int as n ${from}`, params),
+    pool.query<{ n: number; fav: number }>(`select count(*)::int as n, count(*) filter (where ${mine('$4')})::int as fav ${from}`, [...params, m.id]),
   ]);
-  return { resources: page.rows.map(r => toSummary(r, m)), total: all.rows[0].n };
+  const { n, fav } = all.rows[0];
+  return { resources: page.rows.map(r => toSummary(r, m)), total: f.favorited ? fav : n, favorites: fav };
 }
 
 export async function listMine(pool: pg.Pool, m: Member) {

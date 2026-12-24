@@ -1,12 +1,15 @@
-// 分享页卡片的封面（issue #140）：没截图的按文字长短定字号和底色，有截图的按截图底部的颜色定标题深浅。
-import type { ResourceSummary } from './api';
+// 分享页卡片的封面、色板、GitHub 地址解析（issue #140、#158）
+import { type Paint, PAINTS, type ResourceSummary, type ResourceType } from './api';
 
-/** 封面上放什么字：效果样例优先，没有就放介绍。去掉 Markdown 的标题号、加粗、反引号，留下换行 */
-export function coverText(r: Pick<ResourceSummary, 'example' | 'summary'>): string {
-  const text = (r.example.trim() ? r.example : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n{3,}/g, '\n\n').trim();
+/** 封面上放什么字：效果样例优先，没有就放 Prompt 正文的开头，都没有就放介绍。去掉 Markdown 的标题号、加粗、反引号，留下换行 */
+export function coverText(r: Pick<ResourceSummary, 'example' | 'excerpt' | 'summary'>): string {
+  const from = r.example.trim() ? r.example : r.excerpt;
+  const text = (from.trim() ? from : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n{3,}/g, '\n\n').trim();
   // 服务端只给开头 200 字，后面还有就说明一下
-  return r.example.length >= 200 ? `${text}…` : text;
+  return from.length >= EXCERPT ? `${text}…` : text;
 }
+/** 服务端给的样例、正文开头最多这么多字 */
+export const EXCERPT = 200;
 
 export type CoverSize = 'xl' | 'l' | 'm' | 's';
 /** 字越少字号越大；汉字算 1，英文和数字算半个，每换一行按多占半行算 */
@@ -17,19 +20,76 @@ export function coverSize(text: string): CoverSize {
   return width <= 90 ? 'm' : 's';
 }
 
-/** 底色取自 v4 的主色和点阵四色，样式在 pages.css 的 [data-paint] */
-export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow'] as const;
-export type Paint = (typeof PAINTS)[number];
-/** 按编号定颜色；和前面三张没截图的撞了就往后挪，免得一片都是同一个颜色。有截图的（null）不占颜色 */
-export function paintsOf(ids: (string | null)[]): Paint[] {
+export type PromptStyle = 'short' | 'quote' | 'long';
+/** Prompt 卡片按正文长短自动拉开高矮节奏（所有 Prompt 统一带“引号） */
+export function promptStyleOf(text: string): PromptStyle {
+  const clean = text.trim();
+  const lines = clean.split('\n').length;
+  if (clean.length <= 68 && lines <= 2) return 'short';
+  if (clean.length <= 120 && lines <= 3) return 'quote';
+  return 'long';
+}
+
+/** 底色取自 v4 的主色、深墨色和点阵四色（2 深锚点 + 4 清透粉彩），样式在 pages.css 的 .v4-tile[data-paint] */
+export const PAINT_META: { id: Paint; name: string; dot: string }[] = [
+  { id: 'yellow', name: '暖阳柔米', dot: '#f8eab9' },
+  { id: 'blue', name: '晴空蓝', dot: '#0070e0' },
+  { id: 'ink', name: '深海墨蓝', dot: '#0b1b2b' },
+  { id: 'sky', name: '冰川雾蓝', dot: '#d8edff' },
+  { id: 'violet', name: '云雾丁香', dot: '#eadcff' },
+  { id: 'green', name: '嫩芽浅绿', dot: '#def2cd' },
+];
+
+/** 上传的人选过底色就用选的；没选过的（以前上传的）按编号定，和前面三张不重复，避免相邻撞色 */
+export function paintsOf(cards: { id: string; paint: Paint | null }[]): Paint[] {
   const used: number[] = [];
-  return ids.map(id => {
-    if (id === null) return PAINTS[0];
+  return cards.map(({ id, paint }) => {
+    if (paint) {
+      used.push(PAINTS.indexOf(paint));
+      return paint;
+    }
     let at = [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PAINTS.length;
     while (used.slice(-3).includes(at)) at = (at + 1) % PAINTS.length;
     used.push(at);
     return PAINTS[at];
   });
+}
+
+export interface GithubRepo { repo: string; display: string; url: string }
+/** 站内功能页，不是仓库 */
+const NOT_OWNER = new Set(['about', 'apps', 'collections', 'enterprise', 'explore', 'features', 'login', 'marketplace', 'notifications', 'orgs', 'pricing', 'search', 'settings', 'sponsors', 'topics', 'trending', 'users']);
+/** 只认 github.com 的仓库地址；和后端 server/src/v4/github.ts 是同一套规则，存下来的以后端整理的为准 */
+export function parseGithubUrl(raw: string): GithubRepo | null {
+  const s = raw.trim();
+  let u: URL;
+  try {
+    u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  if (!/^(www\.)?github\.com$/.test(u.hostname) || u.port || u.username || u.password) return null;
+  const [owner = '', name = '', kind, ...rest] = u.pathname.split('/').filter(Boolean);
+  const repo = name.replace(/\.git$/, '');
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) || NOT_OWNER.has(owner.toLowerCase()) || !/^[\w.-]{1,100}$/.test(repo) || /^\.+$/.test(repo)) return null;
+  const inside = (kind === 'tree' || kind === 'blob') && rest.length ? `/${[kind, ...rest].join('/')}` : '';
+  const url = `https://github.com/${owner}/${repo}${inside}`;
+  return url.length <= 500 ? { repo, display: `${owner}/${repo}`, url } : null;
+}
+
+/** 没手动选底色时，跟着第一个用途标签走 */
+const TAG_PAINT: Record<string, Paint> = {
+  '写作与表达': 'yellow',
+  '调研与分析': 'ink',
+  '数据处理': 'sky',
+  '产品与设计': 'blue',
+  '编程与开发': 'green',
+  '销售与营销': 'sky',
+  '办公与自动化': 'violet',
+  '日常与趣味': 'green',
+};
+
+export function smartPaintFor(tags: string[], type: ResourceType): Paint {
+  return (tags[0] && TAG_PAINT[tags[0]]) || (type === 'skill' ? 'sky' : 'yellow');
 }
 
 /** 卡片高 ÷ 宽的范围：最高 4:3 竖幅，再长的裁掉；最矮也要放得下两行标题 */
@@ -43,7 +103,6 @@ export function toneOf(data: ArrayLike<number>): Tone {
   const sum = [0, 0, 0];
   const n = data.length / 4;
   for (let i = 0; i < data.length; i += 4) {
-    // 透明的地方露出来的是白底
     const a = data[i + 3] / 255;
     for (let c = 0; c < 3; c++) sum[c] += data[i + c] * a + 255 * (1 - a);
   }
@@ -57,7 +116,6 @@ export function toneOf(data: ArrayLike<number>): Tone {
 export function readTone(img: HTMLImageElement): Tone | null {
   const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   if (!c || !img.naturalWidth) return null;
-  // 竖长图只露出上面一截，横长图只露出左边一截（object-position: left top）
   const width = Math.min(img.naturalWidth, img.naturalHeight / MIN_RATIO);
   const height = Math.min(img.naturalHeight, img.naturalWidth * MAX_RATIO);
   c.drawImage(img, 0, height * 0.7, width, height * 0.3, 0, 0, 16, 8);

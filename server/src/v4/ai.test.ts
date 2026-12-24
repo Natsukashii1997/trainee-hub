@@ -62,15 +62,17 @@ const report = (codex = true, claude = false, over: Obj = {}) =>
 const PROMPT = { feature: 'prompt_vars', content: '分析 2026 年第三季度的经营，写给{{读者}}。' };
 const VARS = { variables: [{ text: '2026 年第三季度', name: '时间', multiline: false, required: true }] };
 
-test('没人改过时，默认执行方是 Claude，两个功能都跟随默认', async () => {
+test('没人改过时，默认执行方是 Claude，三个功能都跟随默认', async () => {
   const { body } = await call('admin', '/admin/ai');
   assert.equal(body.byDefault, 'claude');
+  assert.deepEqual(body.features.map((f: Obj) => f.id).sort(), ['classify', 'prompt_vars', 'skill_info']);
   assert.ok(body.features.every((f: Obj) => f.executor === null && f.backup === null));
 });
 
 describe('AI 任务', () => {
   beforeEach(async () => {
     await pool.query('update resource_version set ai_task_id = null');
+    await pool.query('update resource set tags_ai_task_id = null');
     await pool.query('delete from ai_task');
     await pool.query('delete from ai_executor');
     await pool.query(`update ai_setting set executor = case when feature = 'default' then 'codex' end, backup = null`);
@@ -160,6 +162,37 @@ describe('AI 任务', () => {
     await call('alice', '/ai/tasks', 'POST', PROMPT);
     assert.equal((await report(true, false)).body.task.executor, 'codex');
     for (const bad of [{ feature: 'default' }, { feature: 'x' }, { feature: 'prompt_vars', executor: 'codex', backup: 'codex' }, { feature: 'prompt_vars', executor: 'gpt' }]) assert.equal((await set(bad)).status, 400);
+  });
+
+  test('自动归类：只留现有标签；内容又改了，没开始的旧任务作废，正在做的不挡新的；不占其他功能的名额（#158）', async () => {
+    await report();
+    const ask = async (content: string) => call('alice', '/ai/tasks', 'POST', { feature: 'classify', type: 'prompt', title: '', content });
+    assert.equal((await call('alice', '/ai/tasks', 'POST', { feature: 'classify', type: 'prompt', content: ' ' })).status, 400);
+    const old = (await ask('旧内容')).body.id;
+    const next = (await ask('把销售数据做成周报')).body.id;
+    assert.match((await call('alice', `/ai/tasks/${old}`)).body.task.error, /内容又改了/);
+    const { task } = (await report()).body;
+    assert.equal(task.id, next);
+    assert.ok(task.prompt.includes('把销售数据做成周报') && task.prompt.includes('数据处理'));
+    assert.equal((await ask('正在做的时候又改了')).status, 201);
+    assert.equal((await call('alice', '/ai/tasks', 'POST', PROMPT)).status, 201);
+    await call(null, '/agent/ai/done', 'POST', { id: next, output: { tags: ['数据处理', '编的标签', '数据处理', '写作与表达'] }, model: 'gpt-x' });
+    assert.deepEqual((await call('alice', `/ai/tasks/${next}`)).body.task.result, { tags: ['数据处理', '写作与表达'] });
+  });
+
+  test('标签和归类结果一样才记成 AI 归的；自己改过、别人的任务都不算；之后改了标签就清掉（#158）', async () => {
+    await report();
+    const { id } = (await call('alice', '/ai/tasks', 'POST', { feature: 'classify', type: 'prompt', content: '做周报' })).body;
+    await report();
+    await call(null, '/agent/ai/done', 'POST', { id, output: { tags: ['数据处理', '写作与表达'] }, model: 'gpt-x' });
+    const make = async (who: string, tags: string[]) => (await call(who, '/resources', 'POST', { type: 'prompt', title: '周报', summary: '', tags, content: '做周报', tagsTaskId: id })).body.resource;
+    const mine = await make('alice', ['写作与表达', '数据处理']);
+    assert.deepEqual([mine.tagsAi.executor, mine.tagsAi.model], ['codex', 'gpt-x']);
+    assert.equal((await make('alice', ['数据处理'])).tagsAi, null);
+    assert.equal((await make('bob', ['数据处理', '写作与表达'])).tagsAi, null);
+    const edit = async (over: Obj) => (await call('alice', `/resources/${mine.id}/edit`, 'POST', { title: '周报', summary: '改介绍', tags: ['数据处理', '写作与表达'], original: false, ...over })).body.resource.tagsAi;
+    assert.equal((await edit({})).model, 'gpt-x');
+    assert.equal(await edit({ tags: ['数据处理'] }), null);
   });
 
   test('一小时最多 20 次', async () => {
