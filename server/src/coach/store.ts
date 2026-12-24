@@ -33,10 +33,10 @@ create table if not exists evals (
   id integer primary key, at text not null, run text not null, case_id text not null, question text not null, expect text not null, answer text not null, passed integer not null, seconds real not null, note text not null default '');
 `;
 
-/** 后来加的列：触发的飞书消息、所在话题、机器人回的是哪几条、上次看到的表情是什么意思 */
+/** 后来加的列：触发的飞书消息、所在话题、机器人回的是哪几条、上次看到的表情是什么意思、他开口说的是有用还是没用 */
 const ADDED: Record<string, string[]> = {
   pending: ["message_id text not null default ''", "thread text not null default ''"],
-  qa: ["message_id text not null default ''", "thread text not null default ''", "replies text not null default '[]'", "reacted text not null default ''"],
+  qa: ["message_id text not null default ''", "thread text not null default ''", "replies text not null default '[]'", "reacted text not null default ''", "spoken text not null default ''"],
 };
 
 /** 比较两句话是不是一个意思用：去掉标点、空白、客套词 */
@@ -58,7 +58,11 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
   db.exec(SCHEMA);
   for (const [table, columns] of Object.entries(ADDED)) {
     const has = new Set(db.prepare(`pragma table_info(${table})`).all().map(c => c.name));
-    for (const c of columns) if (!has.has(c.split(' ')[0])) db.exec(`alter table ${table} add column ${c}`);
+    for (const c of columns.filter(x => !has.has(x.split(' ')[0]))) {
+      db.exec(`alter table ${table} add column ${c}`);
+      // 能点表情之前的反馈都是说的
+      if (c.startsWith('spoken ')) db.exec("update qa set spoken = feedback where feedback is not null");
+    }
   }
   const at = () => now().toISOString();
   const all = (sql: string, ...p: (string | number | null)[]) => db.prepare(sql).all(...p) as Row[];
@@ -155,13 +159,14 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
     feedback(chat: string, asker: string, useful: boolean, said: string) {
       const last = one('select id, external_id, answer from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
       if (!last || last.answer !== said) throw new Error('刚才那条回答没有进问答记录，这次反馈没有记');
-      run('update qa set feedback = ? where id = ?', useful ? '有用' : '没用', Number(last.id));
+      const verdict = useful ? '有用' : '没用';
+      run('update qa set feedback = ?, spoken = ? where id = ?', verdict, verdict, Number(last.id));
       return last;
     },
 
     /** 这个时间之后的、知道是哪条飞书消息的问答，新的在前 */
-    reactable: (since: string) => all("select id, external_id, at, chat, thread, message_id, replies, reacted, feedback from qa where at >= ? and message_id <> '' order by id desc", since)
-      .map(r => ({ id: Number(r.id), externalId: String(r.external_id), at: String(r.at), chat: String(r.chat), thread: String(r.thread), messageId: String(r.message_id), replies: JSON.parse(String(r.replies)) as string[], reacted: String(r.reacted), feedback: String(r.feedback ?? '') })),
+    reactable: (since: string) => all("select id, external_id, at, chat, thread, message_id, replies, reacted, feedback, spoken from qa where at >= ? and message_id <> '' order by id desc", since)
+      .map(r => ({ id: Number(r.id), externalId: String(r.external_id), at: String(r.at), chat: String(r.chat), thread: String(r.thread), messageId: String(r.message_id), replies: JSON.parse(String(r.replies)) as string[], reacted: String(r.reacted), feedback: String(r.feedback ?? ''), spoken: String(r.spoken) })),
     repliedWith(id: number, replies: string[]) { run('update qa set replies = ? where id = ?', JSON.stringify(replies), id); },
     /** 表情变了：反馈跟着改，和要发给网站的一起存，中途退出也不会只做一半 */
     react(id: number, verdict: string, feedback: string, toSite: false | { externalId: string; feedback: string | null }) {

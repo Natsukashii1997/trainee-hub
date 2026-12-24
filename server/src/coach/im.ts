@@ -16,12 +16,14 @@ export interface Asked { ids: string[]; text: string }
 
 /** 一个表情：飞书的代号、什么时候点的、是不是人点的 */
 export interface Reaction { emoji: string; at: number; byPerson: boolean }
-/** 触发这一轮的消息。unionId 是提问人在不同飞书应用之间通用的编号；quotesOther 是它引用了别人（不是机器人、也不是他自己）的话 */
-export interface Trigger { messageId: string; unionId: string; name: string; thread: string; quotesOther: boolean }
+/** 触发这一轮的消息。unionId 是提问人在不同飞书应用之间通用的编号；text 是他自己写的字，不含引用的内容 */
+export interface Trigger { messageId: string; unionId: string; name: string; thread: string; text: string }
 
 export interface CoachIm {
   /** 认不出就抛错 */
   trigger(caller: Caller): Promise<Trigger>;
+  /** 这条消息往上一层层引用的里面，别人（不是机器人、也不是他自己）写的字；读不到内容的（卡片、撤回了）是空字 */
+  theirs(messageId: string, unionId: string): Promise<string[]>;
   /** key 相同的一小时内只会发出一次 */
   reply(messageId: string, text: string, key: string): Promise<void>;
   /** 往一个会话里发一条，key 同上。只用来提醒负责人 */
@@ -33,24 +35,34 @@ export interface CoachIm {
 }
 
 /** 只留文字和数字来比：CC Connect 会去掉 @机器人、改写空白和标点 */
-const letters = (s: string) => s.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '');
-/** 消息里写的字，不含 @ 谁；图片、语音没有字 */
-function wordsOf(m: Record<string, unknown>): string {
+export const letters = (s: string) => s.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '');
+/** 消息里写的字，不含 @ 谁；图片、语音没有字。写法跟 CC Connect 一样：链接、代码块照它的写；富文本里的图，它只在被引用时写成 [image] */
+function textOf(m: Record<string, unknown>, quoted = false): string {
   let content: unknown;
   try {
     content = JSON.parse(str(obj(m.body).content));
   } catch {
     return '';
   }
-  // 带链接的字，CC Connect 写成 [字](网址)
-  const texts = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(texts) : obj(v).tag === 'at' ? [] : [str(obj(v).title), str(obj(v).text), obj(v).tag === 'a' ? str(obj(v).href) : '', ...texts(obj(v).content ?? [])]);
-  return letters(texts(content).join('').replace(/@_(user_\d+|all)/g, ''));
+  const write = (v: unknown): string => {
+    if (Array.isArray(v)) return v.map(write).join(v.some(Array.isArray) ? '\n' : '');
+    const { tag, title, text, href, language, content: inner } = obj(v);
+    if (tag === 'at') return '';
+    if (tag === 'img') return quoted ? '[image]' : '';
+    if (tag === 'a' && str(text) && str(href)) return `[${str(text)}](${str(href)})`;
+    if (tag === 'code_block' && str(text)) return `\`\`\`${str(language)}\n${str(text)}\n\`\`\``;
+    return [str(title), str(text), write(inner ?? [])].filter(Boolean).join('\n');
+  };
+  return write(content).replace(/@_(user_\d+|all)/g, '');
 }
+const wordsOf = (m: Record<string, unknown>, quoted = false) => letters(textOf(m, quoted));
 
 /** 去掉「@名字」：正文里的 @ 谁由飞书另外给 */
 const withoutNames = (text: string, ...from: Record<string, unknown>[]) => from.flatMap(m => (Array.isArray(m.mentions) ? m.mentions : [])).map(x => str(obj(x).name)).filter(Boolean).reduce((s, n) => s.replaceAll(`@${n}`, ''), text);
 /** 飞书说消息已撤回、已删除或找不到 */
 const GONE = [230011, 230110, 231003];
+/** 引用最多往上看几层，比 CC Connect 拼给模型的多 */
+const CHAIN = 10;
 
 /** asked：正在答的那一问，见 turn.ts */
 export function createCoachIm(config: AppCredentials, asked: (caller: Caller) => Asked, get: typeof fetch = fetch): CoachIm {
@@ -80,14 +92,23 @@ export function createCoachIm(config: AppCredentials, asked: (caller: Caller) =>
         const quoting = mine.filter(({ m, words }) => str(m.parent_id) && letters(withoutNames(text, m)).endsWith(words));
         const parents = await Promise.all(quoting.map(({ m }) => message(str(m.parent_id))));
         // 被引用的是卡片、图片就没法比，只有一条可选时才认
-        hits = quoting.filter(({ m }, i) => (wordsOf(parents[i]) ? letters(withoutNames(text, m, parents[i])).includes(wordsOf(parents[i])) : quoting.length === 1));
+        hits = quoting.filter(({ m }, i) => (wordsOf(parents[i], true) ? letters(withoutNames(text, m, parents[i])).includes(wordsOf(parents[i], true)) : quoting.length === 1));
       }
       // 同一句话连发几遍，挂在哪条都一样，取最新的；内容、引用、话题有一样不同就分不清，不猜
       if (new Set(hits.map(({ m }) => JSON.stringify([obj(m.body).content, m.parent_id, m.thread_id]))).size !== 1) throw new Error('认不出触发这一轮的飞书消息');
       const { id, m } = hits[0];
-      const me = str(obj(m.sender).id);
-      const from = m.parent_id ? obj((await message(str(m.parent_id))).sender) : null;
-      return { messageId: id, unionId: me, name: '', thread: str(m.thread_id), quotesOther: Boolean(from) && from?.sender_type !== 'app' && from?.id !== me };
+      return { messageId: id, unionId: str(obj(m.sender).id), name: '', thread: str(m.thread_id), text: textOf(m).trim() };
+    },
+    async theirs(messageId, unionId) {
+      const found: string[] = [];
+      let above = str((await message(messageId)).parent_id);
+      for (let i = 0; above && i < CHAIN; i++) {
+        const m = await message(above);
+        const { sender_type: type, id } = obj(m.sender);
+        if (type !== 'app' && id !== unionId) found.push(textOf(m, true).trim());
+        above = str(m.parent_id);
+      }
+      return found;
     },
     async repliesTo({ chat, thread, messageId, at }) {
       // 话题里的消息要按话题查，那种查法不能给时间范围

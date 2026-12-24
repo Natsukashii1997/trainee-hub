@@ -18,5 +18,5 @@ const history = { answer: () => '', asking: () => undefined, last: () => '', rec
 serve(createCoach({
   config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentialsOf(config)), store: openStore(home), platform, history,
   skills: skillsIn(join(home, 'app/skills')),
-  im: { trigger: async () => ({ messageId: 'om_eval', unionId: 'on_eval', name: '', thread: '', quotesOther: false }), reply: async () => { throw new Error('评测里不发消息'); }, send: async () => { throw new Error('评测里不发消息'); }, repliesTo: async () => [], reactions: async () => [] },
+  im: { trigger: async () => ({ messageId: 'om_eval', unionId: 'on_eval', name: '', thread: '', text: ask }), theirs: async () => [], reply: async () => { throw new Error('评测里不发消息'); }, send: async () => { throw new Error('评测里不发消息'); }, repliesTo: async () => [], reactions: async () => [] },
 }), await fromEnv());

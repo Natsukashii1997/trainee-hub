@@ -249,6 +249,17 @@ describe('本人在飞书里直接上传 Prompt', () => {
     assert.deepEqual([bobs.status, bobs.body.id === a.body.id], [201, false]);
   });
 
+  test('编号已经用在别人、别的收录上的，退回，不留半份；操作记录写明是谁代传的', async () => {
+    const made = await upload();
+    const { rows } = await pool.query("select reason from resource_event where resource_id = $1 and action = 'publish'", [made.body.id]);
+    assert.deepEqual(rows, [{ reason: '由亚古兽在飞书里代传' }]);
+    const before = (await pool.query('select 1 from resource')).rowCount;
+    assert.equal((await upload({ authorId: 'on_bob', content: '别的' })).status, 409);
+    await write({ externalId: `om_cap${n}` });
+    assert.equal((await upload({ externalId: `om_cap${n}`, content: '再别的' })).status, 409);
+    assert.equal((await pool.query('select 1 from resource')).rowCount, before);
+  });
+
   test('没登录过平台的人、缺标题或正文、乱写链接、没密钥都不收；只收 POST', async () => {
     const before = (await pool.query('select 1 from resource')).rowCount;
     assert.equal((await upload({ authorId: 'on_nobody' })).status, 404);

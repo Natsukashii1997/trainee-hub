@@ -81,11 +81,12 @@ async function addPrompt(pool: pg.Pool, key: AgentKey, b: Body) {
     // 标签是 Agent 挑的，平台上没有的（可能刚改名）就不要，不为这个传不上去
     const { rows: tags } = await c.query<{ name: string }>('select name from resource_tag where name = any ($1) order by array_position($1, name) limit 3', [asked]);
     const id = await insertResource(c, m, 'prompt', { title, summary, tags: tags.map(t => t.name), original: false }, { content, exampleInput: '', exampleOutput: '', changelog: '', package: null });
-    await c.query(
+    const { rowCount } = await c.query(
       `insert into capture (agent_name, external_id, key_id, model, collector_id, message_url, author_name, author_feishu_id, destination, title, summary, content, status, decided_at, resource_id, direct)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, 'share', $9, $10, $11, 'confirmed', now(), $12, true)`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, 'share', $9, $10, $11, 'confirmed', now(), $12, true) on conflict do nothing`,
       [key.name, externalId, key.id, model, m.id, messageUrl, m.name, text(b, 'authorId', '上传人', 100, true), title, summary, content, id]);
-    await changeStatusIn(c, m, id, 'publish');
+    if (!rowCount) throw new ApiError(409, '这个编号已经用在别的内容上了');
+    await changeStatusIn(c, m, id, 'publish', `由${key.name}在飞书里代传`);
     return { status: 201, body: { id, title, path: `/v4/share/${id}`, existed: false } };
   });
 }

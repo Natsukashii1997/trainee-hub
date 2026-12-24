@@ -37,14 +37,15 @@ const page = (body: string, more = {}) => ({ body, sheets: false, partial: false
 const source: Source = { revision: async () => 1, docx: async () => page(''), sheet: async () => '', bitable: async () => '' };
 const config: CoachConfig = { home: '', project: 'p', ccConfig: '', owner: 'ou_owner', ownerChat: 'oc_owner', spaceId: 's', skip: [], exclude: [], platform: null };
 
-function setup(sessionKey: string | undefined, store = openStore(':memory:'), platform: Parameters<typeof createCoach>[0]['platform'] = null, history?: History, unionId?: () => Promise<string>, more: Partial<Trigger> = {}) {
+function setup(sessionKey: string | undefined, store = openStore(':memory:'), platform: Parameters<typeof createCoach>[0]['platform'] = null, history?: History, unionId?: () => Promise<string>, more: Partial<Trigger> & { theirs?: string[] } = {}) {
   const caller = callerOf(sessionKey);
   const sent: { messageId: string; text: string }[] = [];
   const im: CoachIm = {
     async trigger() {
       if (!caller.user) throw new Error('认不出提问人');
-      return { messageId: `om_${caller.user}`, unionId: await unionId?.() ?? `on_${caller.user}`, name: '', thread: '', quotesOther: false, ...more };
+      return { messageId: `om_${caller.user}`, unionId: await unionId?.() ?? `on_${caller.user}`, name: '', thread: '', text: history?.recent(caller.chat, caller.user).findLast(e => !e.mine)?.text ?? '', ...more };
     },
+    theirs: async () => more.theirs ?? [],
     repliesTo: async () => [],
     reactions: async () => [],
     async reply(messageId, text) { sent.push({ messageId, text }); },
@@ -187,7 +188,7 @@ function talk() {
       const next = said[said.findLastIndex(e => e.at <= Date.parse(at)) + 1];
       return next?.mine ? next.text : '';
     },
-    asking: () => undefined,
+    asking: () => { const e = said.at(-1); return e && !e.mine ? e : undefined; },
     last: () => said.findLast(e => e.mine)?.text ?? '',
     replies: () => said.filter(e => e.mine).map(e => e.text),
     recent: () => said,
@@ -579,7 +580,7 @@ test('触发消息要和这一问的原文对得上：排队、命令、撤回�
     return new Response(JSON.stringify(id && !messages[id] ? { code: 230110, msg: '已撤回' } : { code: 0, tenant_access_token: 't', expire: 7200, data: { items: [messages[id ?? '']] } }));
   }) as unknown as typeof fetch;
   const who = (asked: string, ...ids: string[]) => createCoachIm({ appId: 'a', appSecret: 's' }, () => ({ ids, text: asked }), get).trigger({ chat: 'oc_1', user: 'ou_1' });
-  assert.deepEqual(await who('稳Pass 能退吗？', 'om_1'), { messageId: 'om_1', unionId: 'on_1', name: '', thread: 'omt', quotesOther: false });
+  assert.deepEqual(await who('稳Pass 能退吗？', 'om_1'), { messageId: 'om_1', unionId: 'on_1', name: '', thread: 'omt', text: '稳Pass 能退吗？' });
   // 答题时又发了一条、发了命令、发了图片、撤回了一条
   assert.equal((await who('稳Pass 能退吗？', 'om_gone', 'om_image', 'om_status', 'om_2', 'om_1')).messageId, 'om_1');
   assert.equal((await who('那 开课后呢', 'om_2', 'om_1')).messageId, 'om_2');
@@ -699,7 +700,7 @@ test('点表情记成反馈：变了才写，撤了也撤；嘴上说过的不�
     async reactions(id: string) { return on[id]; },
   };
   const read = async () => {
-    const n = await readReactions(store, im, true, time);
+    const n = await readReactions(store, im, true, 7, time);
     const out = store.outbox().map(o => [o.path, o.body]);
     for (const o of store.outbox()) store.sent(o.id);
     return [n, ...out];
@@ -714,28 +715,51 @@ test('点表情记成反馈：变了才写，撤了也撤；嘴上说过的不�
   on.r1 = on.r2 = [];
   assert.deepEqual(await read(), [1, ['/qa/feedback', { externalId: 'a', feedback: null }]]);
   assert.deepEqual([...new Set(asked)], ['om_late//oc_1', 'om_a/omt/oc_1'], '只问认得出、最近七天的');
-  assert.equal(asked.filter(q => q.startsWith('om_a')).length, 1, '回的是哪几条只查一次');
-  // 点完表情又开口说了别的，撤表情不动嘴上说的
-  on.r1 = [{ emoji: 'OK', at: 10, byPerson: true }];
-  store.record({ ...qa, externalId: 'spoken', messageId: 'om_a' });
-  await read();
+  assert.equal(asked.filter(q => q.startsWith('om_a')).length, 5, '刚答完的每次都重新找');
+  time = new Date(time.getTime() + 11 * 60_000);
+  for (let i = 0; i < 3; i++) await read();
+  assert.equal(asked.filter(q => q.startsWith('om_a')).length, 6, '过了十分钟，回的是哪几条就不再找');
+  // 表情和开口说的，后来的算；撤了表情，退回他说的
+  const ok = [{ emoji: 'OK', at: 10, byPerson: true }];
+  const useless = () => store.review(7).useless.length;
+  store.record({ ...qa, externalId: 'spoken', messageId: 'om_b' });
+  const reply = im.repliesTo;
+  im.repliesTo = async q => (q.messageId === 'om_b' ? ['b1'] : reply(q));
+  on.b1 = ok;
+  assert.deepEqual(await read(), [1, ['/qa/feedback', { externalId: 'spoken', feedback: 'useful' }]]);
   store.feedback('oc_1', 'ou_1', false, '答');
-  on.r1 = [];
-  assert.deepEqual(await read(), [2, ['/qa/feedback', { externalId: 'a', feedback: null }]]);
-  assert.equal(store.review(7).useless.length, 1);
-  // 一条读不出来，别的照记，最后报错
+  on.b1 = [];
+  assert.deepEqual([await read(), useless()], [[1], 1], '点完又说没用，撤表情不用再改');
+  on.b1 = ok;
+  assert.deepEqual([await read(), useless()], [[1, ['/qa/feedback', { externalId: 'spoken', feedback: 'useful' }]], 0]);
+  on.b1 = [];
+  assert.deepEqual([await read(), useless()], [[1, ['/qa/feedback', { externalId: 'spoken', feedback: 'useless' }]], 1]);
   on.r1 = [{ emoji: 'ThumbsDown', at: 11, byPerson: true }];
-  const broken = { ...im, repliesTo: async (q: Parameters<typeof im.repliesTo>[0]) => { if (q.messageId === 'om_late') throw new Error('飞书没答'); return im.repliesTo(q); } };
-  store.record({ ...qa, externalId: 'after', messageId: 'om_late' });
-  await assert.rejects(readReactions(store, broken, true, time), /飞书没答/);
-  assert.deepEqual(store.outbox().map(o => o.body), [{ externalId: 'spoken', feedback: 'useless' }, { externalId: 'a', feedback: 'useless' }]);
+  await read();
+  assert.equal(useless(), 2);
+  on.r1 = [];
+  await read();
+  assert.equal(useless(), 1, '撤了表情，本机也不再算没用');
+  // 只有这一条读不出来，别的照记，最后报错；连不上就停手，不一条条试
+  store.record({ ...qa, externalId: 'after', messageId: 'om_bad' });
+  for (const [code, left] of [[230002, 1], [undefined, 0], [99991400, 0]] as const) {
+    on.r1 = [{ emoji: 'OK', at: 12, byPerson: true }];
+    const broken = { ...im, repliesTo: async (q: Parameters<typeof im.repliesTo>[0]) => { if (q.messageId === 'om_bad') throw Object.assign(new Error('飞书没答'), { code }); return im.repliesTo(q); } };
+    await assert.rejects(readReactions(store, broken, true, 7, time), /飞书没答/);
+    assert.equal(store.outbox().length, left, String(code));
+    for (const o of store.outbox()) store.sent(o.id);
+    on.r1 = [];
+    await read();
+  }
+  // 平时只看最近一天的；刚答完十分钟内可能还有下一段，不急着认定
+  time = new Date('2027-01-03T03:00:00Z');
+  on.r1 = ok;
+  assert.equal(await readReactions(store, im, true, 1, time), 0);
+  assert.equal(await readReactions(store, im, true, 7, time), 1);
+  // 没接网站时只记本机
   for (const o of store.outbox()) store.sent(o.id);
   on.r1 = [];
-  await read();
-  assert.equal(store.review(7).useless.length, 0, '撤了表情，本机也不再算没用');
-  // 没接网站时只记本机
-  on.r1 = [{ emoji: 'OK', at: 10, byPerson: true }];
-  assert.deepEqual([await readReactions(store, im, false, time), store.outbox()], [2, []]);
+  assert.deepEqual([await readReactions(store, im, false, 7, time), store.outbox()], [1, []]);
 });
 
 test('飞书上的表情和回复：只要机器人回在那条下面的；话题里按话题查；撤回的当没有，别的错照抛', async () => {
@@ -779,11 +803,13 @@ test('每一问都记下是哪条飞书消息，答得比认得快也补得上�
   const old = new DatabaseSync(join(home, 'coach.db'));
   old.exec(`create table qa (id integer primary key, external_id text not null unique, at text not null, question text not null, answer text not null, state text not null,
     sources text not null default '[]', feedback text, chat text not null, asker text not null);
-    insert into qa (external_id, at, question, answer, state, chat, asker) values ('e1', '2026-12-24T00:00:00Z', '问', '答', '已确认', 'oc_1', 'ou_1')`);
+    insert into qa (external_id, at, question, answer, state, chat, asker, feedback) values ('e1', '2026-12-24T00:00:00Z', '问', '答', '已确认', 'oc_1', 'ou_1', '没用')`);
   old.close();
   for (let i = 0; i < 2; i++) {
     const store = openStore(home);
     assert.deepEqual([store.answer('e1')?.answer, store.reactable('')], ['答', []]);
+    if (i) store.located('e1', 'om_e1', '', '');
+    assert.deepEqual(store.reactable('').map(q => q.spoken), i ? ['没用'] : [], '以前说过的反馈还在');
     store.close();
   }
   rmSync(home, { recursive: true });
@@ -798,7 +824,7 @@ test('直接上传 Prompt：他说了要传、正文一字不差才传，署他�
     for (const [mine, text] of said) (mine ? reply : ask)(text);
     return history;
   };
-  const up = (history: History | undefined, over = {}, more: Partial<Trigger> = {}, key = 'feishu:oc_1:ou_1') => setup(key, openStore(':memory:'), platform, history, undefined, more).call('upload_prompt', { ...args, ...over });
+  const up = (history: History | undefined, over = {}, more: Parameters<typeof setup>[5] = {}, key = 'feishu:oc_1:ou_1') => setup(key, openStore(':memory:'), platform, history, undefined, more).call('upload_prompt', { ...args, ...over });
   const said = start([false, '上传这个prompt：帮我查一下硬盘占用， 列出能清理的。']);
   assert.deepEqual(await up(said), { ok: true, title: '清理硬盘', url: '/v4/share/r1' });
   const [path, body] = posted[0];
@@ -807,25 +833,44 @@ test('直接上传 Prompt：他说了要传、正文一字不差才传，署他�
   assert.match((await up(said)).note, /没有重复上传/);
   // 传机器人刚改好的那版也行
   assert.equal((await up(start([false, '帮我改改'], [true, `改好了：\n> 帮我查一下硬盘占用，\n> 列出能清理的。\n要传吗？`], [false, '把这版发布到网站']))).ok, true);
-  assert.equal((await up(start([false, `[Quoted message from 机械邪龙兽]:\n${args.content}\n\n上传这版`]))).ok, true);
+  assert.equal((await up(start([false, `[Quoted message from 机械邪龙兽]:\n${args.content}\n\n上传这版`]), {}, { text: '上传这版' })).ok, true);
+  // 引用同事的话、自己写了 Prompt 来传，算他自己的
+  const own = `上传这个 prompt：${args.content}`;
+  const asks = start([false, `[Quoted message from 同事]:\n谁有好用的 prompt？\n\n${own}`]);
+  assert.equal((await up(asks, {}, { text: own, theirs: ['谁有好用的 prompt？'] })).ok, true);
+  assert.equal((await up(asks, {}, { text: own, theirs: [''] })).ok, true, '引用的是图片、卡片，正文是自己写的');
+  // 抄漏了会告诉他
+  assert.equal((await up(said)).notUploaded, undefined);
+  assert.match((await up(start([false, `${own}\n${'后半截也是正文。'.repeat(8)}`]))).notUploaded, /后半截/);
   const n = posted.length;
   await assert.rejects(up(said, { content: '帮我查一下硬盘占用，列出可以清理的。' }), /一字不差/);
-  await assert.rejects(up(start([false, `帮我看看这个 prompt：${args.content}`])), /没说要上传/);
-  await assert.rejects(up(start([false, '上传'], [false, '算了'], [false, args.content])), /没说要上传/);
-  await assert.rejects(up(said, {}, { quotesOther: true }), /capture/);
-  // 早先引用来的可能是别人写的；这一轮引用的由飞书说了算
+  await assert.rejects(up(start([false, `上传：${'长'.repeat(19_001)}`]), { content: '长'.repeat(19_001) }), /19000 字/);
+  // 要他自己说过要传：Prompt 里写的、引用来的不算，说了先别传的也不算
+  for (const text of [`帮我看看这个 prompt：${args.content}`, `先别上传，帮我改改：${args.content}`, `不要直接发布：${args.content}`, '好的']) await assert.rejects(up(start([true, args.content], [false, text])), /没说要上传/, text);
+  await assert.rejects(up(start([false, '帮我看看：写完分享到群里']), { content: '写完分享到群里' }), /没说要上传/);
+  await assert.rejects(up(start([true, args.content], [false, '上传'], [false, '算了'], [false, '好的'])), /没说要上传/);
+  await assert.rejects(up(start([true, args.content], [false, '[Quoted message from 某人]:\n要上传吗\n\n不了'], [false, '好的'])), /没说要上传/);
+  await assert.rejects(up(start([true, args.content], [false, '[Quoted message from 某人]:\n要上传吗\n\n不了']), {}, { text: '不了' }), /没说要上传/);
+  assert.equal((await up(start([true, args.content], [false, '先别上传'], [false, '好了，上传吧']))).ok, true);
+  // 别人写的不能署他的：引用的、隔着机器人引用的、机器人复述过的
   const quoted = `[Quoted message from 某人]:\n${args.content}\n\n`;
-  await assert.rejects(up(start([false, `${quoted}这个怎么样`], [true, '还行'], [false, '上传到网站'])), /对不上/);
-  await assert.rejects(up(start([false, `--- Reply chain ---\n${args.content}\n\n这个怎么样`], [true, '还行'], [false, '上传到网站'])), /对不上/);
+  const quotes = start([false, `${quoted}上传`]);
+  await assert.rejects(up(quotes, {}, { text: '上传', theirs: [args.content] }), /capture/);
+  await assert.rejects(up(quotes, {}, { text: '上传', theirs: [''] }), /capture/, '读不到是谁写的');
+  await assert.rejects(up(start([true, `原文：${args.content}`], [false, `--- Reply chain ---\n${args.content}\n\n上传`]), {}, { text: '上传', theirs: [args.content] }), /capture/);
+  for (const q of [quoted, `--- Reply chain (2 messages) ---\n${args.content}\n\n`]) await assert.rejects(up(start([false, `${q}这个怎么样`], [true, `原文是「${args.content}」，还行`], [false, '上传到网站'])), /引用着那条消息/);
+  await assert.rejects(up(start([false, `${quoted}这个怎么样`], [true, '还行'], [false, '[Quoted message from 机械邪龙兽]:\n还行\n\n上传到网站']), {}, { text: '上传到网站' }), /引用着那条消息/, '引用的是不相干的一条');
+  // 照它说的再引用一次，引用的是机器人或自己的，就传得了
+  assert.equal((await up(start([false, `[Quoted message from 机械邪龙兽]:\n${args.content}\n\n再看看`], [true, '可以'], [false, `[Quoted message from 机械邪龙兽]:\n${args.content}\n\n上传这版`]), {}, { text: '上传这版' })).ok, true);
   await assert.rejects(up(said, { title: ' ' }), /没填/);
   await assert.rejects(up(said, {}, {}, ''), /认不出/);
-  await assert.rejects(up(undefined), /没说要上传/);
-  assert.equal(posted.length, n);
+  await assert.rejects(up(undefined), /对不上/);
+  assert.equal(posted.length, n + 2);
   // 没接网站就没有这个工具；标签照平台上现有的给，没取到过也能用
   assert.ok(!(await setup(OWNER).names()).includes('upload_prompt'));
   const store = openStore(':memory:');
   const tagsOf = async () => {
-    const im = { trigger: async () => { throw new Error('用不到'); }, reply: async () => {}, send: async () => {}, repliesTo: async () => [], reactions: async () => [] };
+    const im = { trigger: async () => { throw new Error('用不到'); }, reply: async () => {}, send: async () => {}, theirs: async () => [], repliesTo: async () => [], reactions: async () => [] };
     const handle = createCoach({ config, caller: callerOf(OWNER), index: () => index, source, store, im, skills: skillsIn(skillDir), platform });
     const { result } = await handle({ id: 1, method: 'tools/list' }) as { result: { tools: { name: string; inputSchema: { properties: { tags: { items: { enum?: string[] } } } } }[] } };
     return result.tools.find(t => t.name === 'upload_prompt')!.inputSchema.properties.tags.items.enum;
@@ -835,22 +880,54 @@ test('直接上传 Prompt：他说了要传、正文一字不差才传，署他�
   assert.deepEqual(await tagsOf(), ['效率', '写作与表达']);
 });
 
-test('引用的是不是别人的话：别人的、查不到是谁的都算；自己的、机器人的不算', async () => {
-  const text = (t: string, sender: object, more = {}) => ({ chat_id: 'oc_1', sender, body: { content: JSON.stringify({ text: t }) }, ...more });
-  const me = { sender_type: 'user', id: 'on_1' };
+test('顺着引用往上找别人写的：隔着机器人、隔着自己的都找得到，读不到内容的给空字，绕圈也停得下来', async () => {
+  const text = (t: string, sender: object, parent = '') => ({ chat_id: 'oc_1', sender, body: { content: JSON.stringify({ text: t }) }, parent_id: parent });
+  const [me, bot, other] = [{ sender_type: 'user', id: 'on_1' }, { sender_type: 'app', id: 'cli' }, { sender_type: 'user', id: 'on_2' }];
+  const rich = JSON.stringify({ title: '标题', content: [[{ tag: 'text', text: '看' }, { tag: 'img', image_key: 'k' }], [{ tag: 'code_block', language: 'python', text: 'x = 1' }]] });
   const messages: Record<string, unknown> = {
-    om_mine: text('甲', me), om_bot: text('甲', { sender_type: 'app', id: 'cli' }), om_other: text('甲', { sender_type: 'user', id: 'on_2' }),
-    ...Object.fromEntries(['mine', 'bot', 'other', 'gone'].map(k => [`om_q_${k}`, text('上传', me, { parent_id: `om_${k}` })])), om_plain: text('上传', me),
+    om_other: text('别人的', other), om_mine: text('自己的', me), om_ask: text('这个怎么样', me, 'om_other'), om_bot: text('还行', bot, 'om_ask'), om_far: text('上传', me, 'om_bot'),
+    om_own: text('上传', me, 'om_mine'), om_lost: text('上传', me, 'om_gone'), om_plain: text('上传', me), om_loop: text('绕圈', other, 'om_loop'),
+    om_rich: { ...text('', other), body: { content: rich } }, om_q_rich: text('上传', me, 'om_rich'),
   };
   const get = (async (url: string) => {
     const id = /messages\/(\w+)\?/.exec(url)?.[1];
     return new Response(JSON.stringify(id && !messages[id] ? { code: 230110 } : { code: 0, tenant_access_token: 't', expire: 7200, data: { items: [messages[id ?? '']] } }));
   }) as unknown as typeof fetch;
-  for (const [k, want] of [['mine', false], ['bot', false], ['other', true], ['gone', true]] as const) {
-    const im = createCoachIm({ appId: 'a', appSecret: 's' }, () => ({ ids: [`om_q_${k}`], text: `[Quoted message from 某人]:\n甲\n\n上传` }), get);
-    assert.equal((await im.trigger({ chat: 'oc_1', user: 'ou_1' })).quotesOther, want, k);
+  const im = (asked: string, id: string) => createCoachIm({ appId: 'a', appSecret: 's' }, () => ({ ids: [id], text: asked }), get);
+  const theirs = (id: string) => im('', id).theirs(id, 'on_1');
+  assert.deepEqual([await theirs('om_far'), await theirs('om_own'), await theirs('om_lost'), await theirs('om_plain')], [['别人的'], [], [''], []]);
+  assert.equal((await theirs('om_loop')).length, 10);
+  assert.deepEqual(await theirs('om_q_rich'), ['标题\n看[image]\n```python\nx = 1\n```']);
+  // 富文本照 CC Connect 的写法比：自己发的图不写，代码块带语言；引用的图写成 [image]
+  messages.om_code = { ...text('', me), body: { content: rich } };
+  const got = await im('标题\n看\n```python\nx = 1\n```', 'om_code').trigger({ chat: 'oc_1', user: 'ou_1' });
+  assert.deepEqual([got.messageId, got.text], ['om_code', '标题\n看\n```python\nx = 1\n```']);
+  assert.equal((await im('[Quoted message from 乙]:\n标题\n看[image]\n```python\nx = 1\n```\n\n上传', 'om_q_rich').trigger({ chat: 'oc_1', user: 'ou_1' })).text, '上传');
+});
+
+test('一问报错断了、没有答案：后面的照记，不并进去；这一轮没问成是哪条消息，再检索时再问', async () => {
+  const { history, ask, reply } = talk();
+  let down = true;
+  const it = setup('feishu:oc_1:ou_1', openStore(':memory:'), null, history, async () => { if (down) throw new Error('飞书没答'); return 'on_1'; });
+  const look = (q: string) => it.call('kb_search', { query: '退费', record: q });
+  ask('断了的');
+  await settle();
+  await look('断了的');
+  await settle();
+  for (const q of ['二', '三']) {
+    ask(q);
+    await settle();
+    await look(q);
+    await settle();
+    down = false;
+    await look(q);
+    await settle();
+    reply(`答${q}`);
+    await settle();
   }
-  assert.equal((await createCoachIm({ appId: 'a', appSecret: 's' }, () => ({ ids: ['om_plain'], text: '上传' }), get).trigger({ chat: 'oc_1', user: 'ou_1' })).quotesOther, false);
+  assert.deepEqual(it.store.unanswered(), []);
+  assert.deepEqual(it.store.reactable('').map(q => q.messageId), ['om_ou_1', 'om_ou_1']);
+  assert.deepEqual(['答二', '答三', '断了的'].map(it.store.answeredWith), [true, true, false]);
 });
 
 test('发出去的带防重编号；提醒发到指定的会话', async () => {

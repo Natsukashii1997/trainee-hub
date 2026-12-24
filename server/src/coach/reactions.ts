@@ -6,8 +6,8 @@ import type { Store } from './store.ts';
 /** 前五个是常浩点名的：点赞、爱心、100、OK、Yes；后面是同一个意思的 */
 const GOOD = new Set(['THUMBSUP', 'HEART', 'Hundred', 'OK', 'Yes', 'JIAYI', 'APPLAUSE', 'CLAP', 'FINGERHEART', 'LOVE', 'THANKS', 'MUSCLE', 'DONE', 'CheckMark']);
 const BAD = new Set(['ThumbsDown', 'No', 'CrossMark']);
-/** 只看最近这几天的回答 */
-const DAYS = 7;
+/** 机器人可能分几段回，这么久之后才认定就是那几条 */
+const SETTLED = 600_000;
 
 export type Verdict = '有用' | '没用' | '';
 /** 几个人点了不一样的，以最后点的为准；别的表情不算，机器人自己点的不算 */
@@ -16,28 +16,33 @@ export function verdictOf(reactions: Reaction[]): Verdict {
   return !last ? '' : GOOD.has(last.emoji) ? '有用' : '没用';
 }
 
+/** 飞书说的是这一条消息的事（撤回、机器人不在那个群了……），别的消息还能照看；连不上、限流、没权限就都不用看了 */
+const onlyThis = (e: unknown) => /^23\d{4}$/.test(String((e as { code?: unknown } | null)?.code));
+const OUT = { 有用: 'useful', 没用: 'useless', '': null };
+
 /**
- * 把最近回答上的表情记成反馈，返回改了几条。表情撤了，由它来的反馈也撤；没点过表情的、点完又开口说了别的，不动。
- * 某一条读不出来不挡后面的，全看完再报错。
+ * 把最近几天回答上的表情记成反馈，返回改了几条。没点过表情的不动；表情和开口说的，后来的算；表情撤了，退回他开口说的，没说过就清掉。
+ * 有读不出来的，看完能看的再报错。
  */
-export async function readReactions(store: Store, im: Pick<CoachIm, 'repliesTo' | 'reactions'>, toSite: boolean, now = new Date()): Promise<number> {
+export async function readReactions(store: Store, im: Pick<CoachIm, 'repliesTo' | 'reactions'>, toSite: boolean, days: number, now = new Date()): Promise<number> {
   let changed = 0;
   let failed: unknown;
-  for (const q of store.reactable(new Date(now.getTime() - DAYS * 86_400_000).toISOString())) {
+  for (const q of store.reactable(new Date(now.getTime() - days * 86_400_000).toISOString())) {
     try {
       let { replies } = q;
       if (!replies.length) {
         replies = await im.repliesTo({ chat: q.chat, thread: q.thread, messageId: q.messageId, at: q.at });
         if (!replies.length) continue;
-        store.repliedWith(q.id, replies);
+        if (now.getTime() - Date.parse(q.at) > SETTLED) store.repliedWith(q.id, replies);
       }
       const verdict = verdictOf((await Promise.all(replies.map(id => im.reactions(id)))).flat());
       if (verdict === q.reacted) continue;
-      const spoken = !verdict && q.feedback !== q.reacted;
-      store.react(q.id, verdict, spoken ? q.feedback : verdict, toSite && !spoken && { externalId: q.externalId, feedback: { 有用: 'useful', 没用: 'useless', '': null }[verdict] });
+      const feedback = (verdict || q.spoken) as Verdict;
+      store.react(q.id, verdict, feedback, toSite && feedback !== q.feedback && { externalId: q.externalId, feedback: OUT[feedback] });
       changed++;
     } catch (e) {
       failed ??= e;
+      if (!onlyThis(e)) break;
     }
   }
   if (failed) throw failed;
