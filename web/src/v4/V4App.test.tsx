@@ -990,11 +990,13 @@ describe('知识库', () => {
     me = ZHOU;
     const source = { id: 's1', title: '提问笔记', url: '', size: 12, createdAt: at, pages: 0 };
     let sources: unknown[] = [];
+    let stale = true;
     const suggestion = { pageId: 'p1', version: 2, title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', why: '补了一条' };
     wiki(c => {
       if (c.path === '/ai') return { body: { features: { wiki: { executor: 'claude', problem: '' } } } };
       if (c.path === '/knowledge/sources' && c.method === 'POST') { sources = [source]; return { status: 201, body: { id: 's1' } }; }
       if (c.path === '/knowledge/sources') return { body: { sources } };
+      if (c.method === 'PUT' && stale) { stale = false; return { status: 409, body: { error: '这一页刚被改过，请重新打开再改' } }; }
       if (c.path === '/ai/tasks') return { status: 201, body: { id: 't1' } };
       if (c.path === '/ai/tasks/t1') return { body: { task: { id: 't1', status: 'done', error: '', result: { pages: [suggestion], dropped: 1 }, trace: { executor: 'claude', model: 'm', at, wanted: 'claude', handover: '' } } } };
       return undefined;
@@ -1016,10 +1018,15 @@ describe('知识库', () => {
     expect(box.closest('[hidden]')).toBeTruthy();
     click('整理「提问笔记」');
     expect(box.closest('[hidden]')).toBeNull();
+    // 整理之后页面又被改过：说清要重新整理，不说已发布
+    fireEvent.click(within(box).getByRole('button', { name: '发布' }));
+    expect(await screen.findByText(/整理之后这一页又被改过/)).toBeTruthy();
+    const asking = sent('POST', '/ai/tasks')[0].body;
+    calls = [];
     fireEvent.click(within(box).getByRole('button', { name: '发布' }));
     await waitFor(() => expect(sent('PUT', '/knowledge/pages/p1').map(c => c.body)).toEqual([
       { title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', publish: true, version: 2, sourceIds: ['s1'], aiTaskId: 't1' }]));
-    expect(sent('POST', '/ai/tasks')[0].body).toEqual({ feature: 'wiki', sourceId: 's1' });
+    expect(asking).toEqual({ feature: 'wiki', sourceId: 's1' });
   });
 
   test('编辑：输入框里回车不会发布；点了按钮才存，带着版本号', async () => {

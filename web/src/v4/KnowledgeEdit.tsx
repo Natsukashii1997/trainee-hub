@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fmtDateTime } from '../lib/time';
 import { AiAssist } from './AiAssist';
-import { addWikiSource, fetchKnowledgePage, fetchWikiSources, type KnowledgePage, type PageInput, savePage, type WikiSuggestion } from './api';
+import { addWikiSource, fetchKnowledgePage, fetchWikiSources, type KnowledgePage, type PageInput, savePage, V4Error, type WikiSuggestion } from './api';
 import { Markdown } from './Markdown';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
@@ -94,7 +94,12 @@ function Suggestion({ page, sourceId, taskId, onSaved }: { page: WikiSuggestion;
   const save = (publish: boolean) => act(async () => {
     const { pageId, version, why: _why, ...fields } = page;
     // 版本用 AI 依据的那一版：整理之后又被改过的，后端会拦下，不盖掉新内容
-    setSaved(await savePage(pageId || null, { ...fields, publish, version: version ?? undefined, sourceIds: [sourceId], aiTaskId: taskId }));
+    try {
+      setSaved(await savePage(pageId || null, { ...fields, publish, version: version ?? undefined, sourceIds: [sourceId], aiTaskId: taskId }));
+    } catch (e) {
+      if (pageId && e instanceof V4Error && e.status === 409) throw new Error('没存：整理之后这一页又被改过，或者标题和别的页面重名了。请重新点「让 AI 整理成页面」');
+      throw e;
+    }
     await onSaved();
     return publish ? '已发布' : '已存草稿';
   });

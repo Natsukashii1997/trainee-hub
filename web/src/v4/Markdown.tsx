@@ -9,7 +9,7 @@ function inline(text: string, links: Record<string, string>): ReactNode[] {
   return text.split(INLINE).map((part, i) => {
     if (i % 2 === 0) return part;
     if (part.startsWith('`')) return <code key={i}>{part.slice(1, -1)}</code>;
-    if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith('**')) return <strong key={i}>{inline(part.slice(2, -2), links)}</strong>;
     if (part.startsWith('[[')) {
       const name = part.slice(2, -2).trim();
       return Object.hasOwn(links, name) ? <Link key={i} className="v4-link" to={`/v4/knowledge/${links[name]}`}>{name}</Link> : <Fragment key={i}>{name}</Fragment>;
@@ -20,8 +20,8 @@ function inline(text: string, links: Record<string, string>): ReactNode[] {
 }
 
 const BULLET = /^\s*[-*+]\s+/;
-/** 点和括号后面要有空格，不然 3.14 开头的句子会被当成列表 */
-const NUMBER = /^\s*(\d+)(?:[.)]\s+|、\s*)/;
+/** 点和括号后面要有空格、顿号后面不能是数字，不然「3.14 是」「3、4 月」开头的句子会被当成列表 */
+const NUMBER = /^\s*(\d+)(?:[.)]\s+|、(?!\s*\d)\s*)/;
 const HEADING = /^(#{1,6})\s+(.+)$/;
 const FENCE = /^\s*```/;
 const QUOTE = /^\s*>\s?/;
