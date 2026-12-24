@@ -194,13 +194,13 @@ test('机械邪龙兽攒下的问答和反馈，真后端都收，重复发还�
   store.queue('/qa', qa);
   store.queue('/qa/feedback', { externalId: 'om_coach', feedback: 'useless' });
   await flush(store, postTo({ url: base, key }));
-  assert.deepEqual(store.backlog(), { unsent: 0, refused: 0 });
+  assert.equal(store.backlog().unsent, 0);
   const { rows } = await pool.query("select question, answer, model, sources, asker_open_id, feedback from qa_entry where external_id = 'om_coach'");
   assert.deepEqual(rows, [{ question: qa.question, answer: qa.answer, model: qa.model, sources: qa.sources, asker_open_id: 'on_xu', feedback: 'useless' }]);
   store.queue('/qa', qa);
-  // 密钥不对时留着不算拒收，换回对的还能发
+  // 密钥不对时留着，换回对的还能发
   for (let i = 0; i < 9; i++) await flush(store, postTo({ url: base, key: 'th_agent_wrong' }));
-  assert.deepEqual(store.backlog(), { unsent: 1, refused: 0 });
+  assert.equal(store.backlog().unsent, 1);
   await flush(store, postTo({ url: base, key }));
-  assert.deepEqual(store.backlog(), { unsent: 0, refused: 0 });
+  assert.equal(store.backlog().unsent, 0);
 });

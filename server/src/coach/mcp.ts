@@ -17,6 +17,7 @@ import { ccHistory, collect, type History } from './record.ts';
 import { fromEnv } from './redact.ts';
 import { beijing } from './render.ts';
 import { KINDS, openStore, type Store } from './store.ts';
+import { ccTurn } from './turn.ts';
 
 type Obj = Record<string, unknown>;
 type Handle = (msg: Obj) => Promise<{ result: unknown } | { error: { code: number; message: string } } | null>;
@@ -24,11 +25,12 @@ interface Tool { name: string; description: string; inputSchema: Obj; owner?: bo
 
 /** 存的是 UTC，给模型的换成北京时间，免得半夜改的文档差一天 */
 const readable = (_: string, v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(v) ? beijing(v) : v);
-const str = (v: unknown, max = 5000) => raw(v).trim().slice(0, max);
+const str = (v: unknown, max = 5000) => raw(v).replaceAll('\0', '').trim().slice(0, max);
 const strings = (v: unknown, max = 20) => (Array.isArray(v) ? v.map(x => str(x, 500)).filter(Boolean).slice(0, max) : []);
 const schema = (properties: Obj, required: string[] = []): Obj => ({ type: 'object', properties, required, additionalProperties: false });
 const S = (description: string, extra: Obj = {}) => ({ type: 'string', description, ...extra });
 const ID = { type: 'integer', description: '问题编号' };
+const RECORD = S('这一轮要记进问答记录的问题，标准化成一句话，去掉人名；同一轮每次都填一样的。闲聊、测试、私人问题、对人的评价、薪酬绩效、客户隐私、账号密钥，或者对方说别记的，填空字符串');
 
 export function skillsIn(dir: string) {
   return new Map(readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => {
@@ -53,8 +55,9 @@ export interface CoachOptions {
 export function createCoach({ config, caller, index, source, store, im, skills, platform, history, model = '', wait = 1000 }: CoachOptions): Handle {
   const isOwner = caller.user === config.owner && caller.chat === config.ownerChat;
   const TOOLS: Tool[] = [
-    { name: 'skill', readOnly: true, description: `取一份带教方法，照着做。${[...skills].map(([k, v]) => `${k}：${v.description}`).join(' ')}`, inputSchema: schema({ name: S('方法名', { enum: [...skills.keys()] }) }, ['name']) },
-    { name: 'kb_search', readOnly: true, description: '查路觅管培知识库。用 1–4 个关键词，空格分开，不要整句；没找到就换同义词、减词再查。学校写中文全称；时间线表里期末写作 Final，学期写作 S1、S2、Term。返回片段、确认状态、更新时间和链接，要查几个词就在同一轮一起调用，不要查一个等一个。片段够下结论就直接答；条款、数字被截断时再用 kb_read。', inputSchema: schema({ query: S('关键词，如「安心学Max 退费」'), section: S('只在某个栏目或文档里找，如「04」「产品SKU标准档案」；一般不填'), record: S('这一轮要记进问答记录的问题，标准化成一句话，去掉人名；同一轮每次都填一样的。闲聊、测试、私人问题、对人的评价、薪酬绩效、客户隐私、账号密钥，或者对方说别记的，填空字符串') }, ['query', 'record']) },
+    { name: 'skill', readOnly: true, description: `取一份带教方法，照着做。${[...skills].map(([k, v]) => `${k}：${v.description}`).join(' ')}`, inputSchema: schema({ name: S('方法名', { enum: [...skills.keys()] }), record: RECORD }, ['name', 'record']) },
+    { name: 'kb_search', readOnly: true, description: '查路觅管培知识库。用 1–4 个关键词，空格分开，不要整句；没找到就换同义词、减词再查。学校写中文全称；时间线表里期末写作 Final，学期写作 S1、S2、Term。返回片段、确认状态、更新时间和链接，要查几个词就在同一轮一起调用，不要查一个等一个。片段够下结论就直接答；条款、数字被截断时再用 kb_read。', inputSchema: schema({ query: S('关键词，如「安心学Max 退费」'), section: S('只在某个栏目或文档里找，如「04」「产品SKU标准档案」；一般不填'), record: RECORD }, ['query', 'record']) },
+    { name: 'record', description: '这一轮没用 kb_search 也没用 skill，但答的是正经问题（比如接着上一条追问），回答之前调一次，这一问才会进问答记录。用过那两样的不用再调；除非前面填了问题、后来发现不该记，就再调一次填空字符串。', inputSchema: schema({ record: RECORD }, ['record']) },
     { name: 'kb_read', readOnly: true, description: '读一篇的原文。id、part 用 kb_search 返回的；一次读一段，返回 next 时可以接着读。', inputSchema: schema({ id: S('文档 id'), part: { type: 'integer', description: '从第几段读起，默认 1' } }, ['id']) },
     { name: 'kb_outline', readOnly: true, description: '看知识库有哪些栏目和文档。hasText 为 false 的只是目录页，没有正文，不能当依据。', inputSchema: schema({ section: S('栏目名，如「08」；不填列一级栏目') }) },
     {
@@ -73,7 +76,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
     { name: 'issue_merge', owner: true, description: '负责人确认两个问题是一回事时，把 id 并到 into。', inputSchema: schema({ id: ID, into: { type: 'integer', description: '并到哪一号' } }, ['id', 'into']) },
     { name: 'improvement_add', owner: true, description: '记一条改进建议（补哪篇知识、改哪个方法、修哪个工具）。只是建议，不会改任何正式内容。', inputSchema: schema({ cause: S('看到的问题和原因'), suggestion: S('建议怎么改、怎么验证'), issueIds: { type: 'array', items: { type: 'integer' }, description: '相关问题编号' } }, ['cause', 'suggestion']) },
     { name: 'improvement_set', owner: true, description: '负责人审过一条改进建议后改状态。', inputSchema: schema({ id: { type: 'integer', description: '建议编号' }, status: S('结果', { enum: ['已采纳', '不采纳', '已完成'] }) }, ['id', 'status']) },
-    { name: 'review', owner: true, readOnly: true, description: '负责人要复盘时用：这段时间的问答、反馈、重复问题、改进建议和最近一次评测。', inputSchema: schema({ days: { type: 'integer', description: '看最近几天，默认 7' } }) },
+    { name: 'review', owner: true, readOnly: true, description: '负责人要复盘时用：这段时间的问答、反馈、重复问题、改进建议和最近一次评测。notRecorded 是没进问答记录的回答条数，闲聊、测试也算在里面。', inputSchema: schema({ days: { type: 'integer', description: '看最近几天，默认 7' } }) },
   ];
   const extra = platform ? PLATFORM_TOOLS.filter(t => t.name === 'capture' || t.name === 'search').map((t): Tool => (t.name === 'search' ? { ...t, name: 'platform_search', readOnly: true } : t)) : [];
   const visible = [...TOOLS, ...extra].filter(t => !t.owner || isOwner);
@@ -91,24 +94,30 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   let turn = '';
   let watching = false;
   let who = '';
-  async function remember(question: string) {
+  function remember(asked: unknown) {
     if (!history || !caller.user) return;
+    if (typeof asked !== 'string') throw new Error('record 没填：要记的写成一句话的问题，不该记的填空字符串');
+    const question = str(asked, 500);
+    if (question) void watch(question).catch(() => {});
+  }
+  async function watch(question: string) {
     const at = new Date().toISOString();
     // 上一问已经答完的先收掉；这时还在等答案的就是这一轮，几次检索只记一条
     gather();
-    const waiting = () => store.unanswered().some(w => w.id === turn);
-    if (!waiting()) turn = `coach-${randomUUID()}`;
-    const expect = () => store.expect({ id: turn, at, question, chat: caller.chat, asker: caller.user, unionId: who, model });
+    const waiting = (id: string) => store.unanswered().some(w => w.id === id);
+    if (!waiting(turn)) turn = `coach-${randomUUID()}`;
+    const id = turn;
+    const expect = () => store.expect({ id, at, question, chat: caller.chat, asker: caller.user, unionId: who, model });
     expect();
     // 问飞书要一两秒，先登记再问，免得同一轮的几次检索各记一条
     if (!who) {
-      who = await im.unionId(caller).catch(() => '');
-      if (waiting()) expect();
+      who = await im.trigger(caller).then(t => t.unionId, () => '');
+      if (waiting(id)) expect();
     }
     if (watching) return;
     watching = true;
     try {
-      for (let i = 0; waiting() && i < 600; i++) {
+      for (let i = 0; waiting(turn) && i < 600; i++) {
         await sleep(wait);
         gather();
       }
@@ -130,9 +139,21 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   const publicAnswer = (r: Obj) => `关于你之前问的「${raw(r.question)}」，已经确认：\n${raw(r.answer)}${raw(r.scope) && r.scope !== '未说明' ? `\n适用范围：${raw(r.scope)}` : ''}`;
 
   const run: Record<string, (a: Obj) => unknown> = {
-    skill: a => skills.get(str(a.name))?.text ?? '没有这份方法',
+    skill(a) {
+      remember(a.record);
+      return skills.get(str(a.name))?.text ?? '没有这份方法';
+    },
+    record(a) {
+      remember(a.record);
+      if (!str(a.record)) {
+        // 上一问已经答完的先收掉，剩下的才是这一轮
+        gather();
+        store.answered(turn);
+      }
+      return { ok: true };
+    },
     kb_search(a) {
-      if (str(a.record, 500)) void remember(str(a.record, 500)).catch(() => {});
+      remember(a.record);
       const query = str(a.query, 200);
       const ix = index();
       const hits = search(ix, query, str(a.section, 100));
@@ -185,7 +206,12 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
     issue_merge(a) { store.merge(Number(a.id), Number(a.into)); return { ok: true }; },
     improvement_add: a => ({ id: store.addImprovement(str(a.cause), str(a.suggestion), (Array.isArray(a.issueIds) ? a.issueIds : []).map(Number).filter(Number.isInteger)) }),
     improvement_set(a) { store.setImprovement(Number(a.id), str(a.status)); return { ok: true }; },
-    review: a => store.review(Math.min(Math.max(Number(a.days) || 7, 1), 90)),
+    review(a) {
+      const days = Math.min(Math.max(Number(a.days) || 7, 1), 90);
+      // 只给条数：漏记的和本来就不该记的程序分不开，原文不往外带
+      const notRecorded = history?.replies(Date.now() - days * 86_400_000).filter(text => !store.answeredWith(text)).length;
+      return { ...store.review(days), ...(notRecorded !== undefined && { notRecorded }) };
+    },
     platform_search: a => viaPlatform('search', { query: a.query }),
     capture: a => viaPlatform('capture', a),
   };
@@ -234,13 +260,14 @@ if (import.meta.main) {
   const home = process.env.COACH_HOME ?? '';
   const config = loadConfig(home);
   const credentials = credentialsOf(config);
+  const history = ccHistory(config);
   serve(createCoach({
-    config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentials), store: openStore(home), im: createCoachIm(credentials),
+    config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentials), store: openStore(home), im: createCoachIm(credentials, ccTurn(config, history)),
     skills: skillsIn(join(home, 'app/skills')),
     platform: config.platform && {
       handle: createMcp({ base: config.platform.url, key: config.platform.key, im: createImClient(credentials) }),
       post: postTo(config.platform),
     },
-    model: process.env.COACH_MODEL ?? '', history: ccHistory(config),
+    model: process.env.COACH_MODEL ?? '', history,
   }), await fromEnv());
 }

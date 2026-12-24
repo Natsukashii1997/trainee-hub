@@ -14,7 +14,8 @@ export interface NewAnswer { externalId: string; question: string; answer: strin
 
 const SCHEMA = `
 create table if not exists pending (id text primary key, at text not null, question text not null, chat text not null, asker text not null, union_id text not null, model text not null);
-create table if not exists outbox (id integer primary key, path text not null, body text not null, tries integer not null default 0);
+create table if not exists notices (key text primary key, at text not null);
+create table if not exists outbox (id integer primary key, path text not null, body text not null);
 create table if not exists qa (
   id integer primary key, external_id text not null unique, at text not null, question text not null, answer text not null, state text not null,
   sources text not null default '[]', feedback text, chat text not null, asker text not null);
@@ -118,15 +119,22 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
         on conflict(external_id) do update set question = excluded.question, answer = excluded.answer, state = excluded.state, sources = excluded.sources`,
       n.externalId, at(), n.question, n.answer, n.state, JSON.stringify(n.sources), n.chat, n.asker);
     },
-    /** 要记、但还没答完的；一天没等到答案就不要了 */
+    /** 网站上要补这一问时用 */
+    answer(externalId: string) {
+      const r = one('select * from qa where external_id = ?', externalId);
+      return r && { externalId, question: String(r.question), answer: String(r.answer), sources: JSON.parse(String(r.sources)) as unknown, askerOpenId: String(r.asker), askedAt: String(r.at) };
+    },
+    answeredWith: (text: string) => Boolean(one('select 1 from qa where answer = ?', text)),
+    /** 要记、但还没答完的 */
     expect(w: Waiting) {
       run('insert or replace into pending (id, at, question, chat, asker, union_id, model) values (?,?,?,?,?,?,?)', w.id, w.at, w.question, w.chat, w.asker, w.unionId, w.model);
     },
     unanswered(): Waiting[] {
-      run('delete from pending where at < ?', new Date(now().getTime() - 86_400_000).toISOString());
       return all('select * from pending order by at').map(r => ({ id: String(r.id), at: String(r.at), question: String(r.question), chat: String(r.chat), asker: String(r.asker), unionId: String(r.union_id), model: String(r.model) }));
     },
     answered(id: string) { run('delete from pending where id = ?', id); },
+    /** 一天没等到答案就不要了；先收过一遍再清 */
+    expire() { run('delete from pending where at < ?', new Date(now().getTime() - 86_400_000).toISOString()); },
     /** said 是他最近收到的那条回复：和最近一条记录对不上，说明那一条没进记录，不把反馈算到更早的头上 */
     feedback(chat: string, asker: string, useful: boolean, said: string) {
       const last = one('select id, external_id, answer from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
@@ -137,11 +145,15 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
 
     /** 待发给网站的：先记下，发成功才删 */
     queue(path: string, body: unknown) { run('insert into outbox (path, body) values (?,?)', path, JSON.stringify(body)); },
-    /** 内容被拒收 5 次的留着不再发，查原因用 */
-    outbox: () => all('select id, path, body from outbox where tries < 5 order by id limit 50').map(r => ({ id: Number(r.id), path: String(r.path), body: JSON.parse(String(r.body)) as Row })),
+    outbox: () => all('select id, path, body from outbox order by id').map(r => ({ id: Number(r.id), path: String(r.path), body: JSON.parse(String(r.body)) as Row })),
     sent(id: number) { run('delete from outbox where id = ?', id); },
-    backlog: () => ({ unsent: Number(one('select count(*) as n from outbox where tries < 5')?.n), refused: Number(one('select count(*) as n from outbox where tries >= 5')?.n) }),
-    unsent(id: number) { run('update outbox set tries = tries + 1 where id = ?', id); },
+    /** 还有几条没发，最早一条是什么时候答的 */
+    backlog() {
+      const r = one("select count(*) as n, min(q.at) as since from outbox o left join qa q on q.external_id = json_extract(o.body, '$.externalId')");
+      return { unsent: Number(r?.n), since: String(r?.since ?? '') };
+    },
+    noticed: (key: string) => Boolean(one('select 1 from notices where key = ?', key)),
+    notice(key: string) { run('insert or ignore into notices (key, at) values (?,?)', key, at()); },
 
     addImprovement(cause: string, suggestion: string, issueIds: number[]) {
       return Number(run('insert into improvements (at, cause, suggestion, issue_ids) values (?,?,?,?)', at(), cause, suggestion, JSON.stringify(issueIds)).lastInsertRowid);
