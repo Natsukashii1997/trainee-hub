@@ -10,7 +10,7 @@ type Obj = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const TOOLS = [
+export const TOOLS = [
   {
     name: 'search',
     description: '搜管培生平台：企业知识（飞书知识库文档）、团队工具（Prompt、Skill）、历史问答。回答公司业务、流程、工具类问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。摘要只有一句，要引用具体内容先打开原文读。',

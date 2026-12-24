@@ -1,0 +1,36 @@
+# 机械邪龙兽-Coach 的 Codex 配置（放在它自己的 CODEX_HOME 里），由 integrations/coach/install.mjs 写入。
+# 只留 coach 这一组工具：不能跑命令、写文件、联网，也碰不到账号上连的邮箱、网盘等应用。
+web_search = "disabled"
+
+[features]
+shell_tool = false
+unified_exec = false
+apps = false
+plugins = false
+remote_plugin = false
+hooks = false
+memories = false
+goals = false
+multi_agent = false
+view_image = false
+image_generation = false
+browser_use = false
+browser_use_external = false
+browser_use_full_cdp_access = false
+in_app_browser = false
+computer_use = false
+skill_mcp_dependency_install = false
+
+[mcp_servers.coach]
+command = "{{NODE}}"
+args = ["{{HOME}}/app/coach/mcp.ts"]
+env = { COACH_HOME = "{{HOME}}" }
+# 谁在问、在哪个会话，由 CC Connect 放在环境变量里
+env_vars = ["CC_SESSION_KEY"]
+startup_timeout_sec = 15
+tool_timeout_sec = 60
+required = true
+default_tools_approval_mode = "approve"
+
+[projects."{{WORKSPACE}}"]
+trust_level = "trusted"
