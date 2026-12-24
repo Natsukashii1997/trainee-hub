@@ -259,12 +259,13 @@ async function finish(pool: pg.Pool, key: AgentKey, b: Body) {
     if (!rows[0]) throw new ApiError(404, '没有这个在跑的任务，可能已经超时');
     const { feature, input, executor, backup } = rows[0];
     const result = b.output === undefined ? null : SPECS[feature].check(obj(b.output), input, await tagNames(c));
-    if (result) {
+    const refuse = str(result?.refuse);
+    if (result && !refuse) {
       await c.query(`update ai_task set status = 'done', result = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, jsonOf(result), model]);
       if (feature === 'wiki') await applyWiki(c, id, input, result);
       return;
     }
-    const error = (str(b.error) || `${NAME[executor]} ${BAD_OUTPUT}`).slice(0, 300);
+    const error = (str(b.error) || `${NAME[executor]} ${BAD_OUTPUT}${refuse && `：${refuse}`}`).slice(0, 300);
     // 设了备用就转一次，只转一次
     if (backup) await c.query(`update ai_task set status = 'queued', executor = $2, backup = null, handover = $3 where id = $1`, [id, backup, error]);
     else await c.query(`update ai_task set status = 'failed', error = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, error, model]);
