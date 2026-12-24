@@ -56,11 +56,13 @@ const LINK = /\[\[([^[\]\n]{1,100})\]\]/g;
 export const linkNames = (content: string) => [...new Set([...content.matchAll(LINK)].map(m => m[1].trim()))];
 
 /** 最相关的几页给全文（first 里的一定排前面），其余只给标题。草稿不给：结果会直接发布，草稿里的内容不能跟着漏出去 */
-async function material(c: Db, about: string, first: string[]) {
-  // 自动撤成草稿的，只在重新整理它那份原料时给：依据改对了要能放回来
-  const pages = (await c.query<Page>(`select id, title, topic, summary, content, version from wiki_page where status = 'published' or (withdrawn and id = any($1)) order by updated_at desc limit 2000`, [first])).rows;
+async function material(c: Db, about: string, first: string[], cited: string[] = []) {
+  // 自动撤成草稿的，只在重新整理它用过的那份原料时给（cited）：依据改对了要能放回来
+  const pages = (await c.query<Page>(`select id, title, topic, summary, content, version from wiki_page where status = 'published' or (withdrawn and id = any($1)) order by updated_at desc limit 2000`, [cited])).rows;
   // 草稿和并掉的页面也占着标题，新页面不能重名
-  const taken = (await c.query<{ title: string }>(`select title from wiki_page where status <> 'published' and not (withdrawn and id = any($1))`, [first])).rows.map(r => r.title);
+  const taken = (await c.query<{ title: string }>(`select title from wiki_page where status <> 'published' and not withdrawn`)).rows.map(r => r.title);
+  // 其余撤下的只留标题：新内容正好同名就整页换掉它，不看也不留旧内容
+  const vacant = (await c.query<{ id: string; title: string; version: number }>('select id, title, version from wiki_page where withdrawn and id <> all($1)', [cited])).rows;
   const words = pairs(about);
   const near = pages
     .map(p => { const own = [...pairs(p.title + p.topic + p.summary)]; return { p, score: first.includes(p.id) ? 2 : own.filter(x => words.has(x)).length / (own.length || 1) }; })
@@ -73,7 +75,7 @@ async function material(c: Db, about: string, first: string[]) {
     full.push(p);
     left -= p.content.length;
   }
-  return { pages: full, titles: pages.map(p => p.title), taken };
+  return { pages: full, titles: pages.map(p => p.title), taken, vacant };
 }
 
 /* ---------- 问什么、怎么验 ---------- */
@@ -107,6 +109,7 @@ export const WIKI_SPEC: Spec = {
     if (!Array.isArray(out.pages)) return null;
     const known = new Map((Array.isArray(input.pages) ? input.pages : []).map(obj).map(p => [str(p.id), p]));
     const taken = new Set([...strings(input.titles), ...strings(input.taken)].map(t => t.toLowerCase()));
+    const vacant = new Map((Array.isArray(input.vacant) ? input.vacant : []).map(obj).map(p => [str(p.title).toLowerCase(), p]));
     const seen = new Set<string>();
     const clash: string[] = [];
     let dropped = 0;
@@ -120,7 +123,8 @@ export const WIKI_SPEC: Spec = {
       if (!title || !next.content || next.content.length > MAX_CONTENT || (!old && taken.has(key)) || seen.has(key)) { dropped++; return []; }
       seen.add(key);
       if (old && next.content === str(old.content) && next.summary === str(old.summary) && next.topic === str(old.topic)) return [];
-      return [{ pageId: old ? str(old.id) : '', version: old ? Number(old.version) : null, ...next, why: hide(str(p.why)).slice(0, 300) }];
+      const spot = old ?? vacant.get(key);
+      return [{ pageId: spot ? str(spot.id) : '', version: spot ? Number(spot.version) : null, replace: !old && Boolean(spot), ...next, why: hide(str(p.why)).slice(0, 300) }];
     });
     const kept = pages.slice(0, 3);
     const updated = new Set(kept.map(p => p.pageId).filter(Boolean));
@@ -140,11 +144,11 @@ export const WIKI_SPEC: Spec = {
     const lost = (id: string, keep: number) => {
       const old = [...unitsOf(str(known.get(id)?.content))];
       const left = old.filter(x => after.has(x)).length / (old.length || 1);
-      if (left < keep) console.log(`知识库整理没收下：旧内容只剩 ${left.toFixed(2)}，至少要 ${keep}`);
+      console.log(`知识库整理${left < keep ? '没收下' : ''}：旧内容还剩 ${left.toFixed(2)}，至少要 ${keep}`);
       return left < keep;
     };
     const [sole, cited] = [strings(input.sole), strings(input.cited)];
-    if ([...updated].some(id => !sole.includes(id) && lost(id, cited.includes(id) ? KEEP_CITED : KEEP)) || merges.some(m => lost(m.from, KEEP_MERGED))) return null;
+    if ([...updated].some(id => known.has(id) && !sole.includes(id) && lost(id, cited.includes(id) ? KEEP_CITED : KEEP)) || merges.some(m => lost(m.from, KEEP_MERGED))) return null;
     return { pages: kept, merges, clash, dropped };
   },
 };
@@ -223,13 +227,14 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
       const { rows } = await c.query<{ id: string }>(
         'select coalesce(p.merged_into, p.id) as id from wiki_page p where lower(p.title) = any($1) or p.id in (select page_id from wiki_page_source where source_id = $2)',
         [source.wanted.map(t => t.toLowerCase()), source.id]);
-            // 原来的答案不作数了：不管有没有处理结果，用过它的页面都要改
+            const used = (await c.query<{ id: string }>('select page_id as id from wiki_page_source where source_id = $1', [source.id])).rows.map(r => r.id);
+      // 原来的答案不作数了：不管有没有处理结果，用过它的页面都要改
       const disowned = Boolean(source.qa_id) && (source.content.endsWith(FLAG) || source.content.includes(WRONG));
       const sole = disowned ? (await c.query<{ id: string }>(SOLE, [source.id])).rows.map(r => r.id) : [];
-      const cited = disowned ? (await c.query<{ id: string }>('select page_id as id from wiki_page_source where source_id = $1', [source.id])).rows.map(r => r.id) : [];
+      const cited = disowned ? used : [];
       const task = await add(source.added_by, {
         sourceId: source.id, title: source.title, content: source.content, again: source.wanted.length > 0, disowned, sole, cited,
-        ...(await material(c, source.title + source.content, rows.map(r => r.id))),
+        ...(await material(c, source.title + source.content, rows.map(r => r.id), used)),
       });
       await c.query(`update wiki_source set status = 'running', task_id = $2 where id = $1`, [source.id, task]);
       return;
@@ -251,7 +256,7 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
 
 /* ---------- 收活：和任务结果同一个事务里写进页面 ---------- */
 
-type Result = { pages: (Draft & { pageId: string; version: number | null; why: string })[]; merges: { from: string; version: number; into: string; why: string }[]; clash: string[] };
+type Result = { pages: (Draft & { pageId: string; version: number | null; replace: boolean; why: string })[]; merges: { from: string; version: number; into: string; why: string }[]; clash: string[] };
 
 export async function applyWiki(c: pg.PoolClient, task: string, input: Body, result: Body): Promise<void> {
   const { pages, merges, clash } = result as unknown as Result;
@@ -276,9 +281,11 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
     const { rows: [saved] } = p.pageId
       ? await c.query<{ id: string }>(`update wiki_page set title = $1, topic = $2, summary = $3, content = $4, status = 'published', withdrawn = false, version = version + 1, updated_at = now(), checked_version = case when $6 then version + 1 else checked_version end where id = $5 returning id`, [...values, p.pageId, tidy])
       : await c.query<{ id: string }>(`insert into wiki_page (title, topic, summary, content, status, checked_version) values ($1, $2, $3, $4, 'published', case when $5 then 1 else 0 end) returning id`, [...values, tidy]);
+    // 整页换掉撤下的那一页：旧的来源不再是它的依据
+    if (p.replace) await c.query('delete from wiki_page_source where page_id = $1', [saved.id]);
     await keepVersion(c, saved.id, { action: p.pageId ? 'edit' : 'create', why: p.why, task });
     if (sourceId) await c.query('insert into wiki_page_source (page_id, source_id) values ($1, $2) on conflict do nothing', [saved.id, sourceId]);
-    else if (!p.pageId) await copySources(c, str(input.focus), saved.id);
+    else if (!p.pageId || p.replace) await copySources(c, str(input.focus), saved.id);
   }
   for (const m of merges) {
     await c.query(`update wiki_page set status = 'merged', merged_into = $2, version = version + 1, updated_at = now() where id = $1`, [m.from, m.into]);
@@ -287,9 +294,12 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
     await copySources(c, m.from, m.into);
   }
   if (!sourceId) return;
-  const note = input.disowned ? await withdraw(c, task, sourceId, pages.map(p => p.pageId))
-    : (await putBack(c, task, sourceId)) || pages.length ? '' : clash.length ? `想新建的页面和已有的重名，没有写：${clash.join('、')}` : '没有值得留下的新内容';
-  await c.query(`update wiki_source set status = 'done', task_id = null, wanted = '{}', score = 0, note = $2 where id = $1`, [sourceId, note.slice(0, 300)]);
+  const { rows: [{ retracted }] } = await c.query<{ retracted: boolean }>('select retracted from wiki_source where id = $1', [sourceId]);
+  // 只在刚作废的那一次撤：之后重新整理时 AI 没改，多半是早就改对了
+  const undone = input.disowned ? (retracted ? '' : await withdraw(c, task, sourceId, pages.map(p => p.pageId))) : '';
+  const back = input.disowned ? 0 : await putBack(c, task, sourceId);
+  const note = [undone, clash.length && `想新建的页面和已有的重名，没有写：${clash.join('、')}`].filter(Boolean).join('；') || (pages.length || back ? '' : '没有值得留下的新内容');
+  await c.query(`update wiki_source set status = 'done', task_id = null, wanted = '{}', score = 0, note = $2, retracted = $3 where id = $1`, [sourceId, note.slice(0, 300), input.disowned === true]);
 }
 /** 回答被标成「没用」、AI 又没改到的页面：只靠它的撤成草稿，还有别的依据的写明，让管理者看一眼 */
 async function withdraw(c: pg.PoolClient, task: string, sourceId: string, changed: string[]): Promise<string> {

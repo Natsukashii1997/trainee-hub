@@ -418,6 +418,38 @@ describe('自动整理', () => {
       assert.equal((await sources()).find(s => s.fromQa)!.note, '撤成草稿：新页；还用着这条回答、AI 没有改：还有别的依据');
     });
 
+    test('撤下的页面不给别的原料看；新内容正好同名就整页换掉，不留旧内容和旧来源', async () => {
+      await ask();
+      await settled();
+      await done((await next())!, { pages: [write({ content: '错误的旧答案。'.repeat(20) })], merges: [] });
+      await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
+      await settled();
+      await done((await next())!, { pages: [], merges: [] });
+      const fresh = await source({ title: '新页', content: '新页的正确做法' });
+      const task = (await next())!;
+      assert.ok(!task.prompt.includes('错误的旧答案'));
+      await done(task, { pages: [write({ content: '正确做法。' })], merges: [] });
+      const { id } = (await pool.query('select id from wiki_page')).rows[0];
+      const seen = await read(id, 'admin');
+      assert.deepEqual([seen.status, seen.content, seen.sources.map((s: Obj) => s.id)], ['published', '正确做法。', [fresh]]);
+    });
+
+    test('已经按处理结果改对的页面：处理结果换了措辞，AI 觉得不用改，就不撤', async () => {
+      await ask();
+      await settled();
+      await done((await next())!, { pages: [write()], merges: [] });
+      await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
+      const qa = (await pool.query('select id from qa_entry')).rows[0].id;
+      await call('admin', `/qa/${qa}/resolution`, 'PUT', { text: '先给材料' });
+      await settled();
+      const { id } = (await pool.query('select id from wiki_page')).rows[0];
+      await done((await next())!, { pages: [write({ pageId: id, content: '先给材料。' })], merges: [] });
+      await checked();
+      await call('admin', `/qa/${qa}/resolution`, 'PUT', { text: '要先给材料' });
+      await done((await next())!, { pages: [], merges: [] });
+      assert.deepEqual([(await read(id)).content, (await sources())[0].note], ['先给材料。', '没有值得留下的新内容']);
+    });
+
     test('撤成草稿以后又改回有用：原样放回来；退回那一步也会重新发布', async () => {
       await ask();
       await settled();
