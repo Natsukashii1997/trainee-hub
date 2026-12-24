@@ -698,6 +698,166 @@ describe('自动整理', () => {
       assert.deepEqual([await titles('bob'), (await read(id)).sources.map((s: Obj) => s.title)], [['退费'], ['第二篇']]);
     });
 
+    describe('撤下以后改了内容再放回来', () => {
+      const names = ['甲', '乙', '丙', '丁', '戊'].map(n => `${n}课程`);
+      const rule = (days: number) => `付款后 ${days} 天内没开始上课，可以申请全额退款，原路退回。`;
+      const text = (days: number) => `${LONG}\n## 退款\n${rule(days)}`;
+      const dead = '状态：已废止\n';
+      const online = async () => (await pool.query(`select title, content from wiki_page where status = 'published' order by title`)).rows as { title: string; content: string }[];
+      /** 建好五页，都写着 30 天，再标成已废止，五页都撤下 */
+      const start = async () => {
+        only('t', '退款规定');
+        bodies.t = text(30);
+        await night();
+        await idle();
+        for (const n of names) {
+          const { id } = (await pool.query(`insert into wiki_page (title, content, status, checked_version) values ($1, $2, 'published', 1) returning id`, [n, `${rule(30)}${n}每周两次。`])).rows[0];
+          await pool.query('insert into wiki_page_source (page_id, source_id) select $1, id from wiki_source', [id]);
+        }
+        bodies.t = dead + text(30);
+        await night();
+        await idle();
+        assert.deepEqual(await online(), []);
+      };
+
+      test('写着旧规则的先不发布，交给 AI 改完再放；一次改不完的接着改', async () => {
+        await start();
+        bodies.t = text(15);
+        await night();
+        let rounds = 0;
+        for (let t = await next(); t?.prompt.includes('<原料-') && rounds < 9; t = await next()) {
+          rounds++;
+          const listed = /<还写着旧说法的页面-\w+>\n([\s\S]*?)\n<\//.exec(t.prompt)?.[1] ?? '';
+          const given = [...t.prompt.matchAll(/编号：(.+)\n标题：(.+)\n/g)].filter(m => listed.includes(`《${m[2]}》`)).slice(0, 3);
+          await done(t, { pages: given.map(([, pageId, title]) => write({ pageId, title, content: `${rule(15)}${title}每周两次。` })), merges: [] });
+          assert.ok((await online()).every(p => p.content.includes('15 天')), '中间也不能发布旧规则');
+        }
+        assert.deepEqual([rounds, (await online()).map(p => p.title)], [2, [...names].sort()]);
+      });
+
+      test('AI 一直不改：留作草稿并写明；以后文档再有别的改动，也不会带着旧规则放回来', async () => {
+        await start();
+        bodies.t = text(15);
+        await night();
+        await idle();
+        assert.deepEqual(await online(), []);
+        assert.match((await sources())[0].note, /以前撤下的还写着已经改掉的说法，没有放回来：.*甲课程/);
+        bodies.t = `${text(15)}\n到账要三个工作日。`;
+        await night();
+        await idle();
+        assert.deepEqual(await online(), []);
+      });
+
+      test('放回来时少了一节：靠那一节写的页面不放回来，靠别的节写的照常放', async () => {
+        only('d', '手册');
+        const part = (n: string, line: string) => `## ${n}\n${line}\n${`${n}这件事照旧办理，不另外通知。\n`.repeat(200)}`;
+        const [one, two] = [part('报名', '报名先交身份证明，再到前台填表。'), part('排课', '排课每周五更新，换老师要提前三天说。')];
+        bodies.d = `${one}\n${two}`;
+        await night();
+        assert.equal((await parts()).length, 2);
+        await idle();
+        for (const [title, content] of [['怎么报名', '报名先交身份证明，再到前台填表。'], ['怎么排课', '排课每周五更新，换老师要提前三天说。']]) {
+          const { id } = (await pool.query(`insert into wiki_page (title, content, status, checked_version) values ($1, $2, 'published', 1) returning id`, [title, content])).rows[0];
+          // 两页都连着两段：只看连着哪一段，分不出谁该放
+          await pool.query('insert into wiki_page_source (page_id, source_id) select $1, id from wiki_source', [id]);
+        }
+        bodies.d = `${dead}${one}\n${two}`;
+        await night();
+        await idle();
+        assert.deepEqual(await online(), []);
+        bodies.d = two;
+        await night();
+        for (let t = await next(); t; t = await next()) {
+          await done(t, { pages: [], merges: [] });
+          assert.ok(!(await online()).some(p => p.title === '怎么报名'), '中间也不能放回来');
+        }
+        assert.deepEqual((await online()).map(p => p.title), ['怎么排课']);
+      });
+
+      test('改的是别的段：先整理到没改的那一段，也不能把写着旧规则的页面放回来', async () => {
+        only('d', '手册');
+        const fill = (n: string) => `${n}这件事照旧办理，不另外通知。\n`.repeat(200);
+        const doc = (days: number) => `## 退款\n${rule(days)}\n${fill('退款')}\n## 排课\n${fill('排课')}`;
+        bodies.d = doc(30);
+        await night();
+        await idle();
+        const { id } = (await pool.query(`insert into wiki_page (title, content, status, checked_version) values ('办事说明', $1, 'published', 1) returning id`, [rule(30)])).rows[0];
+        await pool.query(`insert into wiki_page_source (page_id, source_id) select $1, id from wiki_source where part = '排课'`, [id]);
+        bodies.d = dead + doc(30);
+        await night();
+        await idle();
+        assert.deepEqual(await online(), []);
+        bodies.d = doc(15);
+        await night();
+        await pool.query(`update wiki_source set next_at = now() + interval '1 hour' where part = '退款'`);
+        await done((await next())!, { pages: [], merges: [] });
+        assert.deepEqual(await online(), []);
+        await pool.query('update wiki_source set next_at = now()');
+        const task = (await next())!;
+        assert.ok(task.prompt.includes(`编号：${id}\n`));
+        await done(task, { pages: [write({ pageId: id, title: '办事说明', content: rule(15) })], merges: [] });
+        assert.deepEqual((await online()).map(p => p.content), [rule(15)]);
+      });
+
+      test('还没来得及整理就放回来了：改掉的行照样告诉 AI，不重复', async () => {
+        only('t', '退款规定');
+        bodies.t = text(30);
+        await night();
+        await done((await next())!, { pages: [write({ title: '退款', content: rule(30) })], merges: [] });
+        await checked();
+        bodies.t = dead + text(30);
+        await night();
+        bodies.t = text(15);
+        await night();
+        const task = (await next())!;
+        assert.match(task.prompt, /<改掉或删掉的行-\w+>\n【退款】\n付款后 30 天内没开始上课，可以申请全额退款，原路退回。\n<\//);
+        assert.match(task.prompt, /<还写着旧说法的页面-\w+>\n《退款》/);
+      });
+    });
+
+    test('一段里有八条记录、各有一页：只改最早那条的状态，讲它的那一页一定给 AI 看', async () => {
+      only('t', '班级表', { kind: 'bitable' });
+      const names = ['海棠', '白桦', '青松', '银杏', '芙蓉', '紫藤', '丹桂', '腊梅'].map(n => `${n}班`);
+      const table = (state: string) => names.map((n, i) => `### ${n}\n**状态**：${i ? '在售' : state}\n**价格**：${i}000 元`).join('\n\n');
+      bodies.t = table('在售');
+      await night();
+      assert.equal((await parts()).length, 1);
+      await idle();
+      for (const [i, n] of names.entries()) {
+        const { id } = (await pool.query(`insert into wiki_page (title, content, status, checked_version, updated_at) values ($1, $2, 'published', 1, now() + $3 * interval '1 minute') returning id`, [n, `${n}现在在售，一份 ${i}000 元，由赵老师带。`, i])).rows[0];
+        await pool.query('insert into wiki_page_source (page_id, source_id) select $1, id from wiki_source', [id]);
+      }
+      bodies.t = table('已停售');
+      await night();
+      const task = (await next())!;
+      assert.match(task.prompt, /编号：.+\n标题：海棠班\n/);
+      await done(task, { pages: [], merges: [] });
+      assert.equal(await next(), null);
+    });
+
+    test('提到这次改动的页面一次放不下：接着排，每一页都给 AI 看过才算完', async () => {
+      only('t', '退款规定');
+      const text = (who: string) => `${LONG}\n## 退款\n退款由${who}负责。`;
+      bodies.t = text('班主任');
+      await night();
+      await idle();
+      const names = Array.from({ length: 12 }, (_, i) => `退款说明${String.fromCharCode(65 + i)}`);
+      for (const n of names) {
+        const { id } = (await pool.query(`insert into wiki_page (title, content, status, checked_version) values ($1, '这件事找带班的老师。', 'published', 1) returning id`, [n])).rows[0];
+        await pool.query('insert into wiki_page_source (page_id, source_id) select $1, id from wiki_source', [id]);
+      }
+      bodies.t = text('教务');
+      await night();
+      const seen = new Set<string>();
+      let asked = 0;
+      for (let t = await next(); t && asked < 9; t = await next()) {
+        asked++;
+        for (const m of t.prompt.matchAll(/编号：.+\n标题：(.+)\n/g)) seen.add(m[1]);
+        await done(t, { pages: [], merges: [] });
+      }
+      assert.deepEqual([asked, [...seen].sort()], [3, names]);
+    });
+
     test('原文换了说法、AI 觉得不用改：再问一次，还是不改就写明，不撤', async () => {
       only('p', '请假规定');
       bodies.p = `${LONG}\n## 病假\n提前两个工作日在系统里提交申请。\n三天以内由直属主管批准。`;

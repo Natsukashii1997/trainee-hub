@@ -95,6 +95,8 @@ const clean = (s: string) => s.replaceAll('\0', '').toWellFormed();
 /** before 是上次整理完时的内容，空的是还没整理过；pending 是之后攒下的、还没整理的改动（wikiAuto.ts 的 Pending） */
 type Row = { id: string; doc_id: string; part: string; title: string; url: string; place: string; content: string; before: string; pending: Partial<Pending> };
 const isGone = (r: Row) => r.content.endsWith(GONE);
+/** 作废前的原文 */
+const textOf = (r: Row) => (isGone(r) ? r.content.slice(0, -GONE.length).trimEnd() : r.content);
 
 /** 一篇文档怎么对到原料上。parts 每一段对上了哪几份（第一份沿用，其余并进来）；gone 是没了的；removed、added 是和上次扫描比 */
 interface Plan {
@@ -124,9 +126,11 @@ function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
   // 一字没变的段先放一边，其余的才比
   const same = new Set([...match].filter(([p, r]) => r.content === p.text).flat());
   const live = had.filter(r => !isGone(r));
+  // 整篇撤下又放回来的：和撤下前的原文比，不在了的也算改掉的，靠它写的页面放回来之前要先对照
+  const back = had.length > 0 && !live.length;
   const [was, now] = [new Bag(live.filter(r => !same.has(r)).flatMap(r => marksOf(r.content))), new Bag(pieces.filter(p => !same.has(p)).flatMap(p => marksOf(p.text)))];
   const parts = pieces.map(p => ({ p, row: match.get(p) ?? null, merged: [] as Row[], added: same.has(p) ? [] : marksOf(p.text).filter(m => !was.take(m)) }));
-  const removed = new Map(live.map(r => [r, same.has(r) ? [] : marksOf(r.content).filter(m => !now.take(m))]));
+  const removed = new Map((back ? had : live).map(r => [r, same.has(r) ? [] : marksOf(textOf(r)).filter(m => !now.take(m))]));
   renamed(removed, parts);
   const gone: Row[] = [];
   for (const r of old) {
@@ -221,7 +225,11 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
   const waitingAdded = new Bag(seen.flatMap(r => r.pending.added ?? []));
   const waitingRemoved = new Bag(had.flatMap(r => r.pending.removed ?? []));
   const unseen = new Bag(had.filter(isNew).flatMap(r => marksOf(r.content)));
-  const removedNow = new Map([...plan.removed].map(([r, marks]) => [r, isNew(r) ? [] : marks.filter(m => !waitingAdded.take(m))]));
+  const removedNow = new Map([...plan.removed].map(([r, marks]) => {
+    // 作废了还没整理的，删掉的行已经记着，不重复记
+    const noted = new Bag(isGone(r) ? r.pending.removed : []);
+    return [r, isNew(r) ? [] : marks.filter(m => !noted.take(m) && !waitingAdded.take(m))];
+  }));
   const addedNow = new Map(parts.map(x => [x, x.added.filter(m => !waitingRemoved.take(m))]));
   const removedOf = (r: Row) => [...(r.pending.removed ?? []).filter(m => waitingRemoved.take(m)), ...(removedNow.get(r) ?? [])];
 
@@ -261,8 +269,12 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
   }
   const used = had.some(r => links.has(r.id));
   for (const r of plan.gone) {
-    if (isGone(r)) continue;
     const removed = removedOf(r);
+    if (isGone(r)) {
+      // 文档放回来了，这一段没有：靠它写的内容要再查一遍
+      if (plan.removed.get(r)?.length && links.has(r.id)) await c.query(`update wiki_source set pending = $2, status = case when status = 'running' then status else 'waiting' end, score = 0, next_at = now(), note = '' where id = $1`, [r.id, jsonOf({ removed, added: [] })]);
+      continue;
+    }
     // 没有页面用过这篇文档，或 AI 还没看过这一段：直接去掉
     if (!used || (isNew(r) && !removed.length && !links.has(r.id))) { await remove(c, r); continue; }
     // 写明作废，再查哪些页面要改。段名让出来，免得占着
