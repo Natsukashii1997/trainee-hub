@@ -67,7 +67,7 @@ function codex(c, dir, server) {
 function claude(c, dir, server) {
   const script = join(dir, 'coach-claude');
   writeFileSync(script, readFileSync(join(here, 'claude.mjs'), 'utf8').replaceAll('{{CLAUDE}}', join(process.execPath, '../claude')).replaceAll('{{NODE}}', server.command)
-    .replaceAll('{{MCP}}', server.args[0]).replaceAll('{{HOME}}', dir), { mode: 0o700 });
+    .replaceAll('{{MCP}}', server.args[0]).replaceAll('{{REDACT}}', join(here, '../../server/src/coach/redact.ts')).replaceAll('{{HOME}}', dir), { mode: 0o700 });
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^CLAUDE(CODE|_CODE)/.test(k)));
   return {
     command: script,

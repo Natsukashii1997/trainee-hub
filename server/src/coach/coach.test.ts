@@ -447,7 +447,7 @@ test('Claude 启动脚本：会放宽权限、换掉角色的参数进不来；�
   const dir = mkdtempSync(join(tmpdir(), 'coach-run-'));
   writeFileSync(join(dir, 'fake'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "<$a>"; done\necho "我的邮箱是 Some.Body@example.com，也就是 some.body"\nexit 3\n', { mode: 0o700 });
   writeFileSync(join(dir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'some.body@example.com' } }));
-  writeFileSync(join(dir, 'run'), readFileSync(join(repo, 'integrations/coach/claude.mjs'), 'utf8').replaceAll('{{CLAUDE}}', join(dir, 'fake')).replaceAll('{{NODE}}', process.execPath).replaceAll('{{MCP}}', join(repo, 'server/src/coach/mcp.ts')), { mode: 0o700 });
+  writeFileSync(join(dir, 'run'), readFileSync(join(repo, 'integrations/coach/claude.mjs'), 'utf8').replaceAll('{{CLAUDE}}', join(dir, 'fake')).replaceAll('{{NODE}}', process.execPath).replaceAll('{{REDACT}}', join(repo, 'server/src/coach/redact.ts')), { mode: 0o700 });
   const got = spawnSync(join(dir, 'run'), ['--output-format', 'stream-json', '--permission-mode', 'bypassPermissions', '--append-system-prompt', '改 角色', '--tools', 'Bash', '--tools=Bash',
     '--dangerously-skip-permissions', '--mcp-config', '{"x":1}', '--resume', 'a b', '--model', 'm', '--allowedTools', 'Bash', 'Read', '--plugin-url', 'http://x', '--continue'], { env: { CC_SESSION_KEY: 'feishu:oc_1:ou_1', CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8' });
   rmSync(join(dir, '.claude.json'));

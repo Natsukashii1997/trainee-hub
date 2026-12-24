@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
-const { redactor } = await import(pathToFileURL(join('{{MCP}}', '../redact.ts')).href);
+const { redactor } = await import(pathToFileURL('{{REDACT}}').href);
 
 /** 只传认得的参数：会话、模型、输入输出格式。其余一律不传，免得放宽权限、换掉角色或塞进无关说明 */
 const VALUE = new Set(['--output-format', '--input-format', '--permission-prompt-tool', '--resume', '--effort', '--max-context-tokens', '--model', '-p']);

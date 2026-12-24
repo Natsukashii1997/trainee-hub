@@ -32,7 +32,7 @@ const domain = `gui/${process.getuid()}`;
 const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 
 const fill = text => text.replaceAll('{{NODE}}', process.execPath).replaceAll('{{CLAUDE}}', join(process.execPath, '../claude'))
-  .replaceAll('{{MCP}}', join(home, 'app/coach/mcp.ts')).replaceAll('{{HOME}}', home).replaceAll('{{WORKSPACE}}', workspace);
+  .replaceAll('{{MCP}}', join(home, 'app/coach/mcp.ts')).replaceAll('{{REDACT}}', join(home, 'app/coach/redact.ts')).replaceAll('{{HOME}}', home).replaceAll('{{WORKSPACE}}', workspace);
 const read = name => readFileSync(join(here, name), 'utf8');
 const xml = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 
