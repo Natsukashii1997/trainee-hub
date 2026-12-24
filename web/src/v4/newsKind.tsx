@@ -143,6 +143,9 @@ export function cleanSource(raw: string): string {
     .trim();
 }
 
+/** 界面上的来源名改短过时，悬停给出 AIHOT 返回的原样（它的使用规则要求不隐藏来源，PRD 第 6 节） */
+export const fullSource = (raw: string): string | undefined => (cleanSource(raw) === raw ? undefined : `来源：${raw}`);
+
 /** 提取纯净的新闻事实概括：去掉末尾可能重复拼接的选稿评语（reason） */
 export function pureSummary(item: Pick<NewsItem, 'summary' | 'reason'>): string {
   const s = (item.summary ?? '').trim();

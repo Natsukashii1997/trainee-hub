@@ -204,7 +204,7 @@
     - 日报（现在不用）：最新一期用 `/api/v1/dailies/latest`，指定日期用 `/api/v1/dailies/{date}`。
     - 热点：`/api/v1/hot-topics`。
     - 不用 `/api/v1/agent/*`：那一组返回的是给 AI 读的 Markdown（`text/markdown`），不是给程序同步用的 JSON；`/api/v1/agent` 本身是接入说明。
-  - **aihot.news 的使用规则**：组织内部使用免费。同步和展示时保留接口返回的来源、canonical、原文链接和权利信息，不删、不改、不藏；内部使用不额外强制界面署名。
+  - **aihot.news 的使用规则**：组织内部使用免费。同步和展示时保留接口返回的来源、canonical、原文链接和权利信息，不删、不改、不藏；内部使用不额外强制界面署名。平台接口照原样返回来源；AI News 页面上为了简洁去掉「（网页）」「（RSS）」这类抓取方式、把冒号换成「·」，鼠标停上去显示完整的原始来源（2026-12-24，#158）。
   - **aihot.news 的限额**：两条是分开的。每分钟超过约 60 次会收到 429，要按 `Retry-After` 等，不并发重试；同一 IP 每小时超过 150 次（接口、RSS、文章文本版合计）会被暂停一小时。所以平台在服务端定时拉取：带 `If-None-Match` 用 ETag 判断有没有更新，按响应的缓存指令定拉取间隔，结果缓存起来；不让每个访客的浏览器直接去请求。拉取失败时继续显示上次缓存的内容，并标出缓存时间。响应字段怎么对应到卡片，阶段 2 开工时按 OpenAPI 定义补。
   - 依据：[接入说明](https://aihot.news/agent)、[使用规则](https://aihot.news/terms)、[接口说明](https://aihot.news/api/v1/agent)、[OpenAPI 定义](https://aihot.news/openapi-v1.json)，2026-12-18 读取。
 

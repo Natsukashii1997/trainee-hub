@@ -98,6 +98,14 @@ describe('速读循环牌组', () => {
     expect(screen.queryByRole('region', { name: '更多资讯' })).toBeNull();
   });
 
+  test('来源名改短了的，悬停能看到 AIHOT 返回的原样；没改过的不加提示', () => {
+    render(<NewsDeck items={[...many(10), make(11), make(12, { source: 'SemiAnalysis' })]} />);
+    expect(within(deckRegion()).getByText('IT之家').title).toBe('来源：IT之家（网页）');
+    const list = within(screen.getByRole('region', { name: '更多资讯' }));
+    expect(list.getByRole('link', { name: '第11条' }).title).toBe('来源：IT之家（网页）');
+    expect(list.getByRole('link', { name: '第12条' }).title).toBe('');
+  });
+
   test('下半区更多资讯支持按类别筛选、清洗来源后缀，不认识的类别归到其他', () => {
     render(<NewsDeck items={[...many(10), make(11, { category: 'paper', source: 'Anthropic：Research（发表成果 · 网页）' }), make(12, { category: 'constructor', source: 'TechCrunch：AI（RSS）' }), make(13, { category: 'ai-models' })]} />);
     const archive = screen.getByRole('region', { name: '更多资讯' });

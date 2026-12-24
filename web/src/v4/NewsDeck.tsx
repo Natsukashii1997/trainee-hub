@@ -2,7 +2,7 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmtDateTime } from '../lib/time';
 import type { NewsEvent } from './api';
-import { categoryKey, cleanSource, kindOf, Phrases, pureSummary, splitHeadline } from './newsKind';
+import { categoryKey, cleanSource, fullSource, kindOf, Phrases, pureSummary, splitHeadline } from './newsKind';
 
 /** 上半区速读牌组条数 */
 export const DECK = 10;
@@ -104,7 +104,7 @@ function DeckCardInner({ item, index, total, interactive, onJump, onStep }: Card
         {body && <p className="v4-deck-sum v4-stagger-3">{body}</p>}
         <div className="v4-deck-meta v4-stagger-4">
           <span className="v4-deck-meta-left" translate="no">
-            {src && <span>{src}</span>}
+            {src && <span title={fullSource(item.source)}>{src}</span>}
             {src && ts && <span aria-hidden="true">·</span>}
             {ts && <time className="v4-deck-meta-time" dateTime={item.publishedAt ?? undefined}>{ts}</time>}
           </span>
@@ -497,7 +497,7 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
                         )}
                       </div>
                       <h3 className="v4-ed-title">
-                        <a href={x.aihot} target="_blank" rel="noreferrer"><Phrases>{x.title}</Phrases></a>
+                        <a href={x.aihot} target="_blank" rel="noreferrer" title={fullSource(x.source)}><Phrases>{x.title}</Phrases></a>
                       </h3>
                       {body && <p className="v4-ed-summary">{body}</p>}
                     </article>
