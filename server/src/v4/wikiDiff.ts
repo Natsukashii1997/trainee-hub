@@ -82,6 +82,8 @@ export function drawnFrom(page: string, from: Finder): number {
   const size = (list: typeof all) => list.reduce((n, c) => n + c.units.size, 0);
   return size(all.filter(c => from(c.units).score >= 0.5)) / (size(all) || 1);
 }
+/** 这一页的话里，在这批文字里找得到出处的那些字词 */
+export const backedBy = (page: string, from: Finder) => new Set(clausesOf(page).filter(c => from(c.units).score >= 0.5).flatMap(c => [...c.units]));
 
 const mentions = (have: ReadonlySet<string>, name: string) => {
   const own = [...units(name)];

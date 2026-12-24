@@ -158,7 +158,8 @@ function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
   const [was, now] = [new Bag(live.filter(r => !same.has(r)).flatMap(r => marksOf(r.content))), new Bag(pieces.filter(p => !same.has(p)).flatMap(p => marksOf(p.text)))];
   const parts = pieces.map(p => ({ p, row: match.get(p) ?? null, merged: [] as Row[], added: same.has(p) ? [] : marksOf(p.text).filter(m => !was.take(m)), was: marksOf(p.text) }));
   const removed = new Map((back ? had : live).map(r => [r, same.has(r) ? [] : marksOf(textOf(r)).filter(m => !now.take(m))]));
-  renamed(removed, parts);
+  // 整篇放回来的不认改名：撤下前还没整理的新内容会被当成只是换了标题，不再给 AI 看
+  if (!back) renamed(removed, parts);
   const gone: Row[] = [];
   // 整块原文都在里面的，比逐行看准：表格里一条记录的每一行可能别处都有，只是组合不同
   const inside = (p: Part, r: Row) => !isGone(r) && `\n${p.text}\n`.includes(`\n${withoutPlace(r.content).trim()}\n`);
