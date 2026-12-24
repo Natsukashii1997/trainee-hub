@@ -951,7 +951,7 @@ describe('知识库', () => {
   const at = '2026-12-20T02:00:00Z';
   const card: KnowledgeCard = { id: 'p1', title: '怎样提问', summary: '先说目标', topic: '方法', status: 'published', updatedAt: at };
   const page: KnowledgePage = {
-    ...card, version: 3, ai: null, links: { 给材料: 'p2' }, sources: [{ title: '公开文章', url: 'https://example.com/a' }],
+    ...card, version: 3, ai: null, links: { 给材料: 'p2' }, sources: [{ title: '公开文章', url: 'https://example.com/a' }], merged: [],
     content: '## 做法\n先说**目标**，见 [[给材料]] 和 [[没有的页]]。\n\n- 第一条\n- 第二条\n\n<img src=x onerror=alert(1)> [坏链接](javascript:alert(1)) [好链接](https://example.com/b)',
   };
   const asked = () => decodeURIComponent(calls.filter(c => c.path.startsWith('/knowledge') && c.path !== '/knowledge/topics').at(-1)!.path);
@@ -986,7 +986,7 @@ describe('知识库', () => {
     expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
   });
 
-  const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, problem: '', log: [], ...over });
+  const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, failed: 0, stuck: [], problem: '', log: [], ...over });
   const source = (over: Partial<WikiSource> = {}): WikiSource => ({ id: 's1', title: '提问笔记', url: '', size: 12, createdAt: at, status: 'waiting', note: '', fromQa: false, pages: [], ...over });
 
   test('加原料：存下来就自动排队，不用点整理也不用确认；能看到进度和用在哪几页', async () => {
@@ -1018,26 +1018,27 @@ describe('知识库', () => {
       if (c.path === '/knowledge/sources') return { body: { sources: [source({ status: 'failed', note: '额度用完了' })] } };
       if (c.path === '/knowledge/auto') {
         if (c.method === 'PUT') paused = c.body.paused === true;
-        return { body: auto({ paused, toCheck: 2, problem: 'AI 助手不在线', log: [
+        return { body: auto({ paused, toCheck: 2, failed: 1, stuck: [{ id: 'p5', title: '太长的一页', note: 'Claude 返回的内容不合格式' }], problem: 'AI 助手不在线', log: [
           { pageId: 'p1', version: 3, title: '怎样提问', action: 'edit', why: '补了一条', at, by: null, canUndo: true, into: null },
           { pageId: 'p9', version: 2, title: '如何提问', action: 'merge', why: '讲的是同一件事', at, by: null, canUndo: false, into: '怎样提问' }] }) };
       }
       return c.method === 'POST' ? { body: { ok: true, versions: [] } } : undefined;
     });
     open('/v4/knowledge/add');
-    expect(await screen.findByText('AI 助手不在线，恢复后会接着做：2 页等着自查。')).toBeTruthy();
+    expect(await screen.findByText('AI 助手不在线，恢复后会接着做：2 页等着自查。1 份原料没整理成，在下面点「再试一次」。')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toContain('返回的内容不合格式');
     expect(screen.getByText(/^AI · .* · 补了一条$/)).toBeTruthy();
     expect(screen.getByText(/并进「怎样提问」/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '退回「如何提问」的上一版' })).toBeNull();
     click('退回「怎样提问」的上一版');
-    await waitFor(() => expect(sent('POST', '/knowledge/pages/p1/versions').map(c => c.body)).toEqual([{ version: 2 }]));
+    await waitFor(() => expect(sent('POST', '/knowledge/pages/p1/versions').map(c => c.body)).toEqual([{ version: 2, current: 3 }]));
     expect(screen.getByText('额度用完了')).toBeTruthy();
     await waitFor(() => expect((screen.getByRole('button', { name: '再试一次「提问笔记」' }) as HTMLButtonElement).disabled).toBe(false));
     click('再试一次「提问笔记」');
     await waitFor(() => expect(sent('POST', '/knowledge/sources/s1/retry').length).toBe(1));
     await waitFor(() => expect((screen.getByRole('button', { name: '暂停' }) as HTMLButtonElement).disabled).toBe(false));
     click('暂停');
-    expect(await screen.findByText('已暂停，2 页等着自查。')).toBeTruthy();
+    expect(await screen.findByText(/^已暂停，2 页等着自查。/)).toBeTruthy();
     expect(sent('PUT', '/knowledge/auto').map(c => c.body)).toEqual([{ paused: true }]);
     expect(screen.getByRole('button', { name: '继续' })).toBeTruthy();
   });
@@ -1055,7 +1056,15 @@ describe('知识库', () => {
     fireEvent.click(await screen.findByRole('button', { name: '历史版本' }));
     fireEvent.click(await screen.findByRole('button', { name: '恢复到第 2 版' }));
     expect(screen.queryByRole('button', { name: '恢复到第 3 版' })).toBeNull();
-    await waitFor(() => expect(sent('POST', '/knowledge/pages/p1/versions').map(c => c.body)).toEqual([{ version: 2 }]));
+    await waitFor(() => expect(sent('POST', '/knowledge/pages/p1/versions').map(c => c.body)).toEqual([{ version: 2, current: 3 }]));
+  });
+
+  test('并进来的页面：管理者能在留下的那一页把它恢复成单独一页', async () => {
+    me = ZHOU;
+    wiki(c => (c.path === '/knowledge/pages/p1' ? { body: { page: { ...page, merged: [{ id: 'p9', title: '如何提问', version: 2 }] } } } : c.method === 'POST' ? { body: { versions: [] } } : undefined));
+    open('/v4/knowledge/p1');
+    fireEvent.click(await screen.findByRole('button', { name: '恢复成单独一页「如何提问」' }));
+    await waitFor(() => expect(sent('POST', '/knowledge/pages/p9/versions').map(c => c.body)).toEqual([{ version: 2, current: 2 }]));
   });
 
   test('编辑：输入框里回车不会发布；点了按钮才存，带着版本号', async () => {

@@ -6,7 +6,7 @@ import type pg from 'pg';
 import { send } from '../http.ts';
 import type { AgentKey } from './captures.ts';
 import { allow, bad, type Body, bodyOf, jsonOf, needAdmin, text } from './input.ts';
-import { closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
+import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
 import { applyWiki, queueWiki, WIKI_PER_HOUR, WIKI_SPEC } from './wikiAuto.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
@@ -264,7 +264,7 @@ async function finish(pool: pg.Pool, key: AgentKey, b: Body) {
       if (feature === 'wiki') await applyWiki(c, id, input, result);
       return;
     }
-    const error = (str(b.error) || `${NAME[executor]} 返回的内容不合格式`).slice(0, 300);
+    const error = (str(b.error) || `${NAME[executor]} ${BAD_OUTPUT}`).slice(0, 300);
     // 设了备用就转一次，只转一次
     if (backup) await c.query(`update ai_task set status = 'queued', executor = $2, backup = null, handover = $3 where id = $1`, [id, backup, error]);
     else await c.query(`update ai_task set status = 'failed', error = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, error, model]);

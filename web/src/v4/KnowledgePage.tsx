@@ -35,23 +35,43 @@ export default function KnowledgePage() {
             </section>
           )}
           {p.ai && <p className="v4-hint">由 AI 整理：{traceText(p.ai)}，自动发布。</p>}
-          {me?.isAdmin && <History key={p.version} id={p.id} reload={load.reload} />}
+          {p.merged.length > 0 && <Merged pages={p.merged} reload={load.reload} />}
+          {me?.isAdmin && <History key={p.version} id={p.id} current={p.version} reload={load.reload} />}
         </article>
       )}
     </Loaded>
   );
 }
 
-function History({ id, reload }: { id: string; reload: () => Promise<void> }) {
+function Merged({ pages, reload }: { pages: { id: string; title: string; version: number }[]; reload: () => Promise<void> }) {
+  const { busy, act } = useAct();
+  return (
+    <section className="v4-section" aria-label="并进来的页面">
+      <h2 className="v4-h2">并进来的页面</h2>
+      <ul className="v4-source-list">
+        {pages.map(p => (
+          <li key={p.id}>
+            <div className="v4-section-head">
+              <p>{p.title}</p>
+              <button type="button" className="v4-btn-s" disabled={busy} aria-label={`恢复成单独一页「${p.title}」`} onClick={() => void act(async () => { await restoreVersion(p.id, p.version, p.version); await reload(); return `已恢复「${p.title}」`; })}>恢复成单独一页</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function History({ id, current, reload }: { id: string; current: number; reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="v4-section" aria-label="历史版本">
       <button type="button" className="v4-btn-s" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? '收起历史版本' : '历史版本'}</button>
-      {open && <Versions id={id} reload={reload} />}
+      {open && <Versions id={id} current={current} reload={reload} />}
     </section>
   );
 }
-function Versions({ id, reload }: { id: string; reload: () => Promise<void> }) {
+function Versions({ id, current, reload }: { id: string; current: number; reload: () => Promise<void> }) {
   const load = useLoad(() => fetchVersions(id), [id]);
   const { busy, act } = useAct();
   return (
@@ -65,7 +85,7 @@ function Versions({ id, reload }: { id: string; reload: () => Promise<void> }) {
                   <p>第 {v.version} 版 · {ACTION[v.action]}{v.current && '（现在的）'}</p>
                   <p className="v4-hint">{[v.by ?? 'AI', fmtDateTime(v.at), v.why].filter(Boolean).join(' · ')}</p>
                 </div>
-                {!v.current && <button type="button" className="v4-btn-s" disabled={busy} aria-label={`恢复到第 ${v.version} 版`} onClick={() => void act(async () => { await restoreVersion(id, v.version); await reload(); return `已恢复到第 ${v.version} 版`; })}>恢复</button>}
+                {!v.current && <button type="button" className="v4-btn-s" disabled={busy} aria-label={`恢复到第 ${v.version} 版`} onClick={() => void act(async () => { await restoreVersion(id, v.version, current); await reload(); return `已恢复到第 ${v.version} 版`; })}>恢复</button>}
               </div>
             </li>
           ))}

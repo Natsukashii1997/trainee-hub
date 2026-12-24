@@ -211,6 +211,8 @@ export interface KnowledgePage extends KnowledgeCard {
   links: Record<string, string>;
   /** 原料编号只给管理者 */
   sources: { id?: string; title: string; url: string }[];
+  /** 并进这一页的页面，只给管理者 */
+  merged: { id: string; title: string; version: number }[];
 }
 export interface PageInput { title: string; topic: string; summary: string; content: string; publish: boolean; version?: number }
 export interface WikiSource {
@@ -225,7 +227,7 @@ export type WikiAction = 'create' | 'edit' | 'merge' | 'restore';
 /** by 为空是 AI 存的 */
 export interface WikiVersion { version: number; title: string; action: WikiAction; why: string; at: string; by: string | null }
 /** 自动整理的进度；problem 不为空是 AI 现在用不了；log 是最近 20 次变动，into 是并进了哪一页 */
-export interface WikiAuto { paused: boolean; waiting: number; running: boolean; toCheck: number; problem: string; log: (WikiVersion & { pageId: string; canUndo: boolean; into: string | null })[] }
+export interface WikiAuto { paused: boolean; waiting: number; running: boolean; toCheck: number; failed: number; problem: string; /** 自查没做成的页面 */ stuck: { id: string; title: string; note: string }[]; log: (WikiVersion & { pageId: string; canUndo: boolean; into: string | null })[] }
 export const fetchKnowledge = (filter: { q: string; topic: string; status: string }, offset: number): Promise<Page<KnowledgeCard>> =>
   json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
 export const fetchTopics = () => json<{ topics: { name: string; count: number }[] }>('/knowledge/topics').then(r => r.topics);
@@ -238,7 +240,8 @@ export const retryWikiSource = (id: string) => json<{ ok: true }>(`/knowledge/so
 export const fetchWikiAuto = () => json<WikiAuto>('/knowledge/auto');
 export const pauseWiki = (paused: boolean) => json<WikiAuto>('/knowledge/auto', 'PUT', { paused });
 export const fetchVersions = (id: string) => json<{ versions: (WikiVersion & { current: boolean })[] }>(`/knowledge/pages/${id}/versions`).then(r => r.versions);
-export const restoreVersion = (id: string, version: number) => json<{ versions: unknown[] }>(`/knowledge/pages/${id}/versions`, 'POST', { version });
+/** current 是页面上看到的现在这一版，中间又被改过就不恢复 */
+export const restoreVersion = (id: string, version: number, current: number) => json<{ versions: unknown[] }>(`/knowledge/pages/${id}/versions`, 'POST', { version, current });
 export const searchAll = (q: string) => json<{ knowledge: KnowledgeCard[]; knowledgeTotal: number; tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
 
 export type Destination = 'favorite' | 'share' | 'faq' | 'experience';

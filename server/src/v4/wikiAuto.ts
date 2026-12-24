@@ -2,7 +2,7 @@
 // 两种活：整理（新原料、机器人写进来的问答 → 新建或更新页面）；自查（有新变化的页面 → 补漏、合并重复、修断链、拆太长的）。
 // 没有人把关，所以由程序兜底：只能改给过全文的页面、版本对不上不写、正文突然缩水不收、手机号和密钥抹掉、每一版都留着能退回、能暂停。
 import type pg from 'pg';
-import { closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
+import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
 import type { Body } from './input.ts';
 import { jsonOf } from './input.ts';
 import { tx } from './resources.ts';
@@ -11,7 +11,14 @@ type Db = pg.Pool | pg.PoolClient;
 export const MAX_CONTENT = 40000;
 /** 一小时最多派几个活：一次扔进来很多原料时，不把 AI 额度一口气用光 */
 export const WIKI_PER_HOUR = 30;
-const MAX_TRIES = 3;
+/** 没做成就记分，满了停下来等人看：结果不合格式记 8 分（三次就停），执行方故障、额度用完记 1 分（不是这份内容的错，多等等） */
+const MAX_SCORE = 24;
+const SCORE = `case when t.error like '%${BAD_OUTPUT}' then 8 else 1 end`;
+const WAIT = `case when t.error like '%${BAD_OUTPUT}' then interval '10 minutes' else interval '1 hour' end`;
+/** 更新后，旧正文至少要有这么多还在（按相邻两个字算，不算标点和链接）；并掉的页面说法不同，放宽一些。
+ *  2026-12-24 拿真 Claude 的产出量过：正常更新 0.78、正常合并 0.68，只写改动部分或内容不相干的都在 0.25 以下 */
+const KEEP = 0.5;
+const KEEP_MERGED = 0.4;
 const FULL_PAGES = 5;
 const FULL_CHARS = 30000;
 /** 两次自查至少隔这么久；没变化的页面每 30 天再看一次 */
@@ -37,6 +44,7 @@ const pairs = (s: string) => {
   const t = s.toLowerCase().replace(/\s+/g, '');
   return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)));
 };
+const plain = (s: string) => s.replace(/\[\[[^\]]*\]\]/g, '').replace(/[^\p{L}\p{N}]/gu, '');
 const LINK = /\[\[([^[\]\n]{1,100})\]\]/g;
 export const linkNames = (content: string) => [...new Set([...content.matchAll(LINK)].map(m => m[1].trim()))];
 
@@ -98,7 +106,7 @@ export const WIKI_SPEC: Spec = {
       const old = known.get(str(p.pageId));
       // 更新时标题不许变，别的页面里的 [[标题]] 才不会断
       const title = old ? str(old.title) : hide(str(p.title).replace(/[[\]\n]/g, '')).slice(0, 100);
-      const next = { title, topic: str(p.topic).slice(0, 30), summary: hide(str(p.summary)).slice(0, 200), content: hide(str(p.content)) };
+      const next = { title, topic: hide(str(p.topic)).slice(0, 30), summary: hide(str(p.summary)).slice(0, 200), content: hide(str(p.content)) };
       const key = title.toLowerCase();
       if (!old && taken.has(key)) clash.push(title);
       if (!title || !next.content || next.content.length > MAX_CONTENT || (!old && taken.has(key)) || seen.has(key)) { dropped++; return []; }
@@ -116,16 +124,23 @@ export const WIKI_SPEC: Spec = {
       gone.add(from);
       return [{ from, version: Number(known.get(from)!.version), into, why: hide(str(m.why)).slice(0, 300) }];
     });
-    // 正文突然少了一大截，多半是 AI 只写了改动的部分：整次不收。撤掉没用的回答时本来就会变短
-    const size = (id: string) => str(known.get(id)?.content).length;
-    const before = [...updated].reduce((n, id) => n + Math.max(size(id), ...merges.filter(m => m.into === id).map(m => size(m.from))), 0);
-    if (!input.flagged && kept.reduce((n, p) => n + p.content.length, 0) < before * 0.6) return null;
-    return { pages: kept, merges, clash, dropped: dropped + pages.length - kept.length };
+    dropped += pages.length - kept.length;
+    // 自查是在搬动已有内容，有一页没收下就会丢东西：整次不收
+    if (!input.sourceId && dropped) return null;
+    // 旧内容丢了一大截，多半是 AI 只写了改动的部分：整次不收。拆出去的算还在；整页只靠一条没用的回答时可以全改掉
+    const after = new Set(kept.flatMap(p => [...pairs(plain(p.content))]));
+    const lost = (id: string, keep: number) => {
+      const old = [...pairs(plain(str(known.get(id)?.content)))];
+      return old.filter(x => after.has(x)).length < old.length * keep;
+    };
+    const free = strings(input.sole);
+    if ([...updated].some(id => !free.includes(id) && lost(id, KEEP)) || merges.some(m => lost(m.from, KEEP_MERGED))) return null;
+    return { pages: kept, merges, clash, dropped };
   },
 };
 
 /** 原料里夹带的号码和密钥，提示词拦不住的在这里抹掉 */
-const SECRETS = [/(?<!\d)1[3-9]\d{9}(?!\d)/g, /(?<!\d)\d{17}[\dXx](?![\dA-Za-z])/g, /\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|AKIA[0-9A-Z]{16}|th_agent_[\w-]{43})/g, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g];
+const SECRETS = [/(?<!\d)(?:\+?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g, /(?<!\d)\d{17}[\dXx](?![\dA-Za-z])/g, /\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|AKIA[0-9A-Z]{16}|th_agent_[\w-]{43})/g, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g];
 const hide = (s: string) => SECRETS.reduce((t, re) => t.replace(re, '（已隐去）'), s);
 
 /* ---------- 派活：AI 助手来取任务时顺便看一眼 ---------- */
@@ -134,24 +149,34 @@ interface Plan { wanted: string; executor: string; backup: string | null; handov
 
 /** 问答后来被标成「没用」时加在原料末尾：已经写进页面的要改回来 */
 const FLAG = '反馈：这个回答被标成「没用」，不能当依据。';
+/** 有处理结果的，原来的答案只用来找出要改掉的地方 */
+const WRONG = '原来的答案被标成「没用」，是错的，以处理结果为准；已经写进页面的要改掉：';
+/** 只靠这一份原料、没有人改过的页面 */
+const SOLE = `select ps.page_id as id from wiki_page_source ps join wiki_page p on p.id = ps.page_id and p.status = 'published'
+  where ps.source_id = $1 and not exists (select 1 from wiki_page_source o where o.page_id = ps.page_id and o.source_id <> $1)
+    and not exists (select 1 from wiki_page_version v where v.page_id = ps.page_id and v.saved_by is not null)`;
 /** 问答记录里有答案、没被标「没用」的，或管理者写了处理结果的，收成原料；收过的问答有变化就重新整理 */
 const takeQa = (c: Db, tenant: string) => c.query(
   `insert into wiki_source (title, content, added_by, qa_id)
    select q.title, q.content, q.owner, q.id
      from (select e.id, m.id as owner, g.good, left(regexp_replace(e.question, '\\s+', ' ', 'g'), 200) as title,
-                  concat_ws(E'\\n\\n', '问题：' || e.question, '答案：' || nullif(e.answer, ''), '处理结果：' || nullif(e.resolution, ''), case when not g.good then $2 end) as content
+                  concat_ws(E'\\n\\n', '问题：' || e.question, case when e.feedback = 'useless' and e.resolution <> '' then $3 else '答案：' end || nullif(e.answer, ''), '处理结果：' || nullif(e.resolution, ''), case when not g.good then $2 end) as content
              from qa_entry e join agent_key k on k.id = e.key_id join member m on m.id = coalesce(e.collected_by, k.created_by),
                   lateral (select e.resolution <> '' or (e.answer <> '' and e.feedback is distinct from 'useless') as good) g
             where m.tenant_key = $1 and e.updated_at < now() - ${QA_SETTLE}) q
      left join wiki_source s on s.qa_id = q.id
     where (s.id is null and q.good) or (s.content <> q.content and s.status <> 'running')
-   on conflict (qa_id) do update set title = excluded.title, content = excluded.content, status = 'waiting', tries = 0, next_at = now(), wanted = '{}', note = ''`, [tenant, FLAG]);
+   on conflict (qa_id) do update set title = excluded.title, content = excluded.content, status = 'waiting', score = 0, next_at = now(), wanted = '{}', note = ''`, [tenant, FLAG, WRONG]);
 
-/** 上次没做成的：隔一会儿再试，试够次数就停下，等人点「再试一次」 */
-const settle = (c: Db) => c.query(
-  `update wiki_source s set status = case when s.tries + 1 >= ${MAX_TRIES} then 'failed' else 'waiting' end, tries = s.tries + 1,
-          next_at = now() + (s.tries + 1) * interval '10 minutes', task_id = null, note = t.error
-     from ai_task t where t.id = s.task_id and s.status = 'running' and t.status = 'failed'`);
+/** 上次没做成的：隔一会儿再试，分数满了就停下，等人点「再试一次」或页面又有变化 */
+async function settle(c: Db) {
+  await c.query(
+    `update wiki_source s set status = case when s.score + ${SCORE} >= ${MAX_SCORE} then 'failed' else 'waiting' end, score = s.score + ${SCORE}, next_at = now() + ${WAIT}, task_id = null, note = t.error
+       from ai_task t where t.id = s.task_id and s.status = 'running' and t.status = 'failed'`);
+  await c.query(
+    `update wiki_page p set checked_version = case when p.check_score + ${SCORE} >= ${MAX_SCORE} then p.checked_version else 0 end, check_score = p.check_score + ${SCORE}, check_at = now() + ${WAIT}, check_task = null, check_note = t.error
+       from ai_task t where t.id = p.check_task and t.status = 'failed'`);
+}
 
 export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Promise<void> {
   await tx(pool, async c => {
@@ -164,6 +189,9 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
     if ((await c.query(`select 1 from ai_task where status = 'queued' or (feature = 'wiki' and status = 'running') limit 1`)).rowCount) return;
     const { rows: [n] } = await c.query<{ hour: number }>(`select count(*)::int as hour from ai_task where feature = 'wiki' and created_at > now() - interval '1 hour'`);
     if (n.hour >= WIKI_PER_HOUR) return;
+    // 连着三次都没做成，多半是额度用完了：歇半小时再试
+    const { rows: last } = await c.query<{ status: string; recent: boolean }>(`select status, finished_at > now() - interval '30 minutes' as recent from ai_task where feature = 'wiki' and finished_at is not null order by finished_at desc limit 3`);
+    if (last.length === 3 && last[0].recent && last.every(t => t.status === 'failed')) return;
     await takeQa(c, tenant);
     const add = async (member: string, input: Body) =>
       (await c.query<{ id: string }>(`insert into ai_task (member_id, feature, wanted, executor, backup, handover, input) values ($1, 'wiki', $2, $3, $4, $5, $6) returning id`,
@@ -177,8 +205,10 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
       const { rows } = await c.query<{ id: string }>(
         'select coalesce(p.merged_into, p.id) as id from wiki_page p where lower(p.title) = any($1) or p.id in (select page_id from wiki_page_source where source_id = $2)',
         [source.wanted.map(t => t.toLowerCase()), source.id]);
+      const flagged = Boolean(source.qa_id) && source.content.endsWith(FLAG);
+      const sole = source.qa_id ? (await c.query<{ id: string }>(SOLE, [source.id])).rows.map(r => r.id) : [];
       const task = await add(source.added_by, {
-        sourceId: source.id, title: source.title, content: source.content, again: source.wanted.length > 0, flagged: Boolean(source.qa_id) && source.content.endsWith(FLAG),
+        sourceId: source.id, title: source.title, content: source.content, again: source.wanted.length > 0, flagged, sole,
         ...(await material(c, source.title + source.content, rows.map(r => r.id))),
       });
       await c.query(`update wiki_source set status = 'running', task_id = $2 where id = $1`, [source.id, task]);
@@ -187,15 +217,15 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
 
     const { rows: [page] } = await c.query<Page & { admin: string }>(
       `select p.id, p.title, p.topic, p.summary, p.content, p.version, (select m.id from member m where m.tenant_key = $1 and m.is_admin and m.disabled_at is null order by m.id limit 1) as admin
-         from wiki_page p where p.status = 'published' and (p.version <> p.checked_version or p.checked_at < now() - ${RECHECK})
+         from wiki_page p where p.status = 'published' and (p.version <> p.checked_version or coalesce(p.checked_at, p.updated_at) < now() - ${RECHECK}) and p.check_at <= now()
           and not exists (select 1 from wiki_page x where x.checked_at > now() - ${TIDY_GAP})
         order by p.version = p.checked_version, p.checked_at nulls first, p.updated_at, p.id limit 1`, [tenant]);
     if (!page?.admin) return;
     const given = await material(c, page.title + page.topic + page.summary + page.content, [page.id]);
     const exists = new Set((await c.query<{ t: string }>('select lower(title) as t from wiki_page')).rows.map(r => r.t));
-    await add(page.admin, { focus: page.id, dead: linkNames(page.content).filter(t => !exists.has(t.toLowerCase())), ...given });
-    // 先记成查过：没做成也不会盯着同一页反复查，等它下次有变化
-    await c.query('update wiki_page set checked_version = version, checked_at = now() where id = $1', [page.id]);
+    const task = await add(page.admin, { focus: page.id, dead: linkNames(page.content).filter(t => !exists.has(t.toLowerCase())), ...given });
+    // 先记成查过，没做成的由 settle 改回来
+    await c.query('update wiki_page set checked_version = version, checked_at = now(), check_task = $2 where id = $1', [page.id, task]);
   });
 }
 
@@ -208,7 +238,7 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
   const sourceId = str(input.sourceId);
   const later = (note: string, wanted: string[] = []) => sourceId
     ? c.query(`update wiki_source set status = 'waiting', next_at = now(), task_id = null, wanted = $2, note = $3 where id = $1`, [sourceId, wanted, note])
-    : c.query('update wiki_page set checked_version = 0 where id = $1', [str(input.focus)]);
+    : c.query('update wiki_page set checked_version = 0, check_task = null where id = $1', [str(input.focus)]);
   // 想新建的页面其实已经有了，只是这次没给它看全文：带上那几页再来一次
   if (sourceId && clash.length && input.again !== true) return void await later('已有同名页面，带上它重新整理', clash);
   const expected = new Map<string, number | null>([...pages.filter(p => p.pageId).map(p => [p.pageId, p.version] as const), ...merges.map(m => [m.from, m.version] as const)]);
@@ -218,6 +248,7 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
   if (now.length !== expected.size || now.some(p => p.version !== expected.get(p.id)) || twins.rowCount) return void await later('整理期间页面有改动，重新整理');
 
   const tidy = !sourceId;
+  if (tidy) await c.query(`update wiki_page set check_task = null, check_score = 0, check_note = '' where id = $1`, [str(input.focus)]);
   for (const p of pages) {
     const values = [p.title, p.topic, p.summary, p.content];
     // 自查自己改过的不用再查，不然会没完没了
@@ -234,7 +265,19 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
     await keepVersion(c, m.from, { action: 'merge', why: m.why, task });
     await copySources(c, m.from, m.into);
   }
-  if (sourceId) await c.query(`update wiki_source set status = 'done', task_id = null, wanted = '{}', note = $2 where id = $1`, [sourceId, pages.length ? '' : clash.length ? `想新建的页面和已有的重名，没有写：${clash.join('、')}`.slice(0, 300) : '没有值得留下的新内容']);
+  if (!sourceId) return;
+  const note = input.flagged ? await withdraw(c, task, sourceId, pages.map(p => p.pageId))
+    : pages.length ? '' : clash.length ? `想新建的页面和已有的重名，没有写：${clash.join('、')}` : '没有值得留下的新内容';
+  await c.query(`update wiki_source set status = 'done', task_id = null, wanted = '{}', score = 0, note = $2 where id = $1`, [sourceId, note.slice(0, 300)]);
+}
+/** 回答被标成「没用」、AI 又没改到的页面：只靠它的撤成草稿，还有别的依据的写明，让管理者看一眼 */
+async function withdraw(c: pg.PoolClient, task: string, sourceId: string, changed: string[]): Promise<string> {
+  const { rows: gone } = await c.query<{ id: string; title: string }>(
+    `update wiki_page set status = 'draft', version = version + 1, updated_at = now() where id in (${SOLE}) and id <> all($2) returning id, title`, [sourceId, changed]);
+  for (const p of gone) await keepVersion(c, p.id, { action: 'edit', why: '唯一的依据被标成「没用」，撤成草稿', task });
+  const { rows: left } = await c.query<{ title: string }>(
+    `select p.title from wiki_page_source ps join wiki_page p on p.id = ps.page_id where ps.source_id = $1 and p.status = 'published' and p.id <> all($2)`, [sourceId, changed]);
+  return [gone.length && `撤成草稿：${gone.map(p => p.title).join('、')}`, left.length && `还用着这条回答、AI 没有改：${left.map(p => p.title).join('、')}`].filter(Boolean).join('；');
 }
 const copySources = (c: pg.PoolClient, from: string, to: string) =>
   c.query('insert into wiki_page_source (page_id, source_id) select $2, source_id from wiki_page_source where page_id = $1 on conflict do nothing', [from, to]);
@@ -242,16 +285,18 @@ const copySources = (c: pg.PoolClient, from: string, to: string) =>
 /* ---------- 管理者看进度、暂停、重试 ---------- */
 
 export async function autoView(pool: pg.Pool, problem: string) {
-  const [count, log] = await Promise.all([
-    pool.query<{ paused: boolean; waiting: number; running: boolean; toCheck: number }>(
+  const [count, log, stuck] = await Promise.all([
+    pool.query<{ paused: boolean; waiting: number; running: boolean; toCheck: number; failed: number }>(
       `select (select paused from ai_setting where feature = 'wiki') as paused,
               (select count(*)::int from wiki_source where status in ('waiting', 'running')) as waiting,
               exists (select 1 from ai_task where feature = 'wiki' and status in ('queued', 'running')) as running,
-              (select count(*)::int from wiki_page where status = 'published' and version <> checked_version) as "toCheck"`),
+              (select count(*)::int from wiki_page where status = 'published' and version <> checked_version) as "toCheck",
+              (select count(*)::int from wiki_source where status = 'failed') as failed`),
     pool.query(
       `select v.page_id as "pageId", v.version, v.title, v.action, v.why, v.created_at as at, m.name as by, v.version = p.version and v.version > 1 as "canUndo", t.title as into
          from wiki_page_version v join wiki_page p on p.id = v.page_id left join member m on m.id = v.saved_by left join wiki_page t on t.id = p.merged_into and v.action = 'merge'
         order by v.created_at desc, v.page_id, v.version desc limit 20`),
+    pool.query(`select id, title, check_note as note from wiki_page where status = 'published' and check_score >= ${MAX_SCORE} order by updated_at desc limit 20`),
   ]);
-  return { ...count.rows[0], problem, log: log.rows };
+  return { ...count.rows[0], problem, log: log.rows, stuck: stuck.rows };
 }

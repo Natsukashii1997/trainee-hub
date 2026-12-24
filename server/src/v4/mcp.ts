@@ -13,7 +13,7 @@ const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const TOOLS = [
   {
     name: 'search',
-    description: '搜平台：知识库页面、工具（Prompt、Skill）、历史问答。回答问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。知识库页面只给标题和一句摘要，正文要登录网站看，所以只按摘要答并附上网址，不要编正文。',
+    description: '搜平台：知识库页面、工具（Prompt、Skill）、历史问答。回答问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。知识库页面给标题、摘要和正文开头（最多 2000 字，字段 content），按正文答并附上网址；正文没写到的不要编。',
     inputSchema: { type: 'object', properties: { query: { type: 'string', description: '关键词，如「补考 退费」' } }, required: ['query'] },
   },
   {

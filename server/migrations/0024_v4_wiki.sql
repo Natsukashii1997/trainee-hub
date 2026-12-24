@@ -13,7 +13,8 @@ create table wiki_source (
   qa_id      text unique references qa_entry (id),
   -- 自动整理到哪一步；没成功的隔一会儿再试，next_at 之前不动
   status     text not null default 'waiting' check (status in ('waiting', 'running', 'done', 'failed')),
-  tries      integer not null default 0,
+  -- 没做成就加分，满 24 停下（wikiAuto.ts 的 MAX_SCORE）
+  score      integer not null default 0,
   next_at    timestamptz not null default now(),
   task_id    text references ai_task (id),
   -- 上次建议的新标题和哪些已有页面重名：下次把那几页的全文一起给 AI
@@ -36,6 +37,11 @@ create table wiki_page (
   -- AI 自查到哪一版；和 version 不一样就是有新变化、还没查
   checked_version integer not null default 0,
   checked_at   timestamptz,
+  -- 自查没做成的：记分和原因，check_at 之前不再查
+  check_task   text references ai_task (id),
+  check_score  integer not null default 0,
+  check_at     timestamptz not null default now(),
+  check_note   text not null default '' check (length(check_note) <= 300),
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
   check ((status = 'merged') = (merged_into is not null))

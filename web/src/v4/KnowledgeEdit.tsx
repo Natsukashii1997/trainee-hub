@@ -92,10 +92,12 @@ function Source({ source: s, reload }: { source: WikiSource; reload: () => Promi
 }
 
 function progressText(a: WikiAuto): string {
+  const failed = a.failed > 0 ? `${a.failed} 份原料没整理成，在下面点「再试一次」。` : '';
   const left = [a.waiting > 0 && `${a.waiting} 份原料等着整理`, a.toCheck > 0 && `${a.toCheck} 页等着自查`].filter(Boolean).join('，');
-  if (a.paused) return `已暂停${left ? `，${left}` : ''}。`;
-  if (a.problem) return `${a.problem}，恢复后会接着做${left ? `：${left}` : ''}。`;
-  return `${a.running ? '正在处理' : left ? '排队中' : '都处理完了'}${left ? `，${left}` : ''}。`;
+  if (a.paused) return `已暂停${left ? `，${left}` : ''}。${failed}`;
+  if (a.problem) return `${a.problem}，恢复后会接着做${left ? `：${left}` : ''}。${failed}`;
+  if (!a.running && !left && failed) return failed;
+  return `${a.running ? '正在处理' : left ? '排队中' : '都处理完了'}${left ? `，${left}` : ''}。${failed}`;
 }
 export const ACTION: Record<WikiAction, string> = { create: '新建', edit: '更新', merge: '合并', restore: '恢复' };
 
@@ -108,6 +110,7 @@ function Progress({ auto, reload }: { auto: WikiAuto; reload: () => Promise<void
         <button type="button" className="v4-btn-s" disabled={busy} onClick={() => void act(async () => { await pauseWiki(!auto.paused); await reload(); return auto.paused ? '已继续' : '已暂停，正在做的那一份会做完'; })}>{auto.paused ? '继续' : '暂停'}</button>
       </div>
       <p>{progressText(auto)}</p>
+      {auto.stuck.map(p => <p key={p.id} className="v4-hint">自查没做成：<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link>（{p.note}），这一页再有变化或满 30 天会重查。</p>)}
       <p className="v4-hint">AI 还会定期自查有变化的页面：合并重复的、修好断掉的链接、拆开太长的。机器人写进来的问答也会自动当成原料。</p>
       {auto.log.length > 0 && (
         <>
@@ -120,7 +123,7 @@ function Progress({ auto, reload }: { auto: WikiAuto; reload: () => Promise<void
                     <p>{ACTION[l.action]}：<Link className="v4-link" to={`/v4/knowledge/${l.pageId}`}>{l.title}</Link>{l.into && ` 并进「${l.into}」`}</p>
                     <p className="v4-hint">{[l.by ?? 'AI', fmtDateTime(l.at), l.why].filter(Boolean).join(' · ')}</p>
                   </div>
-                  {l.canUndo && <button type="button" className="v4-btn-s" disabled={busy} aria-label={`退回「${l.title}」的上一版`} onClick={() => void act(async () => { await restoreVersion(l.pageId, l.version - 1); await reload(); return '已退回上一版'; })}>退回上一版</button>}
+                  {l.canUndo && <button type="button" className="v4-btn-s" disabled={busy} aria-label={`退回「${l.title}」的上一版`} onClick={() => void act(async () => { await restoreVersion(l.pageId, l.version - 1, l.version); await reload(); return '已退回上一版'; })}>退回上一版</button>}
                 </div>
               </li>
             ))}

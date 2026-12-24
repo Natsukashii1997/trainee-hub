@@ -58,6 +58,8 @@ async function readPage(pool: pg.Pool, m: Member, id: string) {
     `select s.id, s.title, s.url from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1 and ($2 or s.url <> '') order by s.created_at, s.id`, [page.id, m.isAdmin])).rows;
   return {
     ...toCard(page), content: page.content, version: page.version, ai: page.trace ?? null, links: await linksOf(pool, page.content, m.isAdmin),
+    // 并进来的页面在这里恢复：它们自己的地址会转到这一页
+    merged: m.isAdmin ? (await pool.query<{ id: string; title: string; version: number }>('select id, title, version from wiki_page where merged_into = $1 order by updated_at desc', [page.id])).rows : [],
     sources: m.isAdmin ? sources : sources.map(({ title, url }) => ({ title, url })),
   };
 }
@@ -78,14 +80,19 @@ const listVersions = async (pool: pg.Pool, id: string) =>
 /** 恢复到旧的一版：存成新的一版，中间的都还在。恢复后算已经自查过，AI 不会马上又改回去 */
 async function restore(pool: pg.Pool, m: Member, id: string, b: Body) {
   if (typeof b.version !== 'number' || !Number.isInteger(b.version)) throw bad('要写明恢复到哪一版');
+  if (typeof b.current !== 'number') throw bad('要写明现在是哪一版');
   try {
     await tx(pool, async c => {
-      const { rowCount } = await c.query(
+      const { rows: [old] } = await c.query<{ title: string; version: number }>('select title, version from wiki_page where id = $1 for update', [id]);
+      if (!old) throw new ApiError(404, '没有这一页');
+      if (old.version !== b.current) throw new ApiError(409, '这一页刚被改过，请刷新再看要不要恢复');
+      const { rows: [now] } = await c.query<{ title: string }>(
         `update wiki_page p set title = v.title, topic = v.topic, summary = v.summary, content = v.content, version = p.version + 1, checked_version = p.version + 1, checked_at = now(), updated_at = now(),
                 status = case when p.status = 'merged' then 'published' else p.status end, merged_into = null
-           from wiki_page_version v where p.id = $1 and v.page_id = p.id and v.version = $2`, [id, b.version]);
-      if (!rowCount) throw new ApiError(404, '没有这一版');
+           from wiki_page_version v where p.id = $1 and v.page_id = p.id and v.version = $2 returning p.title`, [id, b.version]);
+      if (!now) throw new ApiError(404, '没有这一版');
       await keepVersion(c, id, { action: 'restore', why: `恢复到第 ${b.version} 版`, member: m.id });
+      if (now.title !== old.title) await relink(c, m, old.title, now.title);
     });
   } catch (e) {
     if ((e as { constraint?: string }).constraint === 'wiki_page_title_idx') throw new ApiError(409, '那一版的标题现在被别的页面用着，先改掉那一页的标题');
@@ -136,7 +143,7 @@ const listSources = async (pool: pg.Pool) =>
   (await pool.query(
     `select s.id, s.title, s.url, length(s.content) as size, s.created_at as "createdAt", s.status, s.note, s.qa_id is not null as "fromQa",
             (select coalesce(json_agg(json_build_object('id', p.id, 'title', p.title) order by p.title), '[]') from wiki_page_source ps join wiki_page p on p.id = ps.page_id where ps.source_id = s.id and p.status <> 'merged') as pages
-       from wiki_source s order by s.created_at desc, s.id limit 100`)).rows;
+       from wiki_source s order by s.status = 'failed' desc, s.created_at desc, s.id limit 100`)).rows;
 
 /* ---------- 路由 ---------- */
 
@@ -181,7 +188,7 @@ export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, 
     } else if (retry) {
       allow(req, 'POST');
       needAdmin(member);
-      const done = await pool.query(`update wiki_source set status = 'waiting', tries = 0, next_at = now(), note = '' where id = $1 and status = 'failed'`, [retry[1]]);
+      const done = await pool.query(`update wiki_source set status = 'waiting', score = 0, next_at = now(), note = '' where id = $1 and status = 'failed'`, [retry[1]]);
       if (!done.rowCount) throw new ApiError(409, '这份原料没有失败，不用重试');
       send(res, 200, { ok: true });
     } else if (pathname === '/api/v4/knowledge/auto') {
