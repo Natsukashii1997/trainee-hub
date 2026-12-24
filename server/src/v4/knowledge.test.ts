@@ -462,6 +462,31 @@ describe('自动整理', () => {
       assert.deepEqual([await changed(), await next()], [0, null]);
     });
 
+    test('表里各条记录写得很像时，删掉一条仍撤下它的页面，不会当成并进了别的记录', async () => {
+      const rec = (name: string) => `### ${name}\n**产品名称**：${name}\n${Array.from({ length: 40 }, (_, i) => `第 ${i} 条通用规则，每个产品都一样，照这一条执行，不另外说明。`).join('\n')}`;
+      tree = { '': [node('sku', '产品SKU标准档案', { kind: 'bitable' })] };
+      bodies.sku = `${rec('甲产品')}\n\n${rec('乙产品')}`;
+      await night();
+      await digest();
+      assert.deepEqual(await titles('bob'), ['乙产品', '甲产品']);
+      bodies.sku = rec('乙产品');
+      await night();
+      await done((await next())!, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), ['乙产品']);
+    });
+
+    test('怪标题和怪字符不会让扫描整个失败：前 180 字一样的标题、标题自己叫「甲 #2」、NUL、反斜杠 u0000、半个表情', async () => {
+      const text = `${LONG}\n`.repeat(60);
+      const same = '很长的标题'.repeat(40);
+      tree = { '': [node('odd', '怪文档')] };
+      bodies.odd = [`# ${same}甲`, `# ${same}乙`, '# 甲', '# 甲', '# 甲 #2'].map(h => `${h}\n${text}`).join('') + '\u0000 正则写成 \\u0000 \ud83d';
+      await night();
+      const last = async () => { const { ok, message, changed } = (await call('admin', '/knowledge/scan')).body.last; return [ok, message, changed]; };
+      assert.deepEqual([await last(), (await parts()).length], [[true, '', 1], 5]);
+      await night();
+      assert.deepEqual(await last(), [true, '', 0]);
+    });
+
     test('旧文档先整理、新文档后整理；新建页面不算变化', async () => {
       tree[''].push(node('old', '更早的一篇', { editedAt: new Date('2025-01-01T00:00:00Z') }));
       bodies.old = `${LONG}旧的说法。`;

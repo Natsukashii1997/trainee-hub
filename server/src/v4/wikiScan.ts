@@ -3,6 +3,7 @@
 // 长文档按标题切成几段，每段一份原料：改了一个产品的价格，只重新整理那一段。
 import type pg from 'pg';
 import { type Doc, type Index, type Source, statusOf, sync } from '../coach/kb.ts';
+import { jsonOf } from './input.ts';
 import { tx } from './resources.ts';
 import { type WikiClient, WikiError } from './wiki.ts';
 import { GONE, linesOf } from './wikiAuto.ts';
@@ -30,11 +31,13 @@ type Section = Part & { at: string };
 function sectionsOf(body: string): Section[] {
   const out: Section[] = [];
   const trail: { level: number; title: string }[] = [];
-  const used = new Map<string, number>();
+  const used = new Set<string>();
   const open = (title: string, at: string) => {
-    const n = (used.get(title) ?? 0) + 1;
-    used.set(title, n);
-    out.push({ key: (n > 1 ? `${title.slice(0, 180)} #${n}` : title.slice(0, 180)), at, text: '' });
+    const name = title.slice(0, 180).toWellFormed();
+    let key = name;
+    for (let n = 2; used.has(key); n++) key = `${name} #${n}`;
+    used.add(key);
+    out.push({ key, at, text: '' });
   };
   open('', '');
   for (const line of body.split('\n').flatMap(l => l.match(new RegExp(`.{1,${PART_MAX}}`, 'gu')) ?? [''])) {
@@ -70,12 +73,18 @@ export function split(body: string, size: number, known: ReadonlySet<string> = n
   return parts.map(p => ({ ...p, text: p.text.trim() }));
 }
 
-/** 旧的这一段，有多少行还在新的里面 */
-function kept(old: string, now: string): number {
-  const lines = linesOf(old);
-  const has = new Set(linesOf(now));
-  return lines.filter(l => has.has(l)).length / (lines.length || 1);
+/** 旧的这一段是不是还在新的里面：只看它独有的行，表格里各条记录写得很像，不能算数。没有独有的行，就要整段都在 */
+function survives(r: Row, all: Row[]): (now: string) => boolean {
+  const lines = linesOf(r.content);
+  const others = new Set(all.filter(x => x !== r).flatMap(x => linesOf(x.content)));
+  const own = lines.filter(l => !others.has(l));
+  return now => {
+    const has = new Set(linesOf(now));
+    return own.length ? own.filter(l => has.has(l)).length / own.length >= 0.5 : lines.every(l => has.has(l));
+  };
 }
+/** 库里存不了的字符：NUL 去掉，从中间截断的表情换成「�」 */
+const clean = (s: string) => s.replaceAll('\0', '').toWellFormed();
 
 type Row = { id: string; doc_id: string; part: string; title: string; url: string; place: string; content: string; used: boolean };
 
@@ -95,18 +104,19 @@ async function takeDocs(c: pg.PoolClient, index: Index, owner: string): Promise<
 
   let changed = 0;
   for (const [docId, d] of docs) {
-    const old = new Set(before.get(docId) ?? []);
-    const parts = split(d.body, d.kind === 'bitable' ? RECORD_SIZE : PART_SIZE, new Set([...old].map(r => r.part)));
+    const had = before.get(docId) ?? [];
+    const old = new Set(had);
+    const parts = split(clean(d.body), d.kind === 'bitable' ? RECORD_SIZE : PART_SIZE, new Set([...old].map(r => r.part)));
     const match = new Map<Part, Row>();
     const pair = (p: Part, r: Row | undefined) => { if (r) { match.set(p, r); old.delete(r); } };
     for (const p of parts) pair(p, [...old].find(r => r.part === p.key));
     // 标题改了、内容还在的，仍算原来那一段
-    for (const p of parts) if (!match.has(p)) pair(p, [...old].find(r => kept(r.content, p.text) >= 0.5));
+    for (const p of parts) if (!match.has(p)) pair(p, [...old].find(r => survives(r, had)(p.text)));
     let touched = false;
     const ids = new Map<Part, string>();
     for (const p of parts) {
       const r = match.get(p);
-      const values = [d.title.slice(0, 200) || '未命名', d.url, d.path.join(' / ').slice(0, 500), p.key, p.text, d.editedAt];
+      const values = [clean(d.title).slice(0, 200).toWellFormed() || '未命名', d.url, clean(d.path.join(' / ')).slice(0, 500).toWellFormed(), p.key, p.text, d.editedAt];
       if (!r) {
         ids.set(p, (await c.query<{ id: string }>('insert into wiki_source (title, url, place, part, content, edited_at, doc_id, added_by) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id', [...values, docId, owner])).rows[0].id);
         touched = true;
@@ -126,7 +136,8 @@ async function takeDocs(c: pg.PoolClient, index: Index, owner: string): Promise<
     for (const r of old) {
       touched ||= !r.content.endsWith(GONE);
       // 这一段并进了别的段：用过它的页面改记到那一段
-      const into = parts.find(p => kept(r.content, p.text) >= 0.5);
+      const stays = survives(r, had);
+      const into = parts.find(p => stays(p.text));
       if (into) await c.query('insert into wiki_page_source (page_id, source_id) select page_id, $2 from wiki_page_source where source_id = $1 on conflict do nothing', [r.id, ids.get(into)]);
       await drop(c, r, Boolean(into));
     }
@@ -189,7 +200,7 @@ export function createWikiScan(pool: pg.Pool, from: ScanSource | null): WikiScan
         await c.query(
           `insert into wiki_scan (finished_at, ok, message, docs, changed, seen) values (now(), true, $1, $2, $3, $4)
            on conflict (id) do update set finished_at = excluded.finished_at, ok = true, message = excluded.message, docs = excluded.docs, changed = excluded.changed, seen = excluded.seen`,
-          [messageOf(index.failed), docs, changed, JSON.stringify(index).replaceAll('\\u0000', '')]);
+          [messageOf(index.failed), docs, changed, jsonOf({ ...index, docs: index.docs.map(d => ({ ...d, title: clean(d.title), path: d.path.map(clean), body: clean(d.body) })) })]);
       });
     } catch (e) {
       console.error(`飞书知识库没扫成：${(e as Error).message}`);
