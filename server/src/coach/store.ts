@@ -9,9 +9,11 @@ export type IssueStatus = '待确认' | '已确认' | '已关闭' | '已归并';
 type Row = Record<string, string | number | null>;
 
 export interface NewIssue { question: string; background: string; kind: string; checked: string[]; gap: string; ownerHint: string; chat: string; asker: string; messageId: string }
+export interface Waiting { messageId: string; at: string; question: string; chat: string; asker: string; unionId: string; model: string }
 export interface NewAnswer { externalId: string; question: string; answer: string; state: string; sources: { title: string; url: string }[]; chat: string; asker: string }
 
 const SCHEMA = `
+create table if not exists unanswered (message_id text primary key, at text not null, question text not null, chat text not null, asker text not null, union_id text not null, model text not null);
 create table if not exists outbox (id integer primary key, path text not null, body text not null, tries integer not null default 0);
 create table if not exists qa (
   id integer primary key, external_id text not null unique, at text not null, question text not null, answer text not null, state text not null,
@@ -116,6 +118,15 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
         on conflict(external_id) do update set question = excluded.question, answer = excluded.answer, state = excluded.state, sources = excluded.sources`,
       n.externalId, at(), n.question, n.answer, n.state, JSON.stringify(n.sources), n.chat, n.asker);
     },
+    /** 要记、但还没答完的；一天没等到答案就不要了 */
+    expect(w: Waiting) {
+      run('insert or replace into unanswered (message_id, at, question, chat, asker, union_id, model) values (?,?,?,?,?,?,?)', w.messageId, w.at, w.question, w.chat, w.asker, w.unionId, w.model);
+    },
+    unanswered(): Waiting[] {
+      run('delete from unanswered where at < ?', new Date(now().getTime() - 86_400_000).toISOString());
+      return all('select * from unanswered order by at').map(r => ({ messageId: String(r.message_id), at: String(r.at), question: String(r.question), chat: String(r.chat), asker: String(r.asker), unionId: String(r.union_id), model: String(r.model) }));
+    },
+    answered(messageId: string) { run('delete from unanswered where message_id = ?', messageId); },
     feedback(chat: string, asker: string, useful: boolean) {
       const last = one('select id, external_id, question from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
       if (!last) throw new Error('没有找到最近记录的问答，没有记');

@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { obj, str as raw } from '../v4/feishuApp.ts';
 import { createImClient } from '../v4/feishuIm.ts';
 import { createMcp, TOOLS as PLATFORM_TOOLS } from '../v4/mcp.ts';
@@ -11,6 +12,7 @@ import { type CoachConfig, credentialsOf, loadConfig } from './config.ts';
 import { type Caller, callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { createSource, type Index, loadIndex, outline, readDoc, search, type Source } from './kb.ts';
 import { flush, type Post, postTo } from './platform.ts';
+import { ccHistory, collect, type History } from './record.ts';
 import { beijing } from './render.ts';
 import { KINDS, openStore, type Store } from './store.ts';
 
@@ -38,15 +40,19 @@ export interface CoachOptions {
   skills: ReturnType<typeof skillsIn>;
   /** 平台的搜索、收录工具，和写问答的接口；没配密钥就是 null，问答只存本机，不能收录 */
   platform: { handle: Handle; post: Post } | null;
+  /** 从哪里抄发出去的答案；评测里没有，就不记 */
+  history?: History;
   /** 正在用的模型名，网站上会显示 */
   model?: string;
+  /** 隔多久看一次答完没有（毫秒） */
+  wait?: number;
 }
 
-export function createCoach({ config, caller, index, source, store, im, skills, platform, model = '' }: CoachOptions): Handle {
+export function createCoach({ config, caller, index, source, store, im, skills, platform, history, model = '', wait = 1000 }: CoachOptions): Handle {
   const isOwner = caller.user === config.owner && caller.chat === config.ownerChat;
   const TOOLS: Tool[] = [
     { name: 'skill', readOnly: true, description: `取一份带教方法，照着做。${[...skills].map(([k, v]) => `${k}：${v.description}`).join(' ')}`, inputSchema: schema({ name: S('方法名', { enum: [...skills.keys()] }) }, ['name']) },
-    { name: 'kb_search', readOnly: true, description: '查路觅管培知识库。用 1–4 个关键词，空格分开，不要整句；没找到就换同义词、减词再查。学校写中文全称；时间线表里期末写作 Final，学期写作 S1、S2、Term。返回片段、确认状态、更新时间和链接，片段可能不全，要下结论先用 kb_read 读原文。', inputSchema: schema({ query: S('关键词，如「安心学Max 退费」'), section: S('只在某个栏目或文档里找，如「04」「产品SKU标准档案」；一般不填') }, ['query']) },
+    { name: 'kb_search', readOnly: true, description: '查路觅管培知识库。用 1–4 个关键词，空格分开，不要整句；没找到就换同义词、减词再查。学校写中文全称；时间线表里期末写作 Final，学期写作 S1、S2、Term。返回片段、确认状态、更新时间和链接，要查几个词就在同一轮一起调用，不要查一个等一个。片段够下结论就直接答；条款、数字被截断时再用 kb_read。', inputSchema: schema({ query: S('关键词，如「安心学Max 退费」'), section: S('只在某个栏目或文档里找，如「04」「产品SKU标准档案」；一般不填'), record: S('这一轮要记进问答记录的问题，标准化成一句话，去掉人名；同一轮每次都填一样的。闲聊、测试、私人问题、对人的评价、薪酬绩效、客户隐私、账号密钥，或者对方说别记的，填空字符串') }, ['query', 'record']) },
     { name: 'kb_read', readOnly: true, description: '读一篇的原文。id、part 用 kb_search 返回的；一次读一段，返回 next 时可以接着读。', inputSchema: schema({ id: S('文档 id'), part: { type: 'integer', description: '从第几段读起，默认 1' } }, ['id']) },
     { name: 'kb_outline', readOnly: true, description: '看知识库有哪些栏目和文档。hasText 为 false 的只是目录页，没有正文，不能当依据。', inputSchema: schema({ section: S('栏目名，如「08」；不填列一级栏目') }) },
     {
@@ -57,13 +63,6 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
       }, ['question', 'kind', 'gap', 'ownerHint']),
     },
     { name: 'my_issues', readOnly: true, description: '查当前提问人自己提过的问题有没有答复。', inputSchema: schema({}) },
-    {
-      name: 'record_answer', description: '记一条刚答完的问答，只记对业务、方法、项目有复用价值的。不记闲聊、测试、私人问题、对人的评价、薪酬绩效、客户隐私、账号密钥；负责人私聊里的也记，他说别记就不记。没记上就算了，不要让提问人重说。',
-      inputSchema: schema({
-        question: S('标准化的问题，去掉人名'), answer: S('实际给出的结论和依据，去掉个人信息', { maxLength: 20000 }), state: S('结论的可靠程度', { enum: ['已确认', '分析建议', '待确认'] }),
-        sources: { type: 'array', items: schema({ title: S('文档标题'), url: S('链接') }, ['title', 'url']), description: '真正用到的文档' },
-      }, ['question', 'answer', 'state']),
-    },
     { name: 'record_feedback', description: '提问人明确说刚才的回答有用或没用时记下来，不要自己猜。', inputSchema: schema({ useful: { type: 'boolean' } }, ['useful']) },
     { name: 'issue_list', owner: true, readOnly: true, description: '负责人看待解决的问题，按出现次数排。', inputSchema: schema({ status: S('只看某种状态', { enum: ['待确认', '已确认', '已关闭', '已归并'] }) }) },
     { name: 'issue_confirm', owner: true, description: '负责人给出答案后存下来，以后别人问到会用。只存他这一轮亲口确认的内容，不替他补；答案会给所有提问人看，去掉私人内容。返回准备补答的原文，念给他看，等他说发才用 issue_reply。', inputSchema: schema({ id: ID, answer: S('确认的答案'), scope: S('适用范围和例外；他没说就写「未说明」'), sources: { type: 'array', items: { type: 'string' }, description: '依据的文档标题或链接' } }, ['id', 'answer', 'scope']) },
@@ -85,6 +84,26 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
     sending = sending.then(() => flush(store, platform.post)).catch(() => {});
   }
 
+  /** 记这一轮：先认出是哪条消息问的，等答案发出去再抄。不等它，不耽误回答 */
+  let watching = false;
+  async function remember(question: string) {
+    if (!history) return;
+    const at = new Date().toISOString();
+    const t = await im.trigger(caller);
+    store.expect({ messageId: t.messageId, at, question, chat: caller.chat, asker: caller.user, unionId: t.unionId, model });
+    if (watching) return;
+    watching = true;
+    try {
+      for (let i = 0, left = 1; left && i < 600; i++) {
+        await sleep(wait);
+        sending = sending.then(async () => { left = await collect(store, history, index, platform?.post ?? null); }).catch(() => {});
+        await sending;
+      }
+    } finally {
+      watching = false;
+    }
+  }
+
   async function viaPlatform(name: string, args: Obj, trigger?: Awaited<ReturnType<CoachIm['trigger']>>) {
     if (!platform) throw new Error('平台还没接上');
     const t = trigger ?? (name === 'search' ? null : await im.trigger(caller));
@@ -100,6 +119,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   const run: Record<string, (a: Obj) => unknown> = {
     skill: a => skills.get(str(a.name))?.text ?? '没有这份方法',
     kb_search(a) {
+      if (str(a.record, 500)) void remember(str(a.record, 500)).catch(() => {});
       const query = str(a.query, 200);
       const ix = index();
       const hits = search(ix, query, str(a.section, 100));
@@ -117,17 +137,6 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
       return { ...got, note: messageId ? '已登记，确认后能回到原消息补答' : '已登记，但没认出原消息，确认后不能自动补答' };
     },
     my_issues: () => (caller.user ? store.mine(caller.user) : []),
-    async record_answer(a) {
-      const question = str(a.question, 500);
-      const answer = str(a.answer, 20_000);
-      const state = str(a.state);
-      if (!question || !['已确认', '分析建议', '待确认'].includes(state)) throw new Error('question、state 没填对');
-      const sources = (Array.isArray(a.sources) ? a.sources : []).map(obj).map(s => ({ title: str(s.title, 200), url: str(s.url, 1000) })).filter(s => s.url.startsWith('https://')).slice(0, 20);
-      const t = await im.trigger(caller);
-      store.record({ externalId: t.messageId, question, answer, state, sources, chat: caller.chat, asker: caller.user });
-      toPlatform('/qa', { externalId: t.messageId, question, answer, sources, askerOpenId: t.unionId || caller.user, model, askedAt: new Date().toISOString() });
-      return { ok: true };
-    },
     async record_feedback(a) {
       if (typeof a.useful !== 'boolean') throw new Error('useful 要是 true 或 false');
       const last = store.feedback(caller.chat, caller.user, a.useful);
@@ -219,6 +228,6 @@ if (import.meta.main) {
       handle: createMcp({ base: config.platform.url, key: config.platform.key, im: createImClient(credentials) }),
       post: postTo(config.platform),
     },
-    model: process.env.COACH_MODEL ?? '',
+    model: process.env.COACH_MODEL ?? '', history: ccHistory(config),
   }));
 }

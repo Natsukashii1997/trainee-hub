@@ -1,7 +1,7 @@
 // 机械邪龙兽的工具（issue #160）：检索、登记、谁能用什么。飞书全用替身，不连网。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ import { callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { chunks, createSource, type Doc, type Index, outline, readDoc, search, type Source, statusOf, sync } from './kb.ts';
 import { createCoach, skillsIn } from './mcp.ts';
 import { flush } from './platform.ts';
+import { ccHistory, type History, readAnswer } from './record.ts';
 import { plain, renderBlocks, renderGrid, renderRecords } from './render.ts';
 import { openStore } from './store.ts';
 
@@ -30,7 +31,7 @@ const index: Index = {
 const source: Source = { revision: async () => 1, docx: async () => '', sheet: async () => '', bitable: async () => '' };
 const config: CoachConfig = { home: '', project: 'p', ccConfig: '', owner: 'ou_owner', ownerChat: 'oc_owner', spaceId: 's', skip: [], exclude: [], platform: null };
 
-function setup(sessionKey: string | undefined, store = openStore(':memory:'), platform: Parameters<typeof createCoach>[0]['platform'] = null) {
+function setup(sessionKey: string | undefined, store = openStore(':memory:'), platform: Parameters<typeof createCoach>[0]['platform'] = null, history?: History) {
   const caller = callerOf(sessionKey);
   const sent: { messageId: string; text: string }[] = [];
   const im: CoachIm = {
@@ -40,7 +41,7 @@ function setup(sessionKey: string | undefined, store = openStore(':memory:'), pl
     },
     async reply(messageId, text) { sent.push({ messageId, text }); },
   };
-  const handle = createCoach({ config, caller, index: () => index, source, store, im, skills: skillsIn(skillDir), platform });
+  const handle = createCoach({ config, caller, index: () => index, source, store, im, skills: skillsIn(skillDir), platform, history, wait: 2 });
   const names = async () => ((await handle({ id: 1, method: 'tools/list' })) as { result: { tools: { name: string }[] } }).result.tools.map(t => t.name);
   async function call(name: string, args: Record<string, unknown> = {}) {
     const r = await handle({ id: 1, method: 'tools/call', params: { name, arguments: args } }) as { result?: { content: { text: string }[]; isError?: boolean }; error?: { message: string } };
@@ -165,23 +166,57 @@ test('归并后次数相加，两边的提问人都能收到', async () => {
   assert.equal((await boss.call('issue_reply', { id: a.id })).sent, 2);
 });
 
-test('问答：没接平台只存本机；接了平台带上程序查到的提问人，不收模型给的；反馈跟着上一条走', async () => {
+test('问答：答完由程序抄原文，来源和可靠程度按原文算；填空的不记；反馈跟着上一条走', async () => {
   const posted: [string, Record<string, unknown>][] = [];
   const platform = { handle: async () => null, post: async (path: string, body: Record<string, unknown>) => { posted.push([path, body]); } };
-  const local = setup('feishu:oc_1:ou_1');
-  assert.deepEqual(await local.call('record_answer', { question: '问', answer: '答', state: '已确认', sources: [{ title: '坏', url: 'javascript:1' }] }), { ok: true });
-  assert.ok(!(await local.names()).includes('capture'));
-  assert.deepEqual(local.store.outbox(), []);
-  const both = setup('feishu:oc_1:ou_1', openStore(':memory:'), platform);
+  let said = '';
+  const both = setup('feishu:oc_1:ou_1', openStore(':memory:'), platform, () => said);
   assert.ok((await both.names()).includes('capture'));
-  await both.call('record_answer', { question: '问', answer: '答', state: '已确认', _caller: { userId: 'ou_fake' }, askerOpenId: 'ou_fake' });
+  const settle = () => new Promise(resolve => { setTimeout(resolve, 20); });
+  await both.call('kb_search', { query: '退费', record: '' });
+  await settle();
+  assert.deepEqual(both.store.unanswered(), []);
+  await both.call('kb_search', { query: '退费', record: '开课前能退多少', _caller: { userId: 'ou_fake' } });
+  await settle();
+  assert.deepEqual([both.store.unanswered().length, posted.length], [1, 0]);
+  said = '可以全额退。\n依据：[甲产品说明](https://x/a)';
+  await settle();
+  assert.deepEqual(posted.map(([path]) => path), ['/qa']);
+  const { askedAt, ...body } = posted[0][1];
+  assert.deepEqual(body, { externalId: 'om_ou_1', question: '开课前能退多少', answer: said, sources: [{ title: '甲产品说明', url: 'https://x/a' }], askerOpenId: 'on_ou_1', model: '' });
+  assert.ok(Date.parse(String(askedAt)));
+  assert.deepEqual(both.store.unanswered(), []);
   await both.call('record_feedback', { useful: false });
   await assert.rejects(setup('feishu:oc_9:ou_9', both.store).call('record_feedback', { useful: true }), /没有找到/);
-  await new Promise(resolve => { setTimeout(resolve, 5); });
-  assert.deepEqual(posted.map(([path]) => path), ['/qa', '/qa/feedback']);
-  assert.deepEqual([posted[0][1].externalId, posted[0][1].askerOpenId, posted[0][1].question], ['om_ou_1', 'on_ou_1', '问']);
-  assert.deepEqual(posted[1][1], { externalId: 'om_ou_1', feedback: 'useless' });
+  await settle();
+  assert.deepEqual(posted[1], ['/qa/feedback', { externalId: 'om_ou_1', feedback: 'useless' }]);
   assert.deepEqual(both.store.outbox(), []);
+});
+
+test('可靠程度看来源文档的状态，正文里的普通链接不算来源', () => {
+  const at = (url: string, status: Doc['status']) => doc('x', '甲', '', { url, status });
+  const docs = [at('https://x/ok', '已确认'), at('https://x/no', '未标注')];
+  assert.deepEqual(readAnswer('看 [官网](https://x/ok)', docs), { sources: [], state: '分析建议' });
+  assert.equal(readAnswer('可以。依据：[甲](https://x/ok)', docs).state, '已确认');
+  assert.equal(readAnswer('可以。依据：[甲](https://x/ok)、[乙](https://x/no)', docs).state, '待确认');
+});
+
+test('从 CC Connect 的会话里抄：只认这个人这个会话，中间插进别的问题就不抄', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coach-cc-'));
+  mkdirSync(join(dir, 'sessions'));
+  const write = (history: unknown[]) => writeFileSync(join(dir, 'sessions/p_1.json'), JSON.stringify({ active_session: { 'feishu:oc_1:ou_1': 's1', 'feishu:oc_2:ou_2': 's2' }, sessions: { s1: { history }, s2: { history: [{ role: 'assistant', content: '别人的', timestamp: '2026-12-24T10:00:03+08:00' }] } } }));
+  const e = (role: string, content: string, second: number) => ({ role, content, timestamp: `2026-12-24T10:00:0${second}+08:00` });
+  const read = ccHistory({ ccConfig: join(dir, 'config.toml'), project: 'p' });
+  const asked = '2026-12-24T02:00:02.000Z';
+  write([e('assistant', '上一条', 0), e('user', '问', 1)]);
+  assert.equal(read('oc_1', 'ou_1', asked), '');
+  write([e('user', '问', 1), e('assistant', '答', 4)]);
+  assert.equal(read('oc_1', 'ou_1', asked), '答');
+  write([e('user', '问', 1), e('user', '另一问', 3), e('assistant', '另一答', 4)]);
+  assert.equal(read('oc_1', 'ou_1', asked), '');
+  writeFileSync(join(dir, 'sessions/p_1.json'), '{"写到一半');
+  assert.equal(read('oc_1', 'ou_1', asked), '');
+  rmSync(dir, { recursive: true });
 });
 
 test('网站连不上时不丢：留着，下次按原来的先后补发；被拒收的不挡后面的', async () => {
@@ -322,7 +357,7 @@ test('角色文件点到的方法和工具都真有；关掉的能力一项不�
   assert.deepEqual([...skillsIn(skillDir).values()].filter(s => !s.description || s.text.startsWith('---')), []);
   const tools = await setup(OWNER, openStore(':memory:'), { handle: async () => null, post: async () => null }).names();
   const texts = [role, ...skills.map(s => readFileSync(join(skillDir, s, 'SKILL.md'), 'utf8'))].join('\n');
-  const known = new Set([...tools, ...skills, 'confirmedByOwner']);
+  const known = new Set([...tools, ...skills, 'confirmedByOwner', 'record']);
   for (const [, name] of texts.matchAll(/`([a-z][\w-]+)`/g)) assert.ok(known.has(name), `没有 ${name}`);
   for (const s of skills) assert.ok(role.includes(s), `角色文件没提到 ${s}`);
   const toml = readFileSync(join(repo, 'integrations/coach/codex-config.toml'), 'utf8');
