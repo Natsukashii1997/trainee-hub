@@ -14,8 +14,10 @@ create table wiki_source (
   part       text not null default '',
   place      text not null default '' check (length(place) <= 500),
   edited_at  timestamptz,
-  -- 上次整理完时的内容，用来找出这次改了什么
+  -- 上次整理完时的内容，空的是还没整理过
   before     text not null default '',
+  -- 上次整理完以后，飞书里改掉和新加的行，还没整理的；和整理到哪几页了（wikiAuto.ts 的 Pending）
+  pending    jsonb not null default '{}',
   -- 从问答记录来的：对应哪一条，问答改了原料跟着改
   qa_id      text unique references qa_entry (id),
   -- 回答被标成「没用」以后，用过它的页面处理到哪一步：没有处理结果时处理过（flagged）、按处理结果处理过（resolved）

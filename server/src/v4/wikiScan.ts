@@ -6,8 +6,8 @@ import { type Doc, type Index, type Source, statusOf, sync } from '../coach/kb.t
 import { jsonOf } from './input.ts';
 import { tx } from './resources.ts';
 import { type WikiClient, WikiError } from './wiki.ts';
-import { GONE, WIKI_LOCK } from './wikiAuto.ts';
-import { drawnFrom, finder, linesOf } from './wikiDiff.ts';
+import { GONE, type Pending, WIKI_LOCK } from './wikiAuto.ts';
+import { Bag, drawnFrom, finder, linesOf, type Mark, marksOf, placeLine, units, withoutPlace } from './wikiDiff.ts';
 
 /** 每晚几点扫（北京时间） */
 const SCAN_HOUR = 22;
@@ -30,7 +30,7 @@ const NO_SHEET = '[内嵌电子表格，内容要打开原文看]';
 export interface Part { key: string; text: string }
 type Section = Part & { at: string };
 
-/** 按标题切成一节一节（key 是标题），重名的标题加编号，太长的再按行切。at 是上级标题 */
+/** 按标题切成一节一节（key 是标题），重名的标题加编号，太长的再按行切。at 写明上级标题 */
 function sectionsOf(body: string): Section[] {
   const out: Section[] = [];
   const trail: { level: number; title: string }[] = [];
@@ -47,10 +47,10 @@ function sectionsOf(body: string): Section[] {
     const h = /^(#{1,6}) (.+)/.exec(line);
     if (h) {
       while (trail.length && trail.at(-1)!.level >= h[1].length) trail.pop();
-      open(h[2].trim(), trail.map(t => t.title).join(' › '));
+      open(h[2].trim(), placeLine(trail));
       trail.push({ level: h[1].length, title: h[2].trim() });
     } else if (out.at(-1)!.text.length + line.length > PART_MAX) {
-      open(trail.at(-1)?.title ?? '', trail.map(t => t.title).join(' › '));
+      open(trail.at(-1)?.title ?? '', placeLine(trail));
     }
     out.at(-1)!.text += `${line}\n`;
   }
@@ -66,7 +66,7 @@ function sectionsOf(body: string): Section[] {
 }
 
 /** 一段开头的两行（标题和正文第一行）。重名的标题前面插进一节，编号会错开，靠它认出还是原来那一段 */
-const headOf = (text: string) => linesOf(text.replace(/^（所在章节：.*）\n/, '')).slice(0, 2).join('\n');
+const headOf = (text: string) => linesOf(withoutPlace(text)).slice(0, 2).join('\n');
 /** 小节拼到差不多长再切。known 是上次的各段：照旧从那里切，前面加了字不会让后面几段跟着变 */
 export function split(body: string, size: number, known: readonly Part[] = []): Part[] {
   const cuts = new Set(known.flatMap(p => [p.key, headOf(p.text)]));
@@ -74,7 +74,7 @@ export function split(body: string, size: number, known: readonly Part[] = []): 
   for (const s of sectionsOf(body)) {
     const last = parts.at(-1);
     if (last && !cuts.has(s.key) && !cuts.has(headOf(s.text)) && last.text.length + s.text.length <= size) last.text += s.text;
-    else parts.push({ key: s.key, text: `${s.at ? `（所在章节：${s.at}）\n` : ''}${s.text}` });
+    else parts.push({ key: s.key, text: s.at + s.text });
   }
   return parts.map(p => ({ ...p, text: p.text.trim() }));
 }
@@ -92,17 +92,110 @@ function survives(r: Row, all: Row[]): (now: string) => boolean {
 /** 库里存不了的字符：NUL 去掉，从中间截断的表情换成「�」 */
 const clean = (s: string) => s.replaceAll('\0', '').toWellFormed();
 
-/** before 是 AI 已经看过的内容 */
-type Row = { id: string; doc_id: string; part: string; title: string; url: string; place: string; content: string; before: string };
+/** before 是上次整理完时的内容，空的是还没整理过；pending 是之后攒下的、还没整理的改动（wikiAuto.ts 的 Pending） */
+type Row = { id: string; doc_id: string; part: string; title: string; url: string; place: string; content: string; before: string; pending: Partial<Pending> };
+const isGone = (r: Row) => r.content.endsWith(GONE);
+
+/** 一篇文档怎么对到原料上。parts 每一段对上了哪几份（第一份沿用，其余并进来）；gone 是没了的；removed、added 是和上次扫描比 */
+interface Plan {
+  docId: string; doc: Doc | null; had: Row[];
+  parts: { p: Part; row: Row | null; merged: Row[]; added: Mark[] }[];
+  gone: Row[];
+  removed: Map<Row, Mark[]>;
+}
+function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
+  if (!doc) return { docId, doc, had, parts: [], gone: had, removed: new Map(had.filter(r => !isGone(r)).map(r => [r, marksOf(r.content)])) };
+  const old = new Set(had);
+  const pieces = split(clean(doc.body), doc.kind === 'bitable' ? RECORD_SIZE : PART_SIZE, had.map(r => ({ key: r.part, text: r.content })));
+  const stays = new Map(had.map(r => [r, survives(r, had)]));
+  const match = new Map<Part, Row>();
+  const pair = (same: (p: Part, r: Row) => boolean) => {
+    for (const p of pieces) {
+      const r = match.has(p) ? undefined : [...old].find(x => same(p, x));
+      if (r) { match.set(p, r); old.delete(r); }
+    }
+  };
+  // 先认内容，再认标题：重名的标题按出现的先后编号，前面插进一节就全错开了
+  pair((p, r) => r.content === p.text);
+  pair((p, r) => r.part === p.key && stays.get(r)!(p.text));
+  pair((p, r) => stays.get(r)!(p.text));
+  pair((p, r) => r.part === p.key);
+
+  // 一字没变的段先放一边，其余的才比
+  const same = new Set([...match].filter(([p, r]) => r.content === p.text).flat());
+  const live = had.filter(r => !isGone(r));
+  const [was, now] = [new Bag(live.filter(r => !same.has(r)).flatMap(r => marksOf(r.content))), new Bag(pieces.filter(p => !same.has(p)).flatMap(p => marksOf(p.text)))];
+  const parts = pieces.map(p => ({ p, row: match.get(p) ?? null, merged: [] as Row[], added: same.has(p) ? [] : marksOf(p.text).filter(m => !was.take(m)) }));
+  const removed = new Map(live.map(r => [r, same.has(r) ? [] : marksOf(r.content).filter(m => !now.take(m))]));
+  renamed(removed, parts);
+  const gone: Row[] = [];
+  for (const r of old) {
+    const into = parts.find(x => stays.get(r)!(x.p.text));
+    if (into) into.merged.push(r); else gone.push(r);
+  }
+  return { docId, doc, had, parts, gone, removed };
+}
+
+/** 标题改了名、一大半内容还在：里面没变的行不算改动，不然改一个大标题，下面全要重新整理 */
+function renamed(removed: Map<Row, Mark[]>, parts: Plan['parts']) {
+  const old = Map.groupBy([...removed.values()].flat(), m => m[0]);
+  const fresh = Map.groupBy(parts.flatMap(x => x.added), m => m[0]);
+  const kept = new Set([...removed.keys()].flatMap(r => marksOf(r.content)).map(m => m[0]));
+  const now = new Set(parts.flatMap(x => marksOf(x.p.text)).map(m => m[0]));
+  const at = new Map<string, string[]>();
+  for (const [path, marks] of fresh) if (!kept.has(path)) for (const l of new Set(marks.map(m => m[1]))) at.set(l, [...(at.get(l) ?? []), path]);
+  const [cutOld, cutNew]: [Mark[], Mark[]] = [[], []];
+  for (const [path, marks] of old) {
+    if (now.has(path)) continue;
+    const count = new Map<string, Mark[]>();
+    for (const m of marks) for (const q of at.get(m[1]) ?? []) count.set(q, [...(count.get(q) ?? []), m]);
+    const [to, same] = [...count].sort((a, z) => z[1].length - a[1].length)[0] ?? ['', []];
+    if (same.length * 2 < marks.length) continue;
+    const have = new Bag(fresh.get(to)!);
+    for (const m of same) if (have.take([to, m[1]])) { cutOld.push(m); cutNew.push([to, m[1]]); }
+  }
+  const [a, b] = [new Bag(cutOld), new Bag(cutNew)];
+  for (const [r, marks] of removed) removed.set(r, marks.filter(m => !a.take(m)));
+  for (const x of parts) x.added = x.added.filter(m => !b.take(m));
+}
+
+/** 从这篇删掉的一整节，别的文档里原样还有：不算删掉，把用过它的页面也记到那一篇。返回挪到了哪里 */
+interface Move { plan: Plan; row: Row; docId: string; path: string; lines: string[]; whole: boolean }
+function movedOf(plans: Plan[]): Move[] {
+  const sections = plans.flatMap(plan => [...Map.groupBy(plan.parts.flatMap(x => marksOf(x.p.text)), m => m[0])].map(([path, marks]) => ({ docId: plan.docId, path, has: new Set(marks.map(m => m[1])) })));
+  const at = new Map<string, typeof sections>();
+  for (const s of sections) for (const l of s.has) { const list = at.get(l); if (list) list.push(s); else at.set(l, [s]); }
+  const out: Move[] = [];
+  for (const plan of plans) {
+    const grew = new Set(plan.parts.flatMap(x => x.added).map(m => m[0]));
+    for (const [row, marks] of plan.removed) {
+      const found = new Set<string>();
+      for (const [path, group] of Map.groupBy(marks, m => m[0])) {
+        const lines = group.map(m => m[1]).filter(l => !l.startsWith('# '));
+        // 这一节还在、只是改了说法的，不算挪走；只有一两个词的也不算，别处碰巧会有一样的
+        if (grew.has(path) || units(lines.join('\n')).size < 12) continue;
+        const to = (at.get(lines[0]) ?? []).find(s => s.docId !== plan.docId && lines.every(l => s.has.has(l)));
+        if (!to) continue;
+        found.add(path);
+        out.push({ plan, row, docId: to.docId, path: to.path, lines, whole: false });
+      }
+      const rest = marks.filter(m => !found.has(m[0]));
+      for (const m of out) if (m.row === row) m.whole = rest.length === 0;
+      plan.removed.set(row, rest);
+    }
+  }
+  return out;
+}
 
 /** 把扫到的内容对到原料上：有新说法、有删改的重新排队，没了的作废。was 是上次扫到的。返回有几篇文档有变化 */
 async function takeDocs(c: pg.PoolClient, index: Index, was: Index | null, owner: string): Promise<{ docs: number; changed: number }> {
   // 收活时也在改原料和来源关系：排队来，拿到锁以后再读，读到的才是新的
   await c.query('select pg_advisory_xact_lock($1)', [WIKI_LOCK]);
-  const { rows } = await c.query<Row>('select id, doc_id, part, title, url, place, content, before from wiki_source where doc_id is not null order by id for update');
+  const { rows } = await c.query<Row>('select id, doc_id, part, title, url, place, content, before, pending from wiki_source where doc_id is not null order by id for update');
   const before = Map.groupBy(rows, r => r.doc_id);
-  const used = new Set((await c.query<{ id: string }>('select distinct s.doc_id as id from wiki_page_source ps join wiki_source s on s.id = ps.source_id where s.doc_id is not null')).rows.map(r => r.id));
-  const alive = [...before].filter(([, old]) => old.some(r => !r.content.endsWith(GONE))).map(([id]) => id);
+  /** 每份原料被哪些页面用过 */
+  const links = Map.groupBy((await c.query<{ source: string; page: string }>('select ps.source_id as source, ps.page_id as page from wiki_page_source ps join wiki_source s on s.id = ps.source_id where s.doc_id is not null')).rows, l => l.source);
+  const alive = [...before].filter(([, old]) => !old.every(isGone)).map(([id]) => id);
   // 同一篇文档的快捷方式只收一次；写明已废止的不收
   const docs = new Map<string, Doc>();
   for (const d of index.docs) if (d.docToken && !isDead(d) && bodySize(d.body) >= (alive.includes(d.docToken) ? 1 : MIN_BODY) && !docs.has(d.docToken)) docs.set(d.docToken, d);
@@ -110,117 +203,88 @@ async function takeDocs(c: pg.PoolClient, index: Index, was: Index | null, owner
   // 一下子少了一大半，多半是权限或配置出了问题，不能当成都删了
   if (alive.length >= 10 && missing.length > alive.length / 2) throw new WikiError(`这次有 ${missing.length} 篇以前收过的文档读不到了，超过一半，先不动知识库。请检查应用的权限和知识库编号`);
 
-  let changed = 0;
-  /** 各篇文档里没了的行 */
-  const vanished = new Map<string, string[]>();
-  const lose = (id: string, now: string) => {
-    const has = new Set(linesOf(now));
-    const lost = before.get(id)!.filter(r => !r.content.endsWith(GONE)).flatMap(r => linesOf(r.content)).filter(l => !has.has(l));
-    if (lost.length) vanished.set(id, lost);
-  };
-  for (const [docId, d] of docs) {
-    const had = before.get(docId) ?? [];
-    const old = new Set(had);
-    const parts = split(clean(d.body), d.kind === 'bitable' ? RECORD_SIZE : PART_SIZE, had.map(r => ({ key: r.part, text: r.content })));
-    const stays = new Map(had.map(r => [r, survives(r, had)]));
-    const match = new Map<Part, Row>();
-    const pair = (same: (p: Part, r: Row) => boolean) => {
-      for (const p of parts) {
-        const r = match.has(p) ? undefined : [...old].find(x => same(p, x));
-        if (r) { match.set(p, r); old.delete(r); }
-      }
-    };
-    // 先认内容，再认标题：重名的标题按出现的先后编号，前面插进一节就全错开了
-    pair((p, r) => r.content === p.text);
-    pair((p, r) => r.part === p.key && stays.get(r)!(p.text));
-    pair((p, r) => stays.get(r)!(p.text));
-    pair((p, r) => r.part === p.key);
-
-    const now = new Set(parts.flatMap(p => linesOf(p.text)));
-    const known = new Set(had.filter(r => !r.content.endsWith(GONE)).flatMap(r => linesOf(r.before)));
-    // 内容变了、文档的修改时间却没变（只改了嵌在里面的表格）：按今天算
-    const last = was?.docs.find(x => x.docToken === docId);
-    const editedAt = last && last.editedAt === d.editedAt && last.body !== d.body ? new Date().toISOString() : d.editedAt;
-    // 并进来的几段，AI 看过的内容也并过来：里面改掉的说法不会漏
-    const merged = new Map<Part, Row[]>();
-    for (const r of old) {
-      const into = parts.find(p => stays.get(r)!(p.text));
-      if (into) merged.set(into, [...(merged.get(into) ?? []), r]);
-    }
-    let touched = false;
-    for (const p of parts) {
-      const r = match.get(p);
-      const values = [clean(d.title).slice(0, 200).toWellFormed() || '未命名', d.url, clean(d.path.join(' / ')).slice(0, 500).toWellFormed(), p.key, p.text, editedAt];
-      const lines = linesOf(p.text);
-      const from = merged.get(p) ?? [];
-      // 从别的段切出来的，AI 看过的那些行不算新的
-      const seen = r ? [r.before, ...from.map(x => x.before)].filter(Boolean).join('\n') : lines.filter(l => known.has(l)).join('\n');
-      const seenLines = linesOf(seen);
-      const has = new Set(seenLines);
-      const quiet = seenLines.length > 0 && !has.has(GONE) && lines.every(l => has.has(l)) && seenLines.every(l => now.has(l));
-      let id = r?.id;
-      if (!r) {
-        id = (await c.query<{ id: string }>('insert into wiki_source (title, url, place, part, content, edited_at, doc_id, added_by, before, status) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id', [...values, docId, owner, seen, quiet ? 'done' : 'waiting'])).rows[0].id;
-        touched ||= !quiet;
-      } else {
-        const same = r.content === p.text;
-        touched ||= !same && !quiet;
-        // 只改了名字、挪了目录、重新分段的不算新说法，日期不动。正在整理的先不打断：做完时发现内容变了，会拿新的再来一次
-        if (!same || seen !== r.before || r.title !== values[0] || r.url !== d.url || r.place !== values[2] || r.part !== p.key) {
-          await c.query(
-            `update wiki_source set title = $1, url = $2, place = $3, part = $4, content = $5, before = $9, edited_at = case when $8 then edited_at else $6 end,
-                    status = case when $8 or status = 'running' then status else 'waiting' end, score = case when $8 then score else 0 end, next_at = case when $8 then next_at else now() end, note = case when $8 then note else '' end
-              where id = $7`, [...values, r.id, same || quiet, seen]);
-        }
-      }
-      // 并进来的几段：用过它们的页面改记到这一段
-      for (const x of from) {
-        touched ||= !quiet;
-        await c.query('insert into wiki_page_source (page_id, source_id) select page_id, $2 from wiki_page_source where source_id = $1 on conflict do nothing', [x.id, id]);
-        await remove(c, x);
-      }
-    }
-    for (const r of old) {
-      if ([...merged.values()].flat().includes(r)) continue;
-      touched ||= !r.content.endsWith(GONE);
-      await drop(c, r, used.has(docId));
-    }
-    if (had.length) lose(docId, [...now].join('\n'));
-    if (touched) changed++;
-  }
-  for (const id of missing) {
-    for (const r of before.get(id)!) await drop(c, r, used.has(id));
-    lose(id, '');
-    changed++;
-  }
-  for (const [id, lines] of vanished) if (used.has(id)) await follow(c, id, lines);
-  return { docs: docs.size, changed };
+  const plans = [...[...docs].map(([id, d]) => planOf(id, d, before.get(id) ?? [])), ...missing.map(id => planOf(id, null, before.get(id)!))];
+  const changedDocs = plans.filter(x => x.parts.some(y => y.added.length) || [...x.removed.values()].some(m => m.length));
+  const moves = movedOf(plans);
+  const where = new Map<string, string>();
+  for (const plan of plans) await write(c, plan, was, owner, links, where);
+  await follow(c, moves, links, where);
+  return { docs: docs.size, changed: changedDocs.length };
 }
 
-/** 没了的一段：这篇文档有页面用过，就写明作废，再查哪些页面要改；没有的直接删掉 */
-async function drop(c: pg.PoolClient, r: Row, used: boolean) {
-  if (!used) return void await remove(c, r);
-  if (r.content.endsWith(GONE)) return void await c.query('update wiki_source set part = $2 where id = $1', [r.id, `已作废 ${r.id}`]);
-  await c.query(
-    `update wiki_source set part = $3, content = left(content, 39000) || $2, before = case when before = '' then content else before end,
-            status = case when status = 'running' then status else 'waiting' end, score = 0, next_at = now(), note = '' where id = $1`, [r.id, `\n\n${GONE}`, `已作废 ${r.id}`]);
+/** 一篇文档写进库。where 记下每一节在哪份原料里 */
+async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: string, links: ReadonlyMap<string, unknown[]>, where: Map<string, string>) {
+  const { docId, doc: d, had, parts } = plan;
+  const isNew = (r: Row) => r.before === '';
+  // 攒着没整理的改动：改了又改回去的抵消；还没整理过的内容，AI 没看过，删了也不用告诉它
+  const seen = had.filter(r => !isNew(r));
+  const waitingAdded = new Bag(seen.flatMap(r => r.pending.added ?? []));
+  const waitingRemoved = new Bag(had.flatMap(r => r.pending.removed ?? []));
+  const unseen = new Bag(had.filter(isNew).flatMap(r => marksOf(r.content)));
+  const removedNow = new Map([...plan.removed].map(([r, marks]) => [r, isNew(r) ? [] : marks.filter(m => !waitingAdded.take(m))]));
+  const addedNow = new Map(parts.map(x => [x, x.added.filter(m => !waitingRemoved.take(m))]));
+  const removedOf = (r: Row) => [...(r.pending.removed ?? []).filter(m => waitingRemoved.take(m)), ...(removedNow.get(r) ?? [])];
+
+  // 内容变了、文档的修改时间却没变（只改了嵌在里面的表格）：按今天算
+  const last = was?.docs.find(x => x.docToken === docId);
+  const editedAt = d && (last && last.editedAt === d.editedAt && last.body !== d.body ? new Date().toISOString() : d.editedAt);
+  for (const x of parts) {
+    const { p, row: r, merged } = x;
+    const from = r ? [r, ...merged] : merged;
+    const marks = marksOf(p.text);
+    const paths = new Set(marks.map(m => m[0]));
+    // 从别的段切出来的，看原来那几段整理过没有
+    const owners = from.length ? from : had.filter(y => !isGone(y) && marksOf(y.content).some(m => paths.has(m[0])));
+    const fresh = from.length ? from.every(isNew) : x.added.length === marks.length || owners.some(isNew);
+    const old = marks.filter(m => waitingAdded.take(m) || (!fresh && unseen.take(m)));
+    const pending = { removed: from.flatMap(removedOf), added: fresh ? [] : [...old, ...addedNow.get(x)!] };
+    const quiet = !fresh && !pending.removed.length && !pending.added.length;
+    const touched = x.added.length > 0 || merged.length > 0 || (r !== null && (plan.removed.get(r)?.length ?? 0) > 0);
+    const values = [clean(d!.title).slice(0, 200).toWellFormed() || '未命名', d!.url, clean(d!.path.join(' / ')).slice(0, 500).toWellFormed(), p.key, p.text, editedAt];
+    let id = r?.id;
+    if (!r) {
+      id = (await c.query<{ id: string }>('insert into wiki_source (title, url, place, part, content, edited_at, doc_id, added_by, before, pending, status) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id',
+        [...values, docId, owner, fresh ? '' : p.text, jsonOf(pending), quiet ? 'done' : 'waiting'])).rows[0].id;
+    } else if (touched || r.content !== p.text || r.title !== values[0] || r.url !== d!.url || r.place !== values[2] || r.part !== p.key) {
+      // 只改了名字、挪了目录、重新分段的不算新说法，日期和排队都不动。正在整理的先不打断：做完时发现有改动，会拿新的再来一次
+      await c.query(
+        `update wiki_source set title = $1, url = $2, place = $3, part = $4, content = $5, edited_at = case when $8 then $6 else edited_at end, pending = case when $8 then $9 else pending end, before = case when $11 and before = '' then content else before end,
+                status = case when not $8 or status = 'running' then status when $10 then 'done' else 'waiting' end, score = case when $8 then 0 else score end, next_at = case when $8 then now() else next_at end, note = case when $8 then '' else note end
+          where id = $7`, [...values, r.id, touched, jsonOf(pending), quiet, !fresh]);
+    }
+    for (const path of paths) where.set(`${docId}\n${path}`, id!);
+    // 并进来的几段：用过它们的页面改记到这一段
+    for (const y of merged) {
+      await c.query('insert into wiki_page_source (page_id, source_id) select page_id, $2 from wiki_page_source where source_id = $1 on conflict do nothing', [y.id, id]);
+      await remove(c, y);
+    }
+  }
+  const used = had.some(r => links.has(r.id));
+  for (const r of plan.gone) {
+    if (isGone(r)) continue;
+    const removed = removedOf(r);
+    // 没有页面用过这篇文档，或 AI 还没看过这一段：直接去掉
+    if (!used || (isNew(r) && !removed.length && !links.has(r.id))) { await remove(c, r); continue; }
+    // 写明作废，再查哪些页面要改。段名让出来，免得占着
+    await c.query(
+      `update wiki_source set part = $3, content = left(content, 39000) || $2, before = case when before = '' then content else before end, pending = $4,
+              status = case when status = 'running' then status else 'waiting' end, score = 0, next_at = now(), note = '' where id = $1`, [r.id, `\n\n${GONE}`, `已作废 ${r.id}`, jsonOf({ removed, added: [] })]);
+  }
 }
 async function remove(c: pg.PoolClient, r: Row) {
   await c.query('delete from wiki_page_source where source_id = $1', [r.id]);
   await c.query('delete from wiki_source where id = $1', [r.id]);
 }
 
-/** 从这篇没了的内容，原样挪进了别的文档：主要靠它写的页面，把那一篇也记成来源。以后那边改了、删了才找得到这些页面 */
-async function follow(c: pg.PoolClient, docId: string, lines: string[]) {
-  const gone = new Set(lines);
-  const { rows: others } = await c.query<{ id: string; content: string }>(`select id, content from wiki_source where doc_id <> $1 and right(content, ${GONE.length}) <> '${GONE}'`, [docId]);
-  const targets = others.map(o => ({ id: o.id, lines: linesOf(o.content).filter(l => gone.has(l)) })).filter(t => t.lines.length);
-  if (!targets.length) return;
-  const { rows: pages } = await c.query<{ id: string; content: string }>(
-    'select id, content from wiki_page where id in (select ps.page_id from wiki_page_source ps join wiki_source s on s.id = ps.source_id where s.doc_id = $1)', [docId]);
-  for (const t of targets) {
-    const find = finder(t.lines);
-    for (const p of pages) if (drawnFrom(p.content, find) >= 0.3) await c.query('insert into wiki_page_source (page_id, source_id) values ($1, $2) on conflict do nothing', [p.id, t.id]);
+/** 挪到别的文档里的内容：用过它的页面，把那一篇也记成来源。以后那边改了、删了才找得到这些页面 */
+async function follow(c: pg.PoolClient, moves: Move[], links: ReadonlyMap<string, { page: string }[]>, where: ReadonlyMap<string, string>) {
+  for (const m of moves) {
+    const direct = new Set((links.get(m.row.id) ?? []).map(l => l.page));
+    const { rows: pages } = await c.query<{ id: string; content: string }>('select id, content from wiki_page where id = any($1)', [[...new Set(m.plan.had.flatMap(r => links.get(r.id) ?? []).map(l => l.page))]]);
+    const find = finder(m.lines);
+    for (const p of pages) {
+      if ((m.whole && direct.has(p.id)) || drawnFrom(p.content, find) >= 0.3) await c.query('insert into wiki_page_source (page_id, source_id) values ($1, $2) on conflict do nothing', [p.id, where.get(`${m.docId}\n${m.path}`)]);
+    }
   }
 }
 
