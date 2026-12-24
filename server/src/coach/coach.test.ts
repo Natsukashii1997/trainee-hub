@@ -34,7 +34,7 @@ const page = (body: string, more = {}) => ({ body, sheets: false, partial: false
 const source: Source = { revision: async () => 1, docx: async () => page(''), sheet: async () => '', bitable: async () => '' };
 const config: CoachConfig = { home: '', project: 'p', ccConfig: '', owner: 'ou_owner', ownerChat: 'oc_owner', spaceId: 's', skip: [], exclude: [], platform: null };
 
-function setup(sessionKey: string | undefined, store = openStore(':memory:'), platform: Parameters<typeof createCoach>[0]['platform'] = null, history?: History) {
+function setup(sessionKey: string | undefined, store = openStore(':memory:'), platform: Parameters<typeof createCoach>[0]['platform'] = null, history?: History, unionId?: () => Promise<string>) {
   const caller = callerOf(sessionKey);
   const sent: { messageId: string; text: string }[] = [];
   const im: CoachIm = {
@@ -42,7 +42,7 @@ function setup(sessionKey: string | undefined, store = openStore(':memory:'), pl
       if (!caller.user) throw new Error('认不出提问人');
       return { messageId: `om_${caller.user}`, unionId: `on_${caller.user}`, name: '', thread: '' };
     },
-    unionId: async () => `on_${caller.user}`,
+    unionId: unionId ?? (async () => `on_${caller.user}`),
     async reply(messageId, text) { sent.push({ messageId, text }); },
   };
   const handle = createCoach({ config, caller, index: () => index, source, store, im, skills: skillsIn(skillDir), platform, history, wait: 2 });
@@ -214,6 +214,21 @@ test('问答：答完由程序抄原文；同一轮几次检索只记一条；�
   assert.deepEqual([it.store.unanswered(), it.store.outbox()], [[], []]);
 });
 
+test('认提问人比答题还慢时，同一轮几次检索也只记一条', async () => {
+  const { history, ask, reply } = talk();
+  const store = openStore(':memory:');
+  let known = (_: string) => {};
+  const slow = new Promise<string>(resolve => { known = resolve; });
+  const it = setup('feishu:oc_1:ou_1', store, { handle: async () => null, post: async () => { throw new Error('连不上'); } }, history, () => slow);
+  ask('问');
+  await it.call('kb_search', { query: '退费', record: '问' });
+  await it.call('kb_search', { query: '开课前', record: '问' });
+  reply('答');
+  known('on_1');
+  await settle();
+  assert.deepEqual(store.outbox().map(m => [m.path, m.body.askerOpenId]), [['/qa', 'on_1']]);
+});
+
 test('反馈只记到刚才那条回答上：那条没进记录就如实说，不算到更早的头上', async () => {
   const posted: [string, Record<string, unknown>][] = [];
   const platform = { handle: async () => null, post: async (path: string, body: Record<string, unknown>) => { posted.push([path, body]); } };
@@ -322,6 +337,26 @@ test('登录邮箱写不进登记和问答：进工具之前就抹掉；登录�
   assert.deepEqual(JSON.parse(run.stdout).result, { answer: '找 （已隐去）' });
 });
 
+test('正式入口接上了邮箱抹除；没说登录信息在哪就不启动', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coach-entry-'));
+  mkdirSync(join(dir, 'app/skills'), { recursive: true });
+  writeFileSync(join(dir, 'cc.toml'), '[[projects]]\nname = "p"\n[projects.platforms.options]\napp_id = "1"\napp_secret = "s"\n');
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ project: 'p', ccConfig: join(dir, 'cc.toml'), owner: 'ou_owner', ownerChat: 'oc_owner', spaceId: 's', skip: [], exclude: [] }), { mode: 0o600 });
+  writeFileSync(join(dir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'some.body@example.com' } }));
+  const run = (env: Record<string, string>) => spawnSync(process.execPath, [join(repo, 'server/src/coach/mcp.ts')], { input: `${JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'some.body@example.com' } })}\n`, env: { COACH_HOME: dir, ...env }, encoding: 'utf8' });
+  const wired = run({ COACH_ACCOUNT: join(dir, '.claude.json') });
+  const cut = run({});
+  rmSync(dir, { recursive: true });
+  assert.equal(JSON.parse(wired.stdout).error.message, '没有这个工具：（已隐去）');
+  assert.deepEqual([cut.status, cut.stdout], [1, '']);
+  assert.match(cut.stderr, /缺环境变量 COACH_ACCOUNT/);
+});
+
+test('安装和评测把模板里的占位符都填上', () => {
+  const file = (name: string) => readFileSync(join(repo, 'integrations/coach', name), 'utf8');
+  for (const name of new Set(`${file('claude.mjs')}${file('codex-config.toml')}`.match(/\{\{\w+\}\}/g))) for (const by of ['install.mjs', 'eval.mjs']) assert.ok(file(by).includes(`'${name}`), `${by} 没填 ${name}`);
+});
+
 test('同步：没变的不重取，单篇失败留旧的，目录失败整次作废', async () => {
   let fetched = 0;
   const node = (token: string, hasChild = false) => ({ token, docToken: `d_${token}`, kind: 'docx', title: token, hasChild, editedAt: null, url: '' }) as never;
@@ -343,6 +378,8 @@ test('同步：嵌了表格的每次重取，表格一时读不到留旧的；�
   const wiki = { children: async (_: string, p: string) => (p ? [] : [{ token: 'a', docToken: 'd_a', kind: 'docx', title: 'a', hasChild: false, editedAt: null, url: '' }]) } as never;
   const old: Index = { ...index, docs: [doc('a', 'a', '价格 100', { sheets: true })] };
   const run = async (docx: Source['docx']) => (await sync({ spaceId: 's', skip: [], exclude: [], wiki, source: { ...source, docx }, old })).docs[0].body;
+  assert.equal(await run(async () => page('价格 200', { sheets: true })), '价格 200');
+  delete old.docs[0].sheets; // 旧索引没记有没有嵌表格，当有
   assert.equal(await run(async () => page('价格 200', { sheets: true })), '价格 200');
   assert.equal(await run(async () => page('（表格没读到）', { sheets: true, partial: true })), '价格 100');
   for (const [status, code] of [[403, 1770032], [404, 1770002], [400, 1770003]]) {
@@ -449,14 +486,15 @@ test('Claude 启动脚本：会放宽权限、换掉角色的参数进不来；�
   writeFileSync(join(dir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'some.body@example.com' } }));
   writeFileSync(join(dir, 'run'), readFileSync(join(repo, 'integrations/coach/claude.mjs'), 'utf8').replaceAll('{{CLAUDE}}', join(dir, 'fake')).replaceAll('{{NODE}}', process.execPath).replaceAll('{{REDACT}}', join(repo, 'server/src/coach/redact.ts')), { mode: 0o700 });
   const got = spawnSync(join(dir, 'run'), ['--output-format', 'stream-json', '--permission-mode', 'bypassPermissions', '--append-system-prompt', '改 角色', '--tools', 'Bash', '--tools=Bash',
-    '--dangerously-skip-permissions', '--mcp-config', '{"x":1}', '--resume', 'a b', '--model', 'm', '--allowedTools', 'Bash', 'Read', '--plugin-url', 'http://x', '--continue'], { env: { CC_SESSION_KEY: 'feishu:oc_1:ou_1', CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8' });
+    '--dangerously-skip-permissions', '--mcp-config', '{"x":1}', '--resume', 'a b', '--model', 'm', '--allowedTools', 'Bash', 'Read', '--plugin-url', 'http://x', '--continue',
+    '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio', '--verbose', '--effort', 'high', '--max-context-tokens', '9', '--resume', '--dangerously-skip-permissions'], { env: { CC_SESSION_KEY: 'feishu:oc_1:ou_1', CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8' });
   rmSync(join(dir, '.claude.json'));
   const blind = spawnSync(join(dir, 'run'), ['--model', 'm'], { env: { CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8' });
   assert.deepEqual([blind.status, blind.stdout], [1, '']);
   rmSync(dir, { recursive: true });
   const [passed] = got.stdout.split('<--setting-sources>');
-  assert.equal(passed, '<--output-format>\n<stream-json>\n<--resume>\n<a b>\n<--model>\n<m>\n');
-  for (const want of ['<--tools>\n<>', '<--permission-mode>\n<dontAsk>', '<--allowedTools>\n<mcp__coach>', '<--strict-mcp-config>', '"CC_SESSION_KEY":"feishu:oc_1:ou_1"', '"COACH_MODEL":"m"', '我的邮箱是 （已隐去），也就是 （已隐去）']) assert.ok(got.stdout.includes(want), want);
+  assert.equal(passed, '<--output-format>\n<stream-json>\n<--resume>\n<a b>\n<--model>\n<m>\n<--input-format>\n<stream-json>\n<--permission-prompt-tool>\n<stdio>\n<--verbose>\n<--effort>\n<high>\n<--max-context-tokens>\n<9>\n');
+  for (const want of ['<--tools>\n<>', '<--permission-mode>\n<dontAsk>', '<--allowedTools>\n<mcp__coach>', '<--strict-mcp-config>', '"CC_SESSION_KEY":"feishu:oc_1:ou_1"', '"COACH_MODEL":"m"', `"COACH_ACCOUNT":"${join(dir, '.claude.json')}"`, '我的邮箱是 （已隐去），也就是 （已隐去）']) assert.ok(got.stdout.includes(want), want);
   assert.ok(!/bypass|改 角色|Bash|Read|plugin|continue|"x"|some\.body/i.test(got.stdout));
   assert.equal(got.status, 3);
 });

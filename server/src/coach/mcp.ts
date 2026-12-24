@@ -14,7 +14,7 @@ import { type Caller, callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { createSource, type Index, loadIndex, outline, readDoc, search, type Source } from './kb.ts';
 import { flush, type Post, postTo } from './platform.ts';
 import { ccHistory, collect, type History } from './record.ts';
-import { redactor } from './redact.ts';
+import { fromEnv } from './redact.ts';
 import { beijing } from './render.ts';
 import { KINDS, openStore, type Store } from './store.ts';
 
@@ -94,12 +94,17 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   async function remember(question: string) {
     if (!history || !caller.user) return;
     const at = new Date().toISOString();
-    who ||= await im.unionId(caller).catch(() => '');
     // 上一问已经答完的先收掉；这时还在等答案的就是这一轮，几次检索只记一条
     gather();
     const waiting = () => store.unanswered().some(w => w.id === turn);
     if (!waiting()) turn = `coach-${randomUUID()}`;
-    store.expect({ id: turn, at, question, chat: caller.chat, asker: caller.user, unionId: who, model });
+    const expect = () => store.expect({ id: turn, at, question, chat: caller.chat, asker: caller.user, unionId: who, model });
+    expect();
+    // 问飞书要一两秒，先登记再问，免得同一轮的几次检索各记一条
+    if (!who) {
+      who = await im.unionId(caller).catch(() => '');
+      if (waiting()) expect();
+    }
     if (watching) return;
     watching = true;
     try {
@@ -237,5 +242,5 @@ if (import.meta.main) {
       post: postTo(config.platform),
     },
     model: process.env.COACH_MODEL ?? '', history: ccHistory(config),
-  }), process.env.COACH_ACCOUNT ? await redactor(process.env.COACH_ACCOUNT) : undefined);
+  }), await fromEnv());
 }

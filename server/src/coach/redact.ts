@@ -2,6 +2,12 @@
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+/** 工具入口用：启动它的程序要在 COACH_ACCOUNT 里说登录信息在哪，空着表示没有要抹的。没给就是接线断了，抛错 */
+export async function fromEnv(file = process.env.COACH_ACCOUNT) {
+  if (file === undefined) throw new Error('缺环境变量 COACH_ACCOUNT，没法保证不存下登录邮箱，不启动');
+  return file ? redactor(file) : (text: string) => text;
+}
+
 /** file 是 Claude Code 的 .claude.json。它随时可能正被改写，多读几次；一直读不了就抛错，不带着没抹的内容往下走 */
 export async function redactor(file: string): Promise<(text: string) => string> {
   for (let tried = 1; ; tried++) {

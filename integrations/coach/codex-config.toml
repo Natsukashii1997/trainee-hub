@@ -24,7 +24,8 @@ skill_mcp_dependency_install = false
 [mcp_servers.coach]
 command = "{{NODE}}"
 args = ["{{HOME}}/app/coach/mcp.ts"]
-env = { COACH_HOME = "{{HOME}}" }
+# COACH_ACCOUNT 空着：没有要抹的登录邮箱。Codex 会不会把邮箱带进上下文还没查过，切回来之前要查
+env = { COACH_HOME = "{{HOME}}", COACH_ACCOUNT = "" }
 # 谁在问、在哪个会话，由 CC Connect 放在环境变量里
 env_vars = ["CC_SESSION_KEY"]
 startup_timeout_sec = 15

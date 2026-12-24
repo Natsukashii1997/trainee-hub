@@ -17,7 +17,8 @@ const FLAG = new Set(['--verbose', '--no-session-persistence']);
 const given = process.argv.slice(2);
 const args = [];
 for (let i = 0; i < given.length; i++) {
-  if (VALUE.has(given[i])) args.push(given[i], given[++i] ?? '');
+  // 值不会以 -- 开头，那是缺了值、后面跟着另一个参数
+  if (VALUE.has(given[i]) && given[i + 1]?.startsWith('--') === false) args.push(given[i], given[++i]);
   else if (FLAG.has(given[i])) args.push(given[i]);
 }
 
