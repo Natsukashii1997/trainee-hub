@@ -11,6 +11,18 @@ export const postTo = ({ url, key }: { url: string; key: string }): Post => {
   return (path, body) => api('POST', path, body);
 };
 
+/** 反馈对应的问答不在网站上（接网站之前记的、密钥换过名字）：先把那一问补上，再发反馈 */
+async function deliver(store: Store, post: Post, path: string, body: Record<string, unknown>) {
+  try {
+    await post(path, body);
+  } catch (e) {
+    const qa = path === '/qa/feedback' && (e as { status?: number }).status === 404 && store.answer(String(body.externalId));
+    if (!qa) throw e;
+    await post('/qa', qa);
+    await post(path, body);
+  }
+}
+
 /** 按先后发，返回最后一次没发成的原因。连不上、密钥停用时后面的也不用试；只是某一条没发成就先跳过，不挡后面的，同一问的反馈跟着它等 */
 export async function flush(store: Store, post: Post): Promise<string> {
   const held = new Set<unknown>();
@@ -18,7 +30,7 @@ export async function flush(store: Store, post: Post): Promise<string> {
   for (const m of store.outbox()) {
     if (held.has(m.body.externalId)) continue;
     try {
-      await post(m.path, m.body);
+      await deliver(store, post, m.path, m.body);
       store.sent(m.id);
     } catch (e) {
       const { message, status = 0 } = e as Error & { status?: number };
@@ -37,22 +49,24 @@ export interface CatchUp { store: Store; collect: () => void; post: Post | null;
  */
 export async function catchUp({ store, collect, post, tell, now = new Date() }: CatchUp): Promise<Record<string, unknown>> {
   const log: Record<string, unknown> = {};
-  try {
-    collect();
-  } catch (e) {
-    log.collect = (e as Error).message;
-  }
-  if (!post) return log;
-  const why = await flush(store, post);
-  const { unsent, since } = store.backlog();
-  Object.assign(log, { unsent, ...(why && { why }) });
-  const today = `unsent:${beijing(now.toISOString()).slice(0, 10)}`;
-  if (!since || now.getTime() - Date.parse(since) < 86_400_000 || store.noticed(today)) return log;
-  try {
-    await tell(`有 ${unsent} 条问答还没写进网站，最早的一条已经超过一天。原因：${why || '没有返回原因'}。内容都在这台电脑上，没有丢，会一直自动补到写进去为止。`, today);
-    store.notice(today);
-  } catch (e) {
-    log.tell = (e as Error).message;
-  }
+  const step = async (name: string, run: () => unknown) => {
+    try {
+      await run();
+    } catch (e) {
+      log[name] = (e as Error).message;
+    }
+  };
+  await step('collect', collect);
+  if (post) await step('flush', async () => {
+    const why = await flush(store, post);
+    const { unsent, since } = store.backlog();
+    Object.assign(log, { unsent, ...(why && { why }) });
+    const today = `unsent:${beijing(now.toISOString()).slice(0, 10)}`;
+    if (!since || now.getTime() - Date.parse(since) < 86_400_000 || store.noticed(today)) return;
+    await step('tell', async () => {
+      await tell(`有 ${unsent} 条问答还没写进网站，最早的一条已经超过一天。原因：${why || '没有返回原因'}。内容都在这台电脑上，没有丢，会一直自动补到写进去为止。`, today);
+      store.notice(today);
+    });
+  });
   return log;
 }

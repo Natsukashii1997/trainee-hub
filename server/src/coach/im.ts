@@ -33,9 +33,15 @@ function wordsOf(m: Record<string, unknown>): string {
   } catch {
     return '';
   }
-  const texts = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(texts) : obj(v).tag === 'at' ? [] : [str(obj(v).title), str(obj(v).text), ...texts(obj(v).content ?? [])]);
+  // 带链接的字，CC Connect 写成 [字](网址)
+  const texts = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(texts) : obj(v).tag === 'at' ? [] : [str(obj(v).title), str(obj(v).text), obj(v).tag === 'a' ? str(obj(v).href) : '', ...texts(obj(v).content ?? [])]);
   return letters(texts(content).join('').replace(/@_(user_\d+|all)/g, ''));
 }
+
+/** 去掉「@名字」：正文里的 @ 谁由飞书另外给 */
+const withoutNames = (text: string, ...from: Record<string, unknown>[]) => from.flatMap(m => (Array.isArray(m.mentions) ? m.mentions : [])).map(x => str(obj(x).name)).filter(Boolean).reduce((s, n) => s.replaceAll(`@${n}`, ''), text);
+/** 飞书说消息已撤回或已删除 */
+const GONE = [230011, 230110];
 
 /** asked：正在答的那一问，见 turn.ts */
 export function createCoachIm(config: AppCredentials, asked: (caller: Caller) => Asked, get: typeof fetch = fetch): CoachIm {
@@ -43,27 +49,34 @@ export function createCoachIm(config: AppCredentials, asked: (caller: Caller) =>
   async function call(path: string, body?: Record<string, unknown>) {
     const got = await app.request(path, body);
     if (got.body.code === 0) return obj(got.body.data);
-    throw new Error(`飞书返回错误（${String(got.body.code ?? `HTTP ${got.status}`)}）`);
+    throw Object.assign(new Error(`飞书返回错误（${String(got.body.code ?? `HTTP ${got.status}`)}）`), { code: got.body.code });
   }
-  const found = (m: Record<string, unknown>, messageId: string) => ({ messageId, unionId: str(obj(m.sender).id), name: '', thread: str(m.thread_id) });
+  /** 撤回的当成空的；别的错照样抛，不能当它不存在 */
+  async function message(id: string) {
+    const { items } = await call(`/im/v1/messages/${encodeURIComponent(id)}?user_id_type=union_id`).catch((e: Error & { code?: number }): Record<string, unknown> => {
+      if (GONE.includes(Number(e.code))) return {};
+      throw e;
+    });
+    const m = obj(Array.isArray(items) ? items[0] : null);
+    return m.deleted === true ? {} : m;
+  }
   return {
     async trigger(caller) {
       const { ids, text } = caller.user ? asked(caller) : { ids: [], text: '' };
-      let quoted: Record<string, unknown> | undefined;
-      for (const id of ids) {
-        // 撤回的取不到，接着看下一条
-        const { items } = await call(`/im/v1/messages/${encodeURIComponent(id)}?user_id_type=union_id`).catch((): Record<string, unknown> => ({}));
-        const m = obj(Array.isArray(items) ? items[0] : null);
-        const words = wordsOf(m);
-        if (!words || str(m.chat_id) !== caller.chat || obj(m.sender).sender_type !== 'user') continue;
-        const names = (Array.isArray(m.mentions) ? m.mentions : []).map(x => str(obj(x).name)).filter(Boolean);
-        const said = letters(names.reduce((s, n) => s.replaceAll(`@${n}`, ''), text));
-        if (said === words) return found(m, id);
-        // 引用别的消息来问时，前面多一段被引用的内容。先不急着认，后面有一字不差的以它为准
-        if (said.endsWith(words)) quoted ??= { ...m, message_id: id };
+      const mine = (await Promise.all(ids.map(async id => ({ id, m: await message(id) })))).map(x => ({ ...x, words: wordsOf(x.m) }))
+        .filter(({ m, words }) => words && str(m.chat_id) === caller.chat && obj(m.sender).sender_type === 'user');
+      let hits = mine.filter(({ m, words }) => letters(withoutNames(text, m)) === words);
+      if (!hits.length) {
+        // 引用别的消息来问时，前面多一段被引用的内容：结尾要对得上，被引用的那条也要对得上
+        const quoting = mine.filter(({ m, words }) => str(m.parent_id) && letters(withoutNames(text, m)).endsWith(words));
+        const parents = await Promise.all(quoting.map(({ m }) => message(str(m.parent_id))));
+        // 被引用的是卡片、图片就没法比，只有一条可选时才认
+        hits = quoting.filter(({ m }, i) => (wordsOf(parents[i]) ? letters(withoutNames(text, m, parents[i])).includes(wordsOf(parents[i])) : quoting.length === 1));
       }
-      if (!quoted) throw new Error('认不出触发这一轮的飞书消息');
-      return found(quoted, str(quoted.message_id));
+      // 同一句话连发几遍，挂在哪条都一样，取最新的；内容、引用、话题有一样不同就分不清，不猜
+      if (new Set(hits.map(({ m }) => JSON.stringify([obj(m.body).content, m.parent_id, m.thread_id]))).size !== 1) throw new Error('认不出触发这一轮的飞书消息');
+      const { id, m } = hits[0];
+      return { messageId: id, unionId: str(obj(m.sender).id), name: '', thread: str(m.thread_id) };
     },
     async reply(messageId, text, key) {
       await call(`/im/v1/messages/${encodeURIComponent(messageId)}/reply`, { msg_type: 'text', content: JSON.stringify({ text }), uuid: key.slice(0, 50) });

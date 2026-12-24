@@ -119,15 +119,22 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
         on conflict(external_id) do update set question = excluded.question, answer = excluded.answer, state = excluded.state, sources = excluded.sources`,
       n.externalId, at(), n.question, n.answer, n.state, JSON.stringify(n.sources), n.chat, n.asker);
     },
-    /** 要记、但还没答完的；一天没等到答案就不要了 */
+    /** 网站上要补这一问时用 */
+    answer(externalId: string) {
+      const r = one('select * from qa where external_id = ?', externalId);
+      return r && { externalId, question: String(r.question), answer: String(r.answer), sources: JSON.parse(String(r.sources)) as unknown, askerOpenId: String(r.asker), askedAt: String(r.at) };
+    },
+    answeredWith: (text: string) => Boolean(one('select 1 from qa where answer = ?', text)),
+    /** 要记、但还没答完的 */
     expect(w: Waiting) {
       run('insert or replace into pending (id, at, question, chat, asker, union_id, model) values (?,?,?,?,?,?,?)', w.id, w.at, w.question, w.chat, w.asker, w.unionId, w.model);
     },
     unanswered(): Waiting[] {
-      run('delete from pending where at < ?', new Date(now().getTime() - 86_400_000).toISOString());
       return all('select * from pending order by at').map(r => ({ id: String(r.id), at: String(r.at), question: String(r.question), chat: String(r.chat), asker: String(r.asker), unionId: String(r.union_id), model: String(r.model) }));
     },
     answered(id: string) { run('delete from pending where id = ?', id); },
+    /** 一天没等到答案就不要了；先收过一遍再清 */
+    expire() { run('delete from pending where at < ?', new Date(now().getTime() - 86_400_000).toISOString()); },
     /** said 是他最近收到的那条回复：和最近一条记录对不上，说明那一条没进记录，不把反馈算到更早的头上 */
     feedback(chat: string, asker: string, useful: boolean, said: string) {
       const last = one('select id, external_id, answer from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);

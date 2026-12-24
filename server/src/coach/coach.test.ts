@@ -10,7 +10,7 @@ import { callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { chunks, createSource, type Doc, type Index, outline, readDoc, search, type Source, statusOf, sync } from './kb.ts';
 import { createCoach, skillsIn } from './mcp.ts';
 import { catchUp, flush } from './platform.ts';
-import { ccHistory, type History, readAnswer } from './record.ts';
+import { ccHistory, collect, type History, readAnswer } from './record.ts';
 import { redactor } from './redact.ts';
 import { createApi } from '../v4/mcp.ts';
 import { plain, renderBlocks, renderGrid, renderRecords } from './render.ts';
@@ -185,6 +185,7 @@ function talk() {
     },
     asking: () => undefined,
     last: () => said.findLast(e => e.mine)?.text ?? '',
+    replies: () => said.filter(e => e.mine).map(e => e.text),
   };
   return { history, ask: (text: string) => said.push({ mine: false, text, at: Date.now() }), reply: (text: string) => said.push({ mine: true, text, at: Date.now() + 1 }) };
 }
@@ -560,6 +561,7 @@ test('触发消息要和这一问的原文对得上：排队、命令、撤回�
     om_at: from(text('@_user_1 @_user_2 说的对吗'), { mentions: [{ key: '@_user_1', name: '机械邪龙兽' }, { key: '@_user_2', name: '张三' }] }),
     om_post: from(JSON.stringify({ title: '求助', content: [[{ tag: 'at', user_name: '机械邪龙兽' }, { tag: 'text', text: '这段怎么改' }], [{ tag: 'img' }, { tag: 'text', text: '第二行' }]] })),
     om_image: from(JSON.stringify({ image_key: 'k' })),
+    om_quote: from(text('那开课后呢'), { parent_id: 'om_1' }),
     om_wrong_chat: from(text('稳Pass 能退吗？'), { chat_id: 'oc_2' }),
     om_bot: from(text('稳Pass 能退吗？'), { sender: { sender_type: 'app', id: 'cli' } }),
   };
@@ -574,9 +576,92 @@ test('触发消息要和这一问的原文对得上：排队、命令、撤回�
   assert.equal((await who('那 开课后呢', 'om_2', 'om_1')).messageId, 'om_2');
   assert.equal((await who('@张三 说的对吗', 'om_at')).messageId, 'om_at');
   assert.equal((await who('求助\n这段怎么改\n第二行', 'om_post')).messageId, 'om_post');
-  assert.equal((await who('[引用] 稳Pass 课程服务协议\n那开课后呢', 'om_1', 'om_2')).messageId, 'om_2');
+  assert.equal((await who('[Quoted message from 甲]:\n稳Pass 能退吗？\n\n那开课后呢', 'om_2', 'om_quote', 'om_1')).messageId, 'om_quote');
   for (const [asked, ...ids] of [['定时任务问的', 'om_1', 'om_2'], ['稳Pass 能退吗？', 'om_wrong_chat', 'om_bot', 'om_gone'], ['稳Pass 能退吗？'], ['', 'om_image']]) await assert.rejects(who(asked, ...ids), /认不出/, asked);
   await assert.rejects(createCoachIm({ appId: 'a', appSecret: 's' }, () => ({ ids: ['om_1'], text: '稳Pass 能退吗？' }), get).trigger({ chat: 'oc_1', user: '' }), /认不出/);
+});
+
+test('连着引用几条都回一样的话，认被引用的那条；分不清、或者飞书没答上来，就抛错不猜', async () => {
+  const from = (t: string, more = {}) => ({ chat_id: 'oc_1', sender: { sender_type: 'user', id: 'on_1' }, body: { content: JSON.stringify({ text: t }) }, ...more });
+  const messages: Record<string, unknown> = {
+    om_a: from('甲写的 @_user_1 提示词', { mentions: [{ name: '张三' }] }), om_b: from('乙写的提示词'),
+    om_ra: from('收录', { parent_id: 'om_a' }), om_rb: from('收录', { parent_id: 'om_b' }), om_ra2: from('收录', { parent_id: 'om_a' }),
+    om_card: from('', { body: { content: JSON.stringify({ elements: [] }) } }), om_rcard: from('为什么', { parent_id: 'om_card' }), om_rcard2: from('为什么', { parent_id: 'om_gone' }), om_rcard3: from('收录', { parent_id: 'om_card' }),
+    om_cpp: from('C++ 怎么学'), om_c: from('C 怎么学'), om_twice: from('C 怎么学'),
+    om_deleted: from('C 怎么学', { deleted: true }), om_this: from('这个'), om_link: { ...from(''), body: { content: JSON.stringify({ content: [[{ tag: 'text', text: '看看' }, { tag: 'a', text: '这篇', href: 'https://x/a' }]] }) } },
+  };
+  const get = (async (url: string) => {
+    const id = /messages\/(\w+)\?/.exec(url)?.[1];
+    if (id === 'om_down') throw new Error('连不上飞书');
+    return new Response(JSON.stringify(id && !messages[id] ? { code: id === 'om_denied' ? 99991672 : 230110 } : { code: 0, tenant_access_token: 't', expire: 7200, data: { items: [messages[id ?? '']] } }));
+  }) as unknown as typeof fetch;
+  const who = async (asked: string, ...ids: string[]) => (await createCoachIm({ appId: 'a', appSecret: 's' }, () => ({ ids, text: asked }), get).trigger({ chat: 'oc_1', user: 'ou_1' })).messageId;
+  const quote = (body: string, said: string) => `[Quoted message from 某人]:\n${body}\n\n${said}`;
+  assert.equal(await who(quote('甲写的 @张三 提示词', '收录'), 'om_rb', 'om_ra'), 'om_ra');
+  assert.equal(await who(quote('乙写的提示词', '收录'), 'om_rb', 'om_ra'), 'om_rb');
+  assert.equal(await who(quote('甲写的 @张三 提示词', '收录'), 'om_ra2', 'om_rb', 'om_ra'), 'om_ra2', '引用同一条、说同一句，取最新的');
+  assert.equal(await who(quote('（卡片）', '为什么'), 'om_rcard', 'om_this'), 'om_rcard');
+  assert.equal(await who(quote('甲写的 @张三 提示词', '收录'), 'om_rcard3', 'om_ra'), 'om_ra', '有对得上的就不认没法比的');
+  assert.equal(await who('看看[这篇](https://x/a)', 'om_link'), 'om_link');
+  assert.equal(await who('C 怎么学', 'om_twice', 'om_c'), 'om_twice');
+  assert.equal(await who('C 怎么学', 'om_deleted', 'om_c'), 'om_c');
+  for (const [asked, ...ids] of [
+    [quote('丙写的提示词', '收录'), 'om_ra'], [quote('甲写的 @张三 提示词', '收录一下'), 'om_ra'], [quote('（卡片）', '为什么'), 'om_rcard', 'om_rcard2'], ['C++ 怎么学', 'om_cpp', 'om_c'],
+    [quote('稳Pass', '怎么理解这个'), 'om_this'], [quote('稳Pass 这个', ''), 'om_this'],
+  ]) await assert.rejects(who(asked, ...ids), /认不出/, asked);
+  await assert.rejects(who('C 怎么学', 'om_down', 'om_c'), /连不上飞书|飞书/);
+  await assert.rejects(who('C 怎么学', 'om_denied', 'om_c'), /99991672/);
+});
+
+test('没填 record 就报错让模型补，不会无声漏掉；先填了又说不该记的撤掉；复盘看得到没记的条数', async () => {
+  const { history, ask, reply } = talk();
+  const it = setup(OWNER, openStore(':memory:'), null, history);
+  ask('怎么写好 Prompt');
+  for (const [name, args] of [['kb_search', { query: '退费' }], ['skill', { name: 'ai-coaching' }], ['record', {}]] as const) await assert.rejects(it.call(name, args), /record 没填/, name);
+  await it.call('kb_search', { query: '退费', record: '上一问' });
+  reply('答一');
+  await settle();
+  ask('某人表现怎么样');
+  await it.call('kb_search', { query: '退费', record: '某人表现' });
+  await it.call('record', { record: '' });
+  assert.deepEqual(it.store.unanswered(), []);
+  reply('答二');
+  await settle();
+  const got = await it.call('review');
+  assert.deepEqual([got.answers, got.notRecorded], [[{ state: '分析建议', n: 1 }], 1]);
+});
+
+test('反馈对应的问答不在网站上：先补那一问再发反馈，不会一直卡着', async () => {
+  const store = openStore(':memory:', () => new Date('2026-12-24T02:00:00Z'));
+  store.record({ externalId: 'old', question: '问', answer: '答', state: '已确认', sources: [{ title: '甲', url: 'https://x/a' }], chat: 'oc_1', asker: 'ou_1' });
+  store.queue('/qa/feedback', { externalId: 'old', feedback: 'useful' });
+  const site = new Map<unknown, unknown>();
+  const got: [string, unknown][] = [];
+  const post = async (path: string, b: Record<string, unknown>) => {
+    if (path === '/qa/feedback' && !site.has(b.externalId)) failWith(404);
+    if (path === '/qa') site.set(b.externalId, b);
+    got.push([path, b]);
+  };
+  assert.equal(await flush(store, post), '');
+  assert.deepEqual(got, [['/qa', { externalId: 'old', question: '问', answer: '答', sources: [{ title: '甲', url: 'https://x/a' }], askerOpenId: 'ou_1', askedAt: '2026-12-24T02:00:00.000Z' }], ['/qa/feedback', { externalId: 'old', feedback: 'useful' }]]);
+  assert.equal(store.backlog().unsent, 0);
+  // 问答自己遇到 404 是接口的问题，不多发一遍
+  let tries = 0;
+  store.queue('/qa', { externalId: 'old' });
+  await flush(store, async () => { tries++; failWith(404); });
+  assert.equal(tries, 1);
+});
+
+test('停机超过一天再启动：已经答完的先收下，等不到答案的才清掉', () => {
+  let time = new Date('2026-12-24T02:00:00Z');
+  const store = openStore(':memory:', () => time);
+  const w = { at: time.toISOString(), question: '问', chat: 'oc_1', asker: 'ou_1', unionId: '', model: '' };
+  store.expect({ ...w, id: 'done' });
+  store.expect({ ...w, id: 'never', chat: 'oc_2' });
+  time = new Date('2026-12-25T03:00:00Z');
+  const history: History = { answer: chat => (chat === 'oc_1' ? '答' : ''), asking: () => undefined, last: () => '', replies: () => [] };
+  assert.equal(collect(store, history, () => index, false), 1);
+  assert.deepEqual([store.answeredWith('答'), store.unanswered()], [true, []]);
 });
 
 test('发出去的带防重编号；提醒发到指定的会话', async () => {
