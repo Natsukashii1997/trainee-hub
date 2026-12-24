@@ -220,7 +220,8 @@ describe('自动整理', () => {
     }
     await pool.query(`insert into wiki_source (title, content, added_by, status) select '第 ' || n, 'x', (select id from member where is_admin), 'done' from generate_series(1, 120) n`);
     assert.deepEqual([(await sources())[0].status, (await sources())[0].note, (await auto()).failed], ['failed', 'Claude 返回的内容不合格式', 1]);
-    await rested();
+    // 歇着的时候点再试一次，马上接着做
+    assert.ok((await auto()).restUntil);
     assert.equal((await call('admin', `/knowledge/sources/${id}/retry`, 'POST', {})).status, 200);
     assert.ok(await next());
     assert.equal((await call('admin', `/knowledge/sources/${id}/retry`, 'POST', {})).status, 409);
@@ -314,6 +315,19 @@ describe('自动整理', () => {
     assert.equal((await read(old.id)).content, content);
   });
 
+  test('英文页面、只有链接的索引页，整页换掉也不收', async () => {
+    const english = 'Install the package with npm, then run the build script before opening a pull request. Reviewers check tests and documentation first.';
+    const page1 = await save({ content: english });
+    const index = await save({ title: '索引', content: '[[甲乙]] [[丙丁]] [[戊己]]' });
+    await checked();
+    for (const [id, content] of [[page1.id, 'Meetings start on time. Write the agenda down, share notes afterwards, and assign every decision to somebody by name.'], [index.id, '[[别的]] [[另外]] [[其他]]']]) {
+      await source({ title: '怎样提问 索引' });
+      await done((await next())!, { pages: [write({ pageId: id, content })], merges: [] });
+      await pool.query(`update wiki_source set status = 'done'`);
+    }
+    assert.deepEqual([(await read(page1.id)).content, (await read(index.id)).content], [english, '[[甲乙]] [[丙丁]] [[戊己]]']);
+  });
+
   test('自查：拆出去的新页没收下、合并时把另一页的内容丢了，整次不收', async () => {
     await save({ title: '占着', publish: false });
     const a = await save({ content: long(0, 1000) });
@@ -404,6 +418,42 @@ describe('自动整理', () => {
       assert.equal((await sources()).find(s => s.fromQa)!.note, '撤成草稿：新页；还用着这条回答、AI 没有改：还有别的依据');
     });
 
+    test('撤成草稿以后又改回有用：原样放回来；退回那一步也会重新发布', async () => {
+      await ask();
+      await settled();
+      await done((await next())!, { pages: [write({ content: '先说目标，再给材料。' })], merges: [] });
+      const mark = async (feedback: string | null) => { await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback }); await settled(); await checked(); return (await next())!; };
+      await done(await mark('useless'), { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), []);
+      const task = await mark('useful');
+      assert.ok(task.prompt.includes('先说目标，再给材料。'));
+      await done(task, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), ['新页']);
+      await done(await mark('useless'), { pages: [], merges: [] });
+      const { id, version } = (await pool.query('select id, version from wiki_page')).rows[0];
+      await call('admin', `/knowledge/pages/${id}/versions`, 'POST', { version: version - 1, current: version });
+      assert.deepEqual(await titles('bob'), ['新页']);
+    });
+
+    test('有用的回答补了处理结果：照样查缩水；没用的才放宽，多来源的页面只防清空', async () => {
+      await ask();
+      await settled();
+      await done((await next())!, { pages: [write({ content: long(0, 800) })], merges: [] });
+      await checked();
+      const { id } = (await pool.query('select id from wiki_page')).rows[0];
+      const qa = (await pool.query('select id from qa_entry')).rows[0].id;
+      await call('admin', `/qa/${qa}/resolution`, 'PUT', { text: '补一句' });
+      await done((await next())!, { pages: [write({ pageId: id, content: '补一句。' })], merges: [] });
+      assert.equal((await read(id)).content.length, 800);
+      await cite(id, await source());
+      await pool.query(`update wiki_source set status = 'done'`);
+      await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
+      await settled();
+      await rested();
+      await done((await next())!, { pages: [write({ pageId: id, content: long(0, 200) })], merges: [] });
+      assert.equal((await read(id)).content.length, 200);
+    });
+
     test('没用的回答又有了处理结果：写明原来的答案是错的', async () => {
       await ask({ feedback: 'useless' });
       const { id } = (await pool.query('select id from qa_entry')).rows[0];
@@ -412,6 +462,19 @@ describe('自动整理', () => {
       const { prompt } = (await next())!;
       assert.match(prompt, /原来的答案被标成「没用」，是错的[^\n]*先说目标。\n\n处理结果：先给材料/);
       assert.ok(!prompt.includes('\n答案：先说目标'));
+    });
+
+    test('错的答案已经写进页面、处理结果也有了，AI 却没改：先撤成草稿并写明', async () => {
+      await ask();
+      await settled();
+      await done((await next())!, { pages: [write()], merges: [] });
+      await checked();
+      await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
+      await call('admin', `/qa/${(await pool.query('select id from qa_entry')).rows[0].id}/resolution`, 'PUT', { text: '先给材料' });
+      await settled();
+      await done((await next())!, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), []);
+      assert.equal((await sources())[0].note, '撤成草稿：新页');
     });
 
     test('机器人搜得到页面正文', async () => {

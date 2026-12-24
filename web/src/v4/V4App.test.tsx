@@ -986,7 +986,7 @@ describe('知识库', () => {
     expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
   });
 
-  const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, failed: 0, stuck: [], problem: '', log: [], ...over });
+  const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, failed: 0, stuck: [], restUntil: null, problem: '', log: [], ...over });
   const source = (over: Partial<WikiSource> = {}): WikiSource => ({ id: 's1', title: '提问笔记', url: '', size: 12, createdAt: at, status: 'waiting', note: '', fromQa: false, pages: [], ...over });
 
   test('加原料：存下来就自动排队，不用点整理也不用确认；能看到进度和用在哪几页', async () => {
@@ -1041,6 +1041,13 @@ describe('知识库', () => {
     expect(await screen.findByText(/^已暂停，2 页等着自查。/)).toBeTruthy();
     expect(sent('PUT', '/knowledge/auto').map(c => c.body)).toEqual([{ paused: true }]);
     expect(screen.getByRole('button', { name: '继续' })).toBeTruthy();
+  });
+
+  test('歇着的时候写明歇到几点', async () => {
+    me = ZHOU;
+    wiki(c => (c.path === '/knowledge/sources' ? { body: { sources: [source()] } } : c.path === '/knowledge/auto' ? { body: auto({ waiting: 1, restUntil: '2026-12-24T07:30:00Z' }) } : undefined));
+    open('/v4/knowledge/add');
+    expect(await screen.findByText('连着三次没做成，歇到 12.24 15:30 再接着做：1 份原料等着整理。')).toBeTruthy();
   });
 
   test('历史版本只给管理者，能恢复；并掉的页面自动转到留下的那一页', async () => {

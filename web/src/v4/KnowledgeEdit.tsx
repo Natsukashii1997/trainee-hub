@@ -96,6 +96,7 @@ function progressText(a: WikiAuto): string {
   const left = [a.waiting > 0 && `${a.waiting} 份原料等着整理`, a.toCheck > 0 && `${a.toCheck} 页等着自查`].filter(Boolean).join('，');
   if (a.paused) return `已暂停${left ? `，${left}` : ''}。${failed}`;
   if (a.problem) return `${a.problem}，恢复后会接着做${left ? `：${left}` : ''}。${failed}`;
+  if (a.restUntil && !a.running) return `连着三次没做成，歇到 ${fmtDateTime(a.restUntil)} 再接着做${left ? `：${left}` : ''}。${failed}`;
   if (!a.running && !left && failed) return failed;
   return `${a.running ? '正在处理' : left ? '排队中' : '都处理完了'}${left ? `，${left}` : ''}。${failed}`;
 }

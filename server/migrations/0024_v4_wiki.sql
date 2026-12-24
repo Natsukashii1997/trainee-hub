@@ -31,6 +31,8 @@ create table wiki_page (
   summary      text not null default '' check (length(summary) <= 200),
   content      text not null check (length(content) between 1 and 40000),
   status       text not null default 'draft' check (status in ('draft', 'published', 'merged')),
+  -- 依据被标成「没用」、AI 自动撤成草稿的；依据又能用了会放回来
+  withdrawn    boolean not null default false,
   -- 并进了哪一页：旧地址和 [[旧标题]] 都转到那一页
   merged_into  text references wiki_page (id),
   version      integer not null default 1,
@@ -44,7 +46,8 @@ create table wiki_page (
   check_note   text not null default '' check (length(check_note) <= 300),
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
-  check ((status = 'merged') = (merged_into is not null))
+  check ((status = 'merged') = (merged_into is not null)),
+  check (not withdrawn or status = 'draft')
 );
 -- 页面之间用 [[标题]] 互相链接，所以标题不能重复
 create unique index wiki_page_title_idx on wiki_page (lower(title));

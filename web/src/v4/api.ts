@@ -227,7 +227,7 @@ export type WikiAction = 'create' | 'edit' | 'merge' | 'restore';
 /** by 为空是 AI 存的 */
 export interface WikiVersion { version: number; title: string; action: WikiAction; why: string; at: string; by: string | null }
 /** 自动整理的进度；problem 不为空是 AI 现在用不了；log 是最近 20 次变动，into 是并进了哪一页 */
-export interface WikiAuto { paused: boolean; waiting: number; running: boolean; toCheck: number; failed: number; problem: string; /** 自查没做成的页面 */ stuck: { id: string; title: string; note: string }[]; log: (WikiVersion & { pageId: string; canUndo: boolean; into: string | null })[] }
+export interface WikiAuto { paused: boolean; waiting: number; running: boolean; toCheck: number; failed: number; problem: string; /** 自查没做成的页面 */ stuck: { id: string; title: string; note: string }[]; /** 连着三次没做成，歇到什么时候 */ restUntil: string | null; log: (WikiVersion & { pageId: string; canUndo: boolean; into: string | null })[] }
 export const fetchKnowledge = (filter: { q: string; topic: string; status: string }, offset: number): Promise<Page<KnowledgeCard>> =>
   json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
 export const fetchTopics = () => json<{ topics: { name: string; count: number }[] }>('/knowledge/topics').then(r => r.topics);

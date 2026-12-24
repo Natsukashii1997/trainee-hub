@@ -77,7 +77,7 @@ const listVersions = async (pool: pg.Pool, id: string) =>
     `select v.version, v.title, v.action, v.why, v.created_at as at, m.name as by, v.version = p.version as current
        from wiki_page_version v join wiki_page p on p.id = v.page_id left join member m on m.id = v.saved_by where v.page_id = $1 order by v.version desc limit 100`, [id])).rows;
 
-/** 恢复到旧的一版：存成新的一版，中间的都还在。恢复后算已经自查过，AI 不会马上又改回去 */
+/** 恢复到旧的一版：存成新的一版，中间的都还在。并掉的、自动撤成草稿的一恢复就重新发布。恢复后算已经自查过，AI 不会马上又改回去 */
 async function restore(pool: pg.Pool, m: Member, id: string, b: Body) {
   if (typeof b.version !== 'number' || !Number.isInteger(b.version)) throw bad('要写明恢复到哪一版');
   if (typeof b.current !== 'number') throw bad('要写明现在是哪一版');
@@ -88,7 +88,7 @@ async function restore(pool: pg.Pool, m: Member, id: string, b: Body) {
       if (old.version !== b.current) throw new ApiError(409, '这一页刚被改过，请刷新再看要不要恢复');
       const { rows: [now] } = await c.query<{ title: string }>(
         `update wiki_page p set title = v.title, topic = v.topic, summary = v.summary, content = v.content, version = p.version + 1, checked_version = p.version + 1, checked_at = now(), updated_at = now(),
-                status = case when p.status = 'merged' then 'published' else p.status end, merged_into = null
+                status = case when p.status = 'merged' or p.withdrawn then 'published' else p.status end, merged_into = null, withdrawn = false
            from wiki_page_version v where p.id = $1 and v.page_id = p.id and v.version = $2 returning p.title`, [id, b.version]);
       if (!now) throw new ApiError(404, '没有这一版');
       await keepVersion(c, id, { action: 'restore', why: `恢复到第 ${b.version} 版`, member: m.id });
@@ -114,7 +114,7 @@ async function savePage(pool: pg.Pool, m: Member, b: Body, id: string | null): P
       if (old?.status === 'merged') throw new ApiError(409, '这一页已经并到别的页面，要改请先恢复它');
       const { rows } = id
         ? await c.query<{ id: string; version: number }>(
-          `update wiki_page set title = $1, topic = $2, summary = $3, content = $4, status = $5, version = version + 1, updated_at = now() where id = $6 and version = $7 returning id, version`,
+          `update wiki_page set title = $1, topic = $2, summary = $3, content = $4, status = $5, withdrawn = false, version = version + 1, updated_at = now() where id = $6 and version = $7 returning id, version`,
           [...values, status, id, typeof b.version === 'number' ? b.version : 0])
         : await c.query<{ id: string; version: number }>('insert into wiki_page (title, topic, summary, content, status) values ($1, $2, $3, $4, $5) returning id, version', [...values, status]);
       if (!rows[0]) throw new ApiError(409, '这一页刚被改过，请重新打开再改');
@@ -190,6 +190,8 @@ export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, 
       needAdmin(member);
       const done = await pool.query(`update wiki_source set status = 'waiting', score = 0, next_at = now(), note = '' where id = $1 and status = 'failed'`, [retry[1]]);
       if (!done.rowCount) throw new ApiError(409, '这份原料没有失败，不用重试');
+      // 正在歇着的也马上接着做
+      await pool.query(`update ai_setting set updated_at = now() where feature = 'wiki'`);
       send(res, 200, { ok: true });
     } else if (pathname === '/api/v4/knowledge/auto') {
       needAdmin(member);
