@@ -1,4 +1,4 @@
-// 飞书消息接口，给亚古兽的收录工具用（PRD v4.0 第 5.6 节，issue #136），用亚古兽自己的应用身份。
+// 飞书消息接口，给飞书机器人（机械邪龙兽）的收录工具用（PRD v4.0 第 5.6 节，issue #136），用机器人自己的应用身份。
 // 接口依据飞书开放平台文档（2026-12-22 读取）：
 //   取消息   GET  /open-apis/im/v1/messages/:message_id（群消息还要 im:message.group_msg；机器人不在群里返回 230002）
 //   历史消息 GET  /open-apis/im/v1/messages?container_id_type=chat|thread（一页最多 50；发送人只给 open_id；话题里的回复要按 thread 查）
@@ -9,7 +9,7 @@ import { type AppCredentials, createFeishuApp, obj, str } from './feishuApp.ts';
 /** message 是给人看的中文，不含令牌和消息内容 */
 export class ImError extends Error {}
 const REASONS: Record<number, string> = {
-  230002: '亚古兽不在这个群里', 232011: '亚古兽不在这个群里', 99991672: '亚古兽的飞书应用没开这个接口的权限',
+  230002: '机械邪龙兽不在这个群里', 232011: '机械邪龙兽不在这个群里', 99991672: '机械邪龙兽的飞书应用没开这个接口的权限',
 };
 /** 群成员最多翻这么多页（一万人），免得翻页标记出错时停不下来 */
 const MAX_PAGES = 100;
@@ -17,7 +17,7 @@ const MAX_PAGES = 100;
 /** 被引用的那条消息；senderId 是 union_id */
 export interface Quoted { chatId: string; senderId: string }
 export interface ImClient {
-  /** 确认 messageId 就是提问人正在说的那条：之后他又发过、或别人又找过亚古兽，就抛错。threadId 是提问时所在的话题，不在话题里就留空 */
+  /** 确认 messageId 就是提问人正在说的那条：之后他又发过、或别人又找过机器人，就抛错。threadId 是提问时所在的话题，不在话题里就留空 */
   assertLatest(messageId: string, threadId: string): Promise<void>;
   /** messageId 引用的是哪条；同时做上面的确认 */
   quoted(messageId: string, threadId: string): Promise<Quoted>;
@@ -41,7 +41,7 @@ export function createImClient(config: AppCredentials, get: typeof fetch = fetch
     return obj(Array.isArray(items) ? items[0] : null);
   }
   /**
-   * 取提问的那条，并确认它是最新的。亚古兽忙着答上一条时又来的消息，Hermes 会接着处理，
+   * 取提问的那条，并确认它是最新的。机器人忙着答上一条时又来的消息，Hermes 会接着处理，
    * 但会话信息（发送人、消息编号）还是上一条的（#136 审查跑出来的）；照着写就会记到别人头上、盖掉上一条。
    * Hermes 那边没有可靠的信号，所以直接问飞书：后面有新消息就不写。宁可多问一次，不写错。
    */
