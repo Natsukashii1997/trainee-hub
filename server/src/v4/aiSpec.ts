@@ -6,7 +6,8 @@ export const obj = (v: unknown): Body => (v && typeof v === 'object' && !Array.i
 export const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 export const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
-export interface Spec { input(b: Body): Body; prompt(input: Body, tags: string[]): string; schema: unknown; check(out: Body, input: Body, tags: string[]): Body | null }
+export interface Spec { input(b: Body): Body; prompt(input: Body, tags: string[]): string; schema: unknown; /** 没通过返回 null；说得清为什么的返回 { refuse } */
+  check(out: Body, input: Body, tags: string[]): Body | null }
 export const closed = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 /** 标签带随机编号：资料里自己写一个结束标签，也跳不出去 */
 export const data = (label: string, value: string) => {
