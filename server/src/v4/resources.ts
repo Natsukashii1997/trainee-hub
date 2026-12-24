@@ -226,13 +226,13 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
   };
 }
 
-/** 从飞书收录来的：原消息、哪个 Agent 提取的、谁什么时候确认的；不是收录来的给 null */
+/** 从飞书收录来的：原消息、哪个 Agent 提取的、谁什么时候确认的；不是收录来的、本人在飞书里直接上传的给 null */
 async function collectedOf(pool: pg.Pool, id: string) {
   const { rows } = await pool.query(
     `select c.message_url as "messageUrl", c.agent_name as agent, c.model, m.name as by, c.decided_at as at,
             r.author_feishu_id is not null as "ofOthers"
        from capture c join member m on m.id = c.collector_id join resource r on r.id = c.resource_id
-      where c.resource_id = $1 and c.target_id is distinct from c.resource_id limit 1`,
+      where c.resource_id = $1 and c.target_id is distinct from c.resource_id and not c.direct limit 1`,
     [id],
   );
   return rows[0] ?? null;
@@ -332,8 +332,8 @@ export async function addVersion(pool: pg.Pool, m: Member, id: string, v: Versio
   return { no };
 }
 
-/** 从飞书收录时新建的（不是收藏已有的）：介绍和样例的要求比自己上传的严 */
-const FROM_CAPTURE = 'exists (select 1 from capture c where c.resource_id = $1 and c.target_id is distinct from c.resource_id)';
+/** 从飞书收录时新建的（不是收藏已有的，也不是本人在飞书里直接上传的）：介绍和样例的要求比自己上传的严 */
+const FROM_CAPTURE = 'exists (select 1 from capture c where c.resource_id = $1 and c.target_id is distinct from c.resource_id and not c.direct)';
 
 export async function editResource(pool: pg.Pool, m: Member, id: string, info: ResourceInput) {
   await tx(pool, async c => {
@@ -355,30 +355,32 @@ export async function editResource(pool: pg.Pool, m: Member, id: string, info: R
 const STATUS_TEXT: Record<string, string> = { draft: '草稿', published: '已上架', unpublished: '已下架' };
 
 export async function changeStatus(pool: pg.Pool, m: Member, id: string, action: 'publish' | 'unpublish' | 'restore', reason = '') {
-  await tx(pool, async c => {
-    const r = await lockVisible(c, id, m);
-    const from = { publish: 'draft', unpublish: 'published', restore: 'unpublished' }[action];
-    if (action === 'publish' && r.owner_id !== m.id) throw new ApiError(403, '只有所有者能上架');
-    if (action === 'restore' && r.withdrawn_by_author && !r.by_me) throw new ApiError(403, '这是原作者撤下的，只有原作者能恢复');
-    // 原作者能撤下别人收录的，但管理者、所有者下架的他不能恢复
-    const byAuthor = r.by_me && (action === 'unpublish' || r.withdrawn_by_author);
-    if (action !== 'publish' && r.owner_id !== m.id && !m.isAdmin && !byAuthor) throw new ApiError(403, '只有所有者或管理者能下架、恢复');
-    if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
-    if (action === 'publish') {
-      // 自己上传的，效果样例选填（2026-12-24 的新上传页没有这一项，#158）；从飞书收录来的 Prompt 还是要有
-      const { rows } = await c.query<{ lacking: boolean }>(
-        `select ${FROM_CAPTURE}
-           and trim(v.example_output) = '' and v.example_image is null and v.image_from is null as lacking from resource_version v where v.id = $2`, [id, r.current_version_id]);
-      if (rows[0]?.lacking) throw new ApiError(409, '收录的内容上架前要有效果样例（输出的文字或截图）');
-      await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
-    } else if (action === 'unpublish') {
-      await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now(), withdrawn_by_author = $2 where id = $1`, [id, r.by_me]);
-    } else {
-      await c.query(`update resource set status = 'published', unpublished_at = null, updated_at = now(), withdrawn_by_author = false where id = $1`, [id]);
-    }
-    await event(c, id, m.id, action, reason);
-  });
+  await tx(pool, c => changeStatusIn(c, m, id, action, reason));
   return getResource(pool, m, id);
+}
+
+export async function changeStatusIn(c: pg.PoolClient, m: Member, id: string, action: 'publish' | 'unpublish' | 'restore', reason = '') {
+  const r = await lockVisible(c, id, m);
+  const from = { publish: 'draft', unpublish: 'published', restore: 'unpublished' }[action];
+  if (action === 'publish' && r.owner_id !== m.id) throw new ApiError(403, '只有所有者能上架');
+  if (action === 'restore' && r.withdrawn_by_author && !r.by_me) throw new ApiError(403, '这是原作者撤下的，只有原作者能恢复');
+  // 原作者能撤下别人收录的，但管理者、所有者下架的他不能恢复
+  const byAuthor = r.by_me && (action === 'unpublish' || r.withdrawn_by_author);
+  if (action !== 'publish' && r.owner_id !== m.id && !m.isAdmin && !byAuthor) throw new ApiError(403, '只有所有者或管理者能下架、恢复');
+  if (r.status !== from) throw new ApiError(409, `资源现在是「${STATUS_TEXT[r.status]}」，不能这样操作`);
+  if (action === 'publish') {
+    // 自己上传的，效果样例选填（2026-12-24 的新上传页没有这一项，#158）；从飞书收录来的 Prompt 还是要有
+    const { rows } = await c.query<{ lacking: boolean }>(
+      `select ${FROM_CAPTURE}
+         and trim(v.example_output) = '' and v.example_image is null and v.image_from is null as lacking from resource_version v where v.id = $2`, [id, r.current_version_id]);
+    if (rows[0]?.lacking) throw new ApiError(409, '收录的内容上架前要有效果样例（输出的文字或截图）');
+    await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
+  } else if (action === 'unpublish') {
+    await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now(), withdrawn_by_author = $2 where id = $1`, [id, r.by_me]);
+  } else {
+    await c.query(`update resource set status = 'published', unpublished_at = null, updated_at = now(), withdrawn_by_author = false where id = $1`, [id]);
+  }
+  await event(c, id, m.id, action, reason);
 }
 
 /** 取用：在同一个事务里锁行、判可见、读当前版本、写取用记录，返回的正文和记录的版本一定一致 */

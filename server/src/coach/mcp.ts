@@ -1,13 +1,13 @@
 // 机械邪龙兽-Coach 的工具（MCP，stdio，一行一条 JSON-RPC），issue #160。接入说明：docs/机械邪龙兽接入.md。
 // 机器人的终端、写文件、联网都关掉了，它能碰到的东西只有这里列出来的。
 // 谁在问只看 CC Connect 给的会话标识，不看模型说的。负责人的工具只在他本人的私聊里出现，别人那里列不出来，硬调也会被拒。
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { obj, str as raw } from '../v4/feishuApp.ts';
-import { createImClient } from '../v4/feishuIm.ts';
+import { chatUrl, createImClient } from '../v4/feishuIm.ts';
 import { createMcp, TOOLS as PLATFORM_TOOLS } from '../v4/mcp.ts';
 import { type CoachConfig, credentialsOf, loadConfig } from './config.ts';
 import { type Caller, callerOf, type CoachIm, createCoachIm } from './im.ts';
@@ -20,6 +20,8 @@ import { KINDS, openStore, type Store } from './store.ts';
 import { ccTurn } from './turn.ts';
 
 type Obj = Record<string, unknown>;
+/** 引用别的消息来说话时，CC Connect 在前面加的那段 */
+const QUOTING = /^\s*(\[Quoted message|--- Reply chain)/;
 type Handle = (msg: Obj) => Promise<{ result: unknown } | { error: { code: number; message: string } } | null>;
 interface Tool { name: string; description: string; inputSchema: Obj; owner?: boolean; readOnly?: boolean }
 
@@ -78,7 +80,22 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
     { name: 'improvement_set', owner: true, description: '负责人审过一条改进建议后改状态。', inputSchema: schema({ id: { type: 'integer', description: '建议编号' }, status: S('结果', { enum: ['已采纳', '不采纳', '已完成'] }) }, ['id', 'status']) },
     { name: 'review', owner: true, readOnly: true, description: '负责人要复盘时用：这段时间的问答、反馈、重复问题、改进建议和最近一次评测。notRecorded 是没进问答记录的回答条数，闲聊、测试也算在里面。', inputSchema: schema({ days: { type: 'integer', description: '看最近几天，默认 7' } }) },
   ];
-  const extra = platform ? PLATFORM_TOOLS.filter(t => t.name === 'capture' || t.name === 'search').map((t): Tool => (t.name === 'search' ? { ...t, name: 'platform_search', readOnly: true } : t)) : [];
+  const tags = (() => {
+    try {
+      return strings(JSON.parse(store.meta('tags') || '[]'), 30);
+    } catch {
+      return [];
+    }
+  })();
+  const UPLOAD: Tool = {
+    name: 'upload_prompt',
+    description: '把提问人自己的一份 Prompt 直接上架到管培生平台，署他的名字，所有同事都看得到。他说「上传这个 prompt：……」「把刚才那版发到网站」时用，不用他引用消息，也不用再确认；没说要上传就不用。引用别人的消息、或内容是别人写的，用 capture。',
+    inputSchema: schema({
+      content: S('Prompt 正文，从对话里一字不差地抄，不改写、不补充；去掉「上传这个 prompt：」这类不属于正文的话'), title: S('标题，说清拿它做什么，20 字以内'), summary: S('一句话介绍：什么时候用、能得到什么，60 字以内'),
+      tags: { type: 'array', items: { type: 'string', ...(tags.length && { enum: tags }) }, description: '最贴切的 1 到 3 个用途标签，最贴切的放第一个' },
+    }, ['content', 'title', 'summary', 'tags']),
+  };
+  const extra = !platform ? [] : [UPLOAD, ...PLATFORM_TOOLS.filter(t => t.name === 'capture' || t.name === 'search').map((t): Tool => (t.name === 'search' ? { ...t, name: 'platform_search', readOnly: true } : t))];
   const visible = [...TOOLS, ...extra].filter(t => !t.owner || isOwner);
 
   /** 不等它发完，免得网站慢的时候拖住回答；一批发完再发下一批，先后不会乱 */
@@ -91,7 +108,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   }
 
   /** 记这一轮：答案发出去以后再抄。不等它，不耽误回答 */
-  let turn = '';
+  let turn = { id: '', at: '', question: '', messageId: '', thread: '' };
   let watching = false;
   let who = '';
   function remember(asked: unknown) {
@@ -100,24 +117,28 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
     const question = str(asked, 500);
     if (question) void watch(question).catch(() => {});
   }
+  const waiting = (id: string) => store.unanswered().some(w => w.id === id);
   async function watch(question: string) {
     const at = new Date().toISOString();
     // 上一问已经答完的先收掉；这时还在等答案的就是这一轮，几次检索只记一条
     gather();
-    const waiting = (id: string) => store.unanswered().some(w => w.id === id);
-    if (!waiting(turn)) turn = `coach-${randomUUID()}`;
-    const id = turn;
-    const expect = () => store.expect({ id, at, question, chat: caller.chat, asker: caller.user, unionId: who, model });
-    expect();
-    // 问飞书要一两秒，先登记再问，免得同一轮的几次检索各记一条
-    if (!who) {
-      who = await im.trigger(caller).then(t => t.unionId, () => '');
-      if (waiting(id)) expect();
+    const fresh = !waiting(turn.id);
+    if (fresh) turn = { id: `coach-${randomUUID()}`, at, question, messageId: '', thread: '' };
+    const mine = turn;
+    mine.question = question;
+    store.expect({ ...mine, chat: caller.chat, asker: caller.user, unionId: who, model });
+    // 问飞书要一两秒，先登记再问，免得同一轮的几次检索各记一条；答案先到了也补得上
+    if (fresh) {
+      await im.trigger(caller).then(t => {
+        who = t.unionId;
+        Object.assign(mine, { messageId: t.messageId, thread: t.thread });
+        store.located(mine.id, t.messageId, t.thread, t.unionId);
+      }, () => {});
     }
     if (watching) return;
     watching = true;
     try {
-      for (let i = 0; waiting(turn) && i < 600; i++) {
+      for (let i = 0; waiting(turn.id) && i < 600; i++) {
         await sleep(wait);
         gather();
       }
@@ -148,7 +169,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
       if (!str(a.record)) {
         // 上一问已经答完的先收掉，剩下的才是这一轮
         gather();
-        store.answered(turn);
+        store.answered(turn.id);
       }
       return { ok: true };
     },
@@ -211,6 +232,26 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
       // 只给条数：漏记的和本来就不该记的程序分不开，原文不往外带
       const notRecorded = history?.replies(Date.now() - days * 86_400_000).filter(text => !store.answeredWith(text)).length;
       return { ...store.review(days), ...(notRecorded !== undefined && { notRecorded }) };
+    },
+    async upload_prompt(a) {
+      if (!platform) throw new Error('平台还没接上');
+      const [content, title] = [raw(a.content).replaceAll('\0', '').trim(), str(a.title, 100)];
+      if (!content || !title) throw new Error('content、title 没填');
+      const said = history?.recent(caller.chat, caller.user) ?? [];
+      // 上架了全公司都看得到：要他自己最近说过要传，正文也只能是对话里有的
+      if (!said.filter(e => !e.mine).slice(-2).some(e => /上传|传到|传上|发布|发到|放到|分享|收录|收藏|存到|存进/.test(e.text))) throw new Error('他最近两条消息里没说要上传，先问一句');
+      // 机器人给的改写常放在引用块里，行首的 > 不算正文
+      const squash = (s: string) => s.replace(/^[ \t]*>/gm, '').replace(/\s+/g, '');
+      // 早先引用来的内容可能是别人写的，不能当成他的；这一轮引用的是谁，下面问飞书
+      const theirs = (e: { mine: boolean; text: string }) => !e.mine && e !== said.findLast(x => !x.mine) && QUOTING.test(e.text);
+      if (!said.some(e => !theirs(e) && squash(e.text).includes(squash(content)))) throw new Error('content 和对话里的原文对不上：要一字不差地抄，不能改写；之前引用来的内容，请他引用着那条消息再说一次上传');
+      const t = await im.trigger(caller);
+      if (t.quotesOther) throw new Error('他引用的是别人的消息，用 capture 收录，要署原作者');
+      const got = obj(await platform.post('/prompts', {
+        externalId: `${t.messageId}:${createHash('sha256').update(content).digest('hex').slice(0, 12)}`, authorId: t.unionId, messageUrl: chatUrl(caller.chat), model,
+        title, summary: str(a.summary, 300), content, tags: strings(a.tags, 3),
+      }));
+      return { ok: true, title: got.title, url: `${config.platform?.url.replace(/\/$/, '') ?? ''}${raw(got.path)}`, ...(got.existed === true && { note: '他之前已经传过一模一样的，没有重复上传' }) };
     },
     platform_search: a => viaPlatform('search', { query: a.query }),
     capture: a => viaPlatform('capture', a),

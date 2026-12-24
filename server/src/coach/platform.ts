@@ -42,12 +42,12 @@ export async function flush(store: Store, post: Post): Promise<string> {
   return why;
 }
 
-export interface CatchUp { store: Store; collect: () => void; post: Post | null; tell: (text: string, key: string) => Promise<void>; now?: Date }
+export interface CatchUp { store: Store; collect: () => void; /** 看表情，返回改了几条反馈 */ react: () => Promise<number>; post: Post | null; tell: (text: string, key: string) => Promise<void>; now?: Date }
 /**
- * 定时跑：先收下进程中途退出没收到的问答，再补发；最早一条拖过一天的，每天提醒负责人一次，发成功才算提醒过。
+ * 定时跑：先收下进程中途退出没收到的问答、看一遍表情，再补发；最早一条拖过一天的，每天提醒负责人一次，发成功才算提醒过。
  * 哪一步出错都只写进返回的日志，不耽误后面的事。
  */
-export async function catchUp({ store, collect, post, tell, now = new Date() }: CatchUp): Promise<Record<string, unknown>> {
+export async function catchUp({ store, collect, react, post, tell, now = new Date() }: CatchUp): Promise<Record<string, unknown>> {
   const log: Record<string, unknown> = {};
   const step = async (name: string, run: () => unknown) => {
     try {
@@ -57,6 +57,10 @@ export async function catchUp({ store, collect, post, tell, now = new Date() }: 
     }
   };
   await step('collect', collect);
+  await step('react', async () => {
+    const reacted = await react();
+    if (reacted) log.reacted = reacted;
+  });
   if (post) await step('flush', async () => {
     const why = await flush(store, post);
     const { unsent, since } = store.backlog();

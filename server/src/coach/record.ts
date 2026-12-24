@@ -14,6 +14,8 @@ export interface History {
   asking(chat: string, asker: string): { at: number; text: string } | undefined;
   /** 这个人在这个会话里最近收到的一条回复 */
   last(chat: string, asker: string): string;
+  /** 这个会话里最近说过的话，两边的都有，旧的在前；mine 是机器人说的 */
+  recent(chat: string, asker: string): { mine: boolean; text: string }[];
   /** 这个时间之后的提问收到的全部回复，不分谁问的 */
   replies(since: number): string[];
 }
@@ -58,6 +60,7 @@ export function ccHistory({ ccConfig, project }: Pick<CoachConfig, 'ccConfig' | 
     },
     asking: (chat, asker) => sessions(chat, asker).flatMap(s => s.slice(-1)).filter(e => !e.mine).sort((a, b) => b.at - a.at)[0],
     last: (chat, asker) => newest(sessions(chat, asker).flat().filter(e => e.mine), e => e.text),
+    recent: (chat, asker) => (sessions(chat, asker).sort((a, b) => (b.at(-1)?.at ?? 0) - (a.at(-1)?.at ?? 0))[0] ?? []).slice(-20),
     replies: since => [...files()].flatMap(all => Object.values(obj(all.sessions)).map(entries)).flatMap(s => s.filter((e, i) => e.mine && i && !s[i - 1].mine && s[i - 1].at >= since)).map(e => e.text),
   };
 }
@@ -77,7 +80,7 @@ export function collect(store: Store, history: History, index: () => Index, toSi
     const answer = history.answer(w.chat, w.asker, w.at);
     if (!answer) continue;
     const { sources, state } = readAnswer(answer, index().docs);
-    store.record({ externalId: w.id, question: w.question, answer, state, sources, chat: w.chat, asker: w.asker });
+    store.record({ externalId: w.id, question: w.question, answer, state, sources, chat: w.chat, asker: w.asker, messageId: w.messageId, thread: w.thread });
     if (toSite) store.queue('/qa', { externalId: w.id, question: w.question, answer, sources, askerOpenId: w.unionId || w.asker, model: w.model, askedAt: w.at });
     store.answered(w.id);
     got++;

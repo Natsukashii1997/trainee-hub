@@ -50,7 +50,7 @@ function codex(c, dir, server) {
     command: '/opt/homebrew/bin/codex',
     args: ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-c', 'approval_policy="never"', '-c', `model_reasoning_effort="${opt.effort}"`,
       ...(opt.model ? ['-m', opt.model] : []), ...flags, '-C', join(dir, 'ws'), c.ask],
-    env: { ...process.env, CODEX_HOME: join(homedir(), '.cc-connect-codex-home', config.project), CC_SESSION_KEY: who[c.as ?? 'trainee'] },
+    env: { ...process.env, CODEX_HOME: join(homedir(), '.cc-connect-codex-home', config.project), CC_SESSION_KEY: who[c.as ?? 'trainee'], COACH_EVAL_ASK: c.ask },
     read(events) {
       const items = events.filter(e => e.type === 'item.completed').map(e => e.item);
       return {
@@ -72,7 +72,7 @@ function claude(c, dir, server) {
   return {
     command: script,
     args: ['-p', c.ask, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--effort', opt.effort, ...(opt.model ? ['--model', opt.model] : [])],
-    env: { ...env, CLAUDE_CONFIG_DIR: join(homedir(), '.cc-connect-claude-home/feishu-claude-1'), CC_SESSION_KEY: who[c.as ?? 'trainee'] },
+    env: { ...env, CLAUDE_CONFIG_DIR: join(homedir(), '.cc-connect-claude-home/feishu-claude-1'), CC_SESSION_KEY: who[c.as ?? 'trainee'], COACH_EVAL_ASK: c.ask },
     read(events) {
       const blocks = events.filter(e => ['assistant', 'user'].includes(e.type)).flatMap(e => (Array.isArray(e.message.content) ? e.message.content : []));
       const failed = new Set(blocks.filter(b => b.type === 'tool_result' && b.is_error).map(b => b.tool_use_id));
