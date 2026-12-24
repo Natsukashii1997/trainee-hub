@@ -10,12 +10,15 @@ import { createMcp, TOOLS as PLATFORM_TOOLS } from '../v4/mcp.ts';
 import { type CoachConfig, credentialsOf, loadConfig } from './config.ts';
 import { type Caller, callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { createSource, type Index, loadIndex, outline, readDoc, search, type Source } from './kb.ts';
+import { beijing } from './render.ts';
 import { KINDS, openStore, type Store } from './store.ts';
 
 type Obj = Record<string, unknown>;
 type Handle = (msg: Obj) => Promise<{ result: unknown } | { error: { code: number; message: string } } | null>;
 interface Tool { name: string; description: string; inputSchema: Obj; owner?: boolean; readOnly?: boolean }
 
+/** 存的是 UTC，给模型的换成北京时间，免得半夜改的文档差一天 */
+const readable = (_: string, v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(v) ? beijing(v) : v);
 const str = (v: unknown, max = 5000) => raw(v).trim().slice(0, max);
 const strings = (v: unknown, max = 20) => (Array.isArray(v) ? v.map(x => str(x, 500)).filter(Boolean).slice(0, max) : []);
 const schema = (properties: Obj, required: string[] = []): Obj => ({ type: 'object', properties, required, additionalProperties: false });
@@ -40,7 +43,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   const isOwner = caller.user === config.owner && caller.chat === config.ownerChat;
   const TOOLS: Tool[] = [
     { name: 'skill', readOnly: true, description: `取一份带教方法，照着做。${[...skills].map(([k, v]) => `${k}：${v.description}`).join(' ')}`, inputSchema: schema({ name: S('方法名', { enum: [...skills.keys()] }) }, ['name']) },
-    { name: 'kb_search', readOnly: true, description: '查路觅管培知识库。用 1–4 个关键词，空格分开，不要整句；没找到就换同义词、减词再查。返回片段、确认状态、更新时间和链接，片段可能不全，要下结论先用 kb_read 读原文。', inputSchema: schema({ query: S('关键词，如「安心学Max 退费」'), section: S('只在某个栏目或文档里找，如「04」「产品SKU标准档案」；一般不填') }, ['query']) },
+    { name: 'kb_search', readOnly: true, description: '查路觅管培知识库。用 1–4 个关键词，空格分开，不要整句；没找到就换同义词、减词再查。学校写中文全称；时间线表里期末写作 Final，学期写作 S1、S2、Term。返回片段、确认状态、更新时间和链接，片段可能不全，要下结论先用 kb_read 读原文。', inputSchema: schema({ query: S('关键词，如「安心学Max 退费」'), section: S('只在某个栏目或文档里找，如「04」「产品SKU标准档案」；一般不填') }, ['query']) },
     { name: 'kb_read', readOnly: true, description: '读一篇的原文。id、part 用 kb_search 返回的；一次读一段，返回 next 时可以接着读。', inputSchema: schema({ id: S('文档 id'), part: { type: 'integer', description: '从第几段读起，默认 1' } }, ['id']) },
     { name: 'kb_outline', readOnly: true, description: '看知识库有哪些栏目和文档。hasText 为 false 的只是目录页，没有正文，不能当依据。', inputSchema: schema({ section: S('栏目名，如「08」；不填列一级栏目') }) },
     {
@@ -163,7 +166,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
         if (!visible.some(t => t.name === name)) return { error: { code: -32602, message: `没有这个工具：${name}` } };
         try {
           const out = await run[name](obj(params.arguments));
-          return { result: { content: [{ type: 'text', text: typeof out === 'string' ? out : JSON.stringify(out) }] } };
+          return { result: { content: [{ type: 'text', text: typeof out === 'string' ? out : JSON.stringify(out, readable) }] } };
         } catch (e) {
           return { result: { content: [{ type: 'text', text: (e as Error).message }], isError: true } };
         }
@@ -173,15 +176,8 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   };
 }
 
-if (import.meta.main) {
-  const home = process.env.COACH_HOME ?? '';
-  const config = loadConfig(home);
-  const credentials = credentialsOf(config);
-  const handle = createCoach({
-    config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentials), store: openStore(home), im: createCoachIm(credentials),
-    skills: skillsIn(process.env.COACH_SKILLS ?? join(home, 'app/skills')),
-    platform: config.platform && createMcp({ base: config.platform.url, key: config.platform.key, im: createImClient(credentials) }),
-  });
+/** 在标准输入输出上跑起来，一行一条 */
+export function serve(handle: Handle) {
   const send = (message: Obj) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   createInterface({ input: process.stdin }).on('line', async line => {
     if (!line.trim()) return;
@@ -195,4 +191,15 @@ if (import.meta.main) {
     const reply = await handle(msg);
     if (reply) send({ id: msg.id, ...reply });
   });
+}
+
+if (import.meta.main) {
+  const home = process.env.COACH_HOME ?? '';
+  const config = loadConfig(home);
+  const credentials = credentialsOf(config);
+  serve(createCoach({
+    config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentials), store: openStore(home), im: createCoachIm(credentials),
+    skills: skillsIn(join(home, 'app/skills')),
+    platform: config.platform && createMcp({ base: config.platform.url, key: config.platform.key, im: createImClient(credentials) }),
+  }));
 }

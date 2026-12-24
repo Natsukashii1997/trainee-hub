@@ -93,11 +93,21 @@ export function renderGrid(rows: unknown[]): string {
   return `\n${lines.join('\n')}\n`;
 }
 
+const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' });
+/** 给模型看的时间一律写成北京时间；零点整的只写日期 */
+export const beijing = (at: string | number): string => clock.format(new Date(at)).replace(/ 00:00$/, '');
+
+/** 多维表格里值是毫秒数的字段类型：日期、创建时间、最后更新时间 */
+const DATE_FIELDS = new Set([5, 1001, 1002]);
+
 /** 多维表格：一条记录一节，用第一个有值的字段当标题 */
-export function renderRecords(title: string, fields: string[], records: unknown[]): string {
+export function renderRecords(title: string, fields: { name: string; type: number }[], records: unknown[]): string {
   const parts = records.map(obj).map(r => {
     const f = obj(r.fields);
-    const got = fields.map(k => [k, plain(f[k]).trim()] as const).filter(([, t]) => t);
+    const got = fields.map(({ name, type }) => {
+      const v = f[name];
+      return [name, DATE_FIELDS.has(type) && typeof v === 'number' ? beijing(v) : plain(v).trim()] as const;
+    }).filter(([, t]) => t);
     return got.length ? `\n### ${got[0][1].split('\n')[0].slice(0, 60)}\n${got.map(([k, t]) => `**${k}**：${t}`).join('\n')}` : '';
   }).filter(Boolean);
   return parts.length ? `\n## ${title}\n${parts.join('\n')}` : '';

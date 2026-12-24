@@ -1,4 +1,4 @@
-// 亚古兽用的 MCP（issue #130）：接真后端和真测试库，写法同 resources.test.ts。
+// 飞书机器人用的 MCP（issue #130）：接真后端和真测试库，写法同 resources.test.ts。
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type http from 'node:http';

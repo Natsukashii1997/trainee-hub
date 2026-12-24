@@ -95,7 +95,7 @@ export function createSource(
       let out = '';
       for (const t of await pages(`/bitable/v1/apps/${enc(token)}/tables`, 100)) {
         const base = `/bitable/v1/apps/${enc(token)}/tables/${enc(str(t.table_id))}`;
-        const fields = (await pages(`${base}/fields`, 100)).map(f => str(f.field_name));
+        const fields = (await pages(`${base}/fields`, 100)).map(f => ({ name: str(f.field_name), type: Number(f.type) }));
         out += renderRecords(str(t.name), fields, await pages(`${base}/records`, 500));
       }
       return out.trim();

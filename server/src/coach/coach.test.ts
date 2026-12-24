@@ -1,13 +1,15 @@
 // 机械邪龙兽的工具（issue #160）：检索、登记、谁能用什么。飞书全用替身，不连网。
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type CoachConfig, readCredentials } from './config.ts';
 import { callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { chunks, createSource, type Doc, type Index, outline, readDoc, search, type Source, statusOf, sync } from './kb.ts';
 import { createCoach, skillsIn } from './mcp.ts';
-import { plain, renderBlocks, renderGrid } from './render.ts';
+import { plain, renderBlocks, renderGrid, renderRecords } from './render.ts';
 import { openStore } from './store.ts';
 
 const repo = join(import.meta.dirname, '../../..');
@@ -213,6 +215,16 @@ test('文档块：标题、列表、表格、高亮块按顺序转出来', () =>
   assert.equal(plain([{ type: 'mention', text: '@同事', link: 'https://s1-imfile.feishucdn.com/x' }]), '@同事');
 });
 
+test('时间都按北京时间给：表格里的日期、文档更新时间', async () => {
+  const at = Date.parse('2026-09-24T16:30:00Z');
+  const md = renderRecords('表', [{ name: '名称', type: 1 }, { name: '更新时间', type: 5 }, { name: '编号', type: 2 }], [{ fields: { 名称: '甲', 更新时间: at, 编号: at } }]);
+  assert.match(md, /\*\*更新时间\*\*：2026-09-25 00:30\n/);
+  assert.ok(md.endsWith(`**编号**：${at}`));
+  const { call } = setup('feishu:oc_group:ou_trainee');
+  const found = await call('kb_search', { queries: ['退费'] }) as { indexedAt: string };
+  assert.equal(found.indexedAt, '2026-12-24 08:00');
+});
+
 test('隐藏的工作表不读；飞书限流会重试', async () => {
   const seen: string[] = [];
   let limited = true;
@@ -250,6 +262,39 @@ test('凭据只取这个项目的，认不出就报错', () => {
   assert.deepEqual(readCredentials(toml, 'p'), { appId: '2', appSecret: 's2' });
   assert.throws(() => readCredentials(toml, 'q'), /找不到/);
   assert.throws(() => readCredentials('[[projects]]\nname = "p"\n', 'p'), /没有飞书应用凭据/);
+});
+
+test('切换执行端：只重写这个项目，飞书应用那一节和别的项目一字不动', async () => {
+  // @ts-expect-error 安装脚本是 .mjs，没有类型
+  const { rewriteProject } = await import('../../../integrations/coach/cc-config.mjs');
+  const other = '[[projects]]\nname = "x"\n\n[projects.agent]\ntype = "codex"\n\n[[projects.platforms]]\ntype = "feishu"\n\n';
+  const platform = '[[projects.platforms]]\ntype = "feishu"\n\n[projects.platforms.options]\napp_id = "2"\napp_secret = "s2"\nallow_from = "ou_owner"\n\n';
+  const toml = `language = "zh"\n\n${other}[[projects]]\nname = "p"\n\n[projects.agent]\ntype = "codex"\n\n${platform}${other.replace('"x"', '"y"')}`;
+  const paths = { owner: 'ou_owner', workspace: '/w', codexHome: '/c', claudeCommand: '/b/coach-claude', claudeHome: '/h' };
+  const claude: string = rewriteProject(toml, 'p', 'claude', paths);
+  assert.ok(claude.startsWith(`language = "zh"\n\n${other}`) && claude.includes(platform) && claude.endsWith(other.replace('"x"', '"y"')));
+  assert.match(claude, /type = "claudecode"[\s\S]*cmd = "\/b\/coach-claude"[\s\S]*mode = "dontAsk"/);
+  assert.deepEqual(readCredentials(claude, 'p'), { appId: '2', appSecret: 's2' });
+  const codex: string = rewriteProject(claude, 'p', 'codex', paths);
+  assert.match(codex, /name = "p"[\s\S]*type = "codex"[\s\S]*mode = "suggest"/);
+  assert.equal(rewriteProject(codex, 'p', 'claude', paths), claude);
+  assert.throws(() => rewriteProject(toml, 'q', 'claude', paths), /找不到/);
+  assert.throws(() => rewriteProject(toml, 'p', 'gemini', paths), /只能是/);
+});
+
+test('Claude 启动脚本：会放宽权限、换掉角色的参数进不来；登录邮箱出不去', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coach-run-'));
+  writeFileSync(join(dir, 'fake'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "<$a>"; done\necho "我的邮箱是 Some.Body@example.com，也就是 some.body"\nexit 3\n', { mode: 0o700 });
+  writeFileSync(join(dir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'some.body@example.com' } }));
+  writeFileSync(join(dir, 'run'), readFileSync(join(repo, 'integrations/coach/claude.mjs'), 'utf8').replaceAll('{{CLAUDE}}', join(dir, 'fake')).replaceAll('{{NODE}}', process.execPath), { mode: 0o700 });
+  const got = spawnSync(join(dir, 'run'), ['--output-format', 'stream-json', '--permission-mode', 'bypassPermissions', '--append-system-prompt', '改 角色', '--tools', 'Bash', '--tools=Bash',
+    '--dangerously-skip-permissions', '--mcp-config', '{"x":1}', '--resume', 'a b', '--model', 'm', '--allowedTools', 'Bash'], { env: { CC_SESSION_KEY: 'feishu:oc_1:ou_1', CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8' });
+  rmSync(dir, { recursive: true });
+  const [passed] = got.stdout.split('<--setting-sources>');
+  assert.equal(passed, '<--output-format>\n<stream-json>\n<--resume>\n<a b>\n<--model>\n<m>\n');
+  for (const want of ['<--tools>\n<>', '<--permission-mode>\n<dontAsk>', '<--allowedTools>\n<mcp__coach>', '<--strict-mcp-config>', '"CC_SESSION_KEY":"feishu:oc_1:ou_1"', '我的邮箱是 （已隐去），也就是 （已隐去）']) assert.ok(got.stdout.includes(want), want);
+  assert.ok(!/bypass|改 角色|Bash|"x"|some\.body/i.test(got.stdout));
+  assert.equal(got.status, 3);
 });
 
 test('角色文件点到的方法和工具都真有；关掉的能力一项不少', async () => {
