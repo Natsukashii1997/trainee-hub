@@ -160,9 +160,11 @@ function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
   const removed = new Map((back ? had : live).map(r => [r, same.has(r) ? [] : marksOf(textOf(r)).filter(m => !now.take(m))]));
   renamed(removed, parts);
   const gone: Row[] = [];
+  // 整块原文都在里面的，比逐行看准：表格里一条记录的每一行可能别处都有，只是组合不同
+  const inside = (p: Part, r: Row) => !isGone(r) && `\n${p.text}\n`.includes(`\n${withoutPlace(r.content).trim()}\n`);
   for (const r of old) {
     // 重新切过以后散在几段里、一行没少的，也不算没了，并到一样的行最多的那段
-    const into = parts.find(x => stays.get(r)!(x.p.text)) ?? (isGone(r) || removed.get(r)?.length ? undefined : closest(r, parts));
+    const into = parts.find(x => inside(x.p, r)) ?? parts.find(x => stays.get(r)!(x.p.text)) ?? (isGone(r) || removed.get(r)?.length ? undefined : closest(r, parts));
     if (into) into.merged.push(r); else gone.push(r);
   }
   return { docId, doc, had, parts, gone, removed };
@@ -265,10 +267,11 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
     return [r, isNew(r) ? [] : marks.filter(m => !noted.take(m) && !waitingAdded.take(m))];
   }));
   const addedNow = new Map(parts.map(x => [x, x.added.filter(m => !waitingRemoved.take(m))]));
-  // 没整理的行先归自己那一段，剩下的才分给别的段：很多小节都有同一句话，不能算到不相干的段上
+  // 每一行 AI 看过没有，先按自己那几段算：true 没看过，false 看过，null 原来不在这一段。很多小节都有同一句话，不能算到不相干的段上
   const own = new Map(parts.map(x => {
-    const mine = new Bag([...(x.row ? [x.row] : []), ...x.merged].flatMap(r => (isNew(r) ? marksOf(r.content) : r.pending.added ?? [])));
-    return [x, new Bag(marksOf(x.p.text).filter(m => mine.take(m) && (waitingAdded.take(m) || unseen.take(m))))];
+    const from = [...(x.row ? [x.row] : []), ...x.merged];
+    const [all, todo] = [new Bag(from.flatMap(r => marksOf(textOf(r)))), new Bag(from.flatMap(r => (isNew(r) ? marksOf(r.content) : r.pending.added ?? [])))];
+    return [x, marksOf(x.p.text).map(m => (all.take(m) ? todo.take(m) && (waitingAdded.take(m) || unseen.take(m)) : null))];
   }));
   const removedOf = (r: Row) => [...(r.pending.removed ?? []).filter(m => waitingRemoved.take(m)), ...(removedNow.get(r) ?? [])];
 
@@ -283,10 +286,12 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
     // 从别的段切出来的，看原来那几段整理过没有
     const owners = from.length ? from : had.filter(y => !isGone(y) && marksOf(y.content).some(m => paths.has(m[0])));
     const fresh = from.length ? from.every(isNew) : x.added.length === marks.length || owners.some(isNew);
-    const old = marks.filter(m => own.get(x)!.take(m) || waitingAdded.take(m) || (!fresh && unseen.take(m)));
+    const old = marks.filter((m, i) => own.get(x)![i] ?? (waitingAdded.take(m) || (!fresh && unseen.take(m))));
     const pending = { removed: from.flatMap(removedOf), added: fresh ? [] : [...old, ...addedNow.get(x)!] };
     const quiet = !fresh && !pending.removed.length && !pending.added.length;
-    const touched = x.added.length > 0 || merged.length > 0 || (r !== null && (plan.removed.get(r)?.length ?? 0) > 0);
+    // 没给 AI 看过的一节归到了整理过的这一段：也要重新排队，不然再也不会给它看
+    const noted = new Bag(r?.pending.added);
+    const touched = pending.added.some(m => !noted.take(m)) || x.added.length > 0 || merged.length > 0 || (r !== null && (plan.removed.get(r)?.length ?? 0) > 0);
     const values = [clean(d!.title).slice(0, 200).toWellFormed() || '未命名', d!.url, clean(d!.path.join(' / ')).slice(0, 500).toWellFormed(), p.key, p.text, editedAt];
     let id = r?.id;
     if (!r) {

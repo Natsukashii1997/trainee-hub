@@ -591,7 +591,69 @@ describe('自动整理', () => {
       assert.deepEqual((await parts()).filter(p => !p.part.startsWith('已作废')).map(p => p.part), ['报名']);
     });
 
-    for (const start of [101, 333]) test(`随便改多少晚、原来切得多碎：同样的内容再扫一遍，库里一点不变，没少的不标作废（${start}）`, async () => {
+    test('没给 AI 看过的一节，归到已经整理过的段以后，还是会给它看', async () => {
+      only('t', '手册');
+      const part = (n: string, k: number) => `## ${n}\n${`${n}这件事照旧办理，不另外通知。\n`.repeat(k)}`;
+      const refund = '## 退款\n付款后 30 天内没开始上课，可以全额退款。\n';
+      bodies.t = [part('报名', 200), part('排课', 200), refund].join('\n');
+      await night();
+      assert.deepEqual((await parts()).map(p => p.part), ['排课', '报名'].sort());
+      await pool.query(`update wiki_source set next_at = now() + interval '1 hour' where part = '排课'`);
+      await idle();
+      bodies.t = [part('报名', 200), refund].join('\n');
+      await night();
+      const [first1] = await parts();
+      assert.deepEqual([(await parts()).length, first1.status], [1, 'waiting']);
+      const task = (await next())!;
+      assert.match(task.prompt, /<新增或改过的行-\w+>\n【退款】\n# 退款\n付款后 30 天内没开始上课，可以全额退款。\n<\//);
+      await done(task, { pages: [], merges: [] });
+      await night();
+      assert.equal(await next(), null);
+    });
+
+    test('切碎的并回去：每一行别处都有、只是组合不同的记录，没整理过的照样给 AI 看', async () => {
+      only('t', '赔付表', { kind: 'bitable' });
+      const [who, what, age] = [['一对一', '小班', '大班'], ['迟到', '请假', '换老师', '停课', '退费', '延期'], ['初中', '高中', '大学', '成人']];
+      const rows = who.flatMap((a, i) => what.flatMap((b, j) => age.map((c, k) => `### 赔付标准\n所有在读学生\n**班型**：${a}\n**学段**：${c}\n**情形**：${b}\n**赔付**：${[100, 200, 300, 500][((i * 24 + j * 4 + k) * 7) % 4]} 元\n**办理**：找班主任登记，三个工作日内办完`)));
+      bodies.t = rows.join('\n\n');
+      await night();
+      const whole = (await parts()).map(p => p.content).sort();
+      const [{ added_by }] = (await pool.query('select added_by from wiki_source limit 1')).rows;
+      for (let start = 0; start < 20; start++) {
+        let seed = start * 7919 + 1;
+        await pool.query('delete from wiki_source');
+        const never: string[] = [];
+        for (const x of split(bodies.t as string, 1)) {
+          seed = (seed * 1103515245 + 12345) % 2147483648;
+          const seen = seed % 100 >= 60;
+          if (!seen) never.push(x.text);
+          await pool.query(`insert into wiki_source (title, part, content, edited_at, doc_id, added_by, before, status) values ('赔付表', $1, $2, now(), 't', $3, $4, $5)`, [x.key, x.text, added_by, seen ? x.text : '', seen ? 'done' : 'waiting']);
+        }
+        await night();
+        const now = await parts();
+        assert.deepEqual(now.map(p => p.content).sort(), whole);
+        const finished = now.filter(p => p.status === 'done');
+        assert.deepEqual(never.filter(x => finished.some(p => p.content.includes(x))), [], `第 ${start} 次`);
+      }
+    });
+
+    test('切碎的并回去：真删掉的那条，别处还留着同一句通用的话，也要标作废', async () => {
+      only('t', '赔付表', { kind: 'bitable' });
+      const rows = [1, 2, 3].map(i => `### 赔付标准\n所有在读学生\n第 ${i} 类情形赔付 ${i}00 元，找班主任登记，三个工作日内办完`);
+      bodies.t = rows.join('\n\n');
+      await night();
+      const [{ added_by }] = (await pool.query('select added_by from wiki_source limit 1')).rows;
+      await pool.query('delete from wiki_source');
+      for (const x of split(bodies.t as string, 1)) await pool.query(`insert into wiki_source (title, part, content, edited_at, doc_id, added_by, before, status) values ('赔付表', $1, $2, now(), 't', $3, $2, 'done')`, [x.key, x.text, added_by]);
+      await pool.query(`insert into wiki_page (title, content, status) values ('怎么赔', '正文', 'published')`);
+      await pool.query('insert into wiki_page_source (page_id, source_id) select p.id, s.id from wiki_page p, wiki_source s');
+      bodies.t = [rows[0], rows[2]].join('\n\n');
+      await night();
+      const gone = (await parts()).filter(p => p.part.startsWith('已作废'));
+      assert.deepEqual(gone.map(p => [p.content.includes('第 2 类情形赔付 200 元'), p.status]), [[true, 'waiting']]);
+    });
+
+    for (const start of [101, 333, 5, 7]) test(`随便改多少晚、原来切得多碎：同样的内容再扫一遍，库里一点不变，没少的不标作废，没给 AI 看过的都排着队，没变的不再排（${start}）`, async () => {
       let seed = start;
       let n = 0;
       const r = (max: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % max;
@@ -602,6 +664,8 @@ describe('自动整理', () => {
       const snap = async () => (await pool.query('select id, doc_id, status, part, content, before, pending from wiki_source order by id')).rows as Obj[];
       tree = { '': [node('a', '文档'), node('b', '表格', { kind: 'bitable' })] };
       const put = () => { for (const { k, list } of all) bodies[k] = list.join('\n'); };
+      /** 给 AI 看过的行 */
+      const shownLines = new Set<string>();
       put();
       await night();
       const [{ added_by }] = (await pool.query('select added_by from wiki_source limit 1')).rows;
@@ -617,18 +681,28 @@ describe('自动整理', () => {
           await pool.query('delete from wiki_source where doc_id = $1', [k]);
           for (const [j, x] of split(bodies[k] as string, [1, 150, 400][r(3)]).entries()) {
             await pool.query(`insert into wiki_source (title, part, content, edited_at, doc_id, added_by, before, status) values ('旧', $1, $2, now(), $3, $4, $5, $6)`, [x.key, x.text, k, added_by, j % 2 ? '' : x.text, j % 2 ? 'waiting' : 'done']);
+            for (const l of x.text.split('\n')) if (j % 2) shownLines.delete(l); else shownLines.add(l);
           }
           await pool.query(`insert into wiki_page (title, content, status) values ($1, '正文', 'published')`, [`页${i}`]);
           await pool.query(`insert into wiki_page_source (page_id, source_id) select p.id, s.id from wiki_page p, (select id from wiki_source where status = 'done' and doc_id = $2 limit 1) s where p.title = $1`, [`页${i}`, k]);
         }
+        const before = new Map((await snap()).map(x => [x.id, x]));
         await night();
         const one = await snap();
+        if (i % 2 === 0) for (const x of one) if (before.get(x.id)?.status === 'done' && before.get(x.id)!.content === x.content) assert.equal(x.status, 'done', `第 ${i} 晚：没变、整理过的又去排队了：${JSON.stringify(x.pending)}`);
+        const queue = one.filter(x => x.status === 'waiting').flatMap(x => (x.before === '' ? (x.content as string).split('\n') : (x.pending.added ?? []).map((m: string[]) => m[1])));
+        for (const { k } of all) for (const l of (bodies[k] as string).split('\n')) if (l.startsWith('第 ') && l.includes('号规定')) assert.ok(shownLines.has(l) || queue.includes(l), `第 ${i} 晚：没给 AI 看过，也没排队：${l}`);
         for (const x of one.filter(y => y.part.startsWith('已作废') && !(y.pending.removed ?? []).length)) {
           const rules = (x.content as string).split('\n').filter(l => l.startsWith('第 '));
           assert.ok(!rules.length || !rules.every(l => (bodies[x.doc_id] as string).includes(l)), `第 ${i} 晚：一条没少却标了作废`);
         }
         await night();
         assert.deepEqual([(await last()).changed, await snap()], [0, one], `第 ${i} 晚`);
+        // 挑一半当作整理完了
+        for (const x of one) if (r(2)) {
+          await pool.query(`update wiki_source set before = content, pending = '{}', status = 'done' where id = $1`, [x.id]);
+          for (const l of (x.content as string).split('\n')) shownLines.add(l);
+        }
       }
     });
 
