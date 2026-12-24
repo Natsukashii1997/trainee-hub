@@ -10,8 +10,12 @@ import type { Store } from './store.ts';
 export interface History {
   /** at 这一刻正在答的那一问，最后发出去的原文；还没答完、或者被打断了就是空 */
   answer(chat: string, asker: string, at: string): string;
+  /** 他正在等答案的那一问：开始答的时间和原文；没有就是空 */
+  asking(chat: string, asker: string): { at: number; text: string } | undefined;
   /** 这个人在这个会话里最近收到的一条回复 */
   last(chat: string, asker: string): string;
+  /** 这个时间之后的提问收到的全部回复，不分谁问的 */
+  replies(since: number): string[];
 }
 interface Entry { at: number; mine: boolean; text: string }
 
@@ -21,23 +25,23 @@ interface Entry { at: number; mine: boolean; text: string }
  */
 export function ccHistory({ ccConfig, project }: Pick<CoachConfig, 'ccConfig' | 'project'>): History {
   const dir = join(dirname(ccConfig), 'sessions');
+  function* files() {
+    for (const file of readdirSync(dir).filter(f => f.startsWith(`${project}_`) && f.endsWith('.json'))) {
+      try {
+        yield obj(JSON.parse(readFileSync(join(dir, file), 'utf8')));
+      } catch { /* 正好写到一半，下次再读 */ }
+    }
+  }
+  function entries(session: unknown): Entry[] {
+    const { history } = obj(session);
+    return (Array.isArray(history) ? history : []).map(obj).map(e => ({ at: Date.parse(str(e.timestamp)), mine: e.role === 'assistant', text: str(e.content).replaceAll('\0', '').trim().slice(0, 20_000) }));
+  }
   function sessions(chat: string, asker: string): Entry[][] {
     const key = `feishu:${chat}:${asker}`;
-    const out: Entry[][] = [];
-    for (const file of readdirSync(dir).filter(f => f.startsWith(`${project}_`) && f.endsWith('.json'))) {
-      let all;
-      try {
-        all = obj(JSON.parse(readFileSync(join(dir, file), 'utf8')));
-      } catch {
-        continue; // 正好写到一半，下次再读
-      }
+    return [...files()].flatMap(all => {
       const listed = obj(all.user_sessions)[key];
-      for (const id of new Set([str(obj(all.active_session)[key]), ...(Array.isArray(listed) ? listed.map(str) : [])])) {
-        const { history } = obj(obj(all.sessions)[id]);
-        out.push((Array.isArray(history) ? history : []).map(obj).map(e => ({ at: Date.parse(str(e.timestamp)), mine: e.role === 'assistant', text: str(e.content).trim().slice(0, 20_000) })));
-      }
-    }
-    return out;
+      return [...new Set([str(obj(all.active_session)[key]), ...(Array.isArray(listed) ? listed.map(str) : [])])].map(id => entries(obj(all.sessions)[id]));
+    });
   }
   const newest = (found: Entry[], text: (e: Entry) => string) => {
     const e = found.sort((a, b) => b.at - a.at)[0];
@@ -52,14 +56,16 @@ export function ccHistory({ ccConfig, project }: Pick<CoachConfig, 'ccConfig' | 
       }
       return newest([...replies.keys()], e => replies.get(e) ?? '');
     },
+    asking: (chat, asker) => sessions(chat, asker).flatMap(s => s.slice(-1)).filter(e => !e.mine).sort((a, b) => b.at - a.at)[0],
     last: (chat, asker) => newest(sessions(chat, asker).flat().filter(e => e.mine), e => e.text),
+    replies: since => [...files()].flatMap(all => Object.values(obj(all.sessions)).map(entries)).flatMap(s => s.filter((e, i) => e.mine && i && !s[i - 1].mine && s[i - 1].at >= since)).map(e => e.text),
   };
 }
 
 /** 来源取答案最后「依据：」后面的链接；可靠程度看这些文档的状态，不让模型自己报 */
 export function readAnswer(answer: string, docs: Doc[]) {
   const cited = answer.slice(Math.max(answer.lastIndexOf('依据：'), 0));
-  const sources = !answer.includes('依据：') ? [] : [...cited.matchAll(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g)].map(([, title, url]) => ({ title: title.slice(0, 200), url })).slice(0, 20);
+  const sources = !answer.includes('依据：') ? [] : [...cited.matchAll(/\[([^\]]+)\]\((https:\/\/[^\s)]{1,1900})\)/g)].map(([, title, url]) => ({ title: title.slice(0, 200), url })).slice(0, 20);
   const confirmed = sources.every(s => docs.find(d => d.url === s.url)?.status === '已确认');
   return { sources, state: !sources.length ? '分析建议' : confirmed ? '已确认' : '待确认' };
 }
@@ -76,5 +82,6 @@ export function collect(store: Store, history: History, index: () => Index, toSi
     store.answered(w.id);
     got++;
   }
+  store.expire();
   return got;
 }
