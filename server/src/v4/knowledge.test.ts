@@ -426,6 +426,7 @@ describe('自动整理', () => {
       assert.deepEqual([await next(), reads, (await call('admin', '/knowledge/scan')).body.last.changed], [null, ['sku'], 0]);
 
       bodies.sku = SKU(1000);
+      top()[0].editedAt = new Date('2026-12-23T10:00:00Z');
       await night();
       assert.deepEqual((await parts()).filter(p => p.status === 'waiting').map(p => p.part), ['安心学']);
       const task = (await next())!;
@@ -445,11 +446,12 @@ describe('自动整理', () => {
       const long = (rule: string) => `# 手册\n${'这里是和假期无关的其他规定，照旧执行。\n'.repeat(120)}${rule}`;
       const [was, now] = ['年假每年五天，必须当年休完，过期作废不补。', '带薪休假改为十二个工作日，允许结转到次年三月。'];
       bodies.leave = long(was);
-      tree = { '': [node('leave', '请假流程')] };
+      tree = { '': [node('leave', '请假流程', { editedAt: new Date('2026-11-30T02:00:00Z') })] };
       await night();
       await done((await next())!, { pages: [write({ title: '年假', content: was })], merges: [] });
       await checked();
       bodies.leave = long(now);
+      tree = { '': [node('leave', '请假流程')] };
       await night();
       const { id } = (await pool.query('select id from wiki_page')).rows[0];
       await done((await next())!, { pages: [write({ pageId: id, title: '年假', content: now, change: '年假从 5 天改成 12 个工作日' })], merges: [] });
@@ -533,6 +535,216 @@ describe('自动整理', () => {
       assert.ok(!(await parts()).some(p => p.doc_id === 'brief'));
     });
 
+    /** 几条短记录挤在同一段里。多出来的 more 接在后面 */
+    const rec = (name: string, price: number, more = '') => `### ${name}\n**产品名称**：${name}\n**价格**：${price} 元\n**适合谁**：${name}适合需要${price}分钟课程的学生${more}`;
+    const only = (doc: string, title: string, over: Partial<WikiNode> = {}) => { tree = { '': [node(doc, title, over)] }; };
+    const idle = async () => { for (let t = await next(); t; t = await next()) await done(t, { pages: [], merges: [] }); };
+
+    test('几条记录在同一段里，删掉其中一条、AI 又没改：讲它的页面撤下，别的不动；写回来的，同名新页面顶上', async () => {
+      only('t', '产品表', { kind: 'bitable' });
+      const all = [rec('甲产品', 1000), rec('乙产品', 2000), rec('丙产品', 3000)];
+      bodies.t = all.join('\n\n');
+      await night();
+      assert.equal((await parts()).length, 1);
+      await done((await next())!, { pages: all.map((content, i) => write({ title: ['甲产品', '乙产品', '丙产品'][i], content })), merges: [] });
+      await checked();
+      bodies.t = [all[0], all[2]].join('\n\n');
+      await night();
+      const task = (await next())!;
+      assert.match(task.prompt, /<还写着旧说法的页面-\w+>\n《乙产品》：/);
+      await done(task, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), ['丙产品', '甲产品']);
+      assert.equal((await sources())[0].note, '撤成草稿：乙产品');
+      bodies.t = all.join('\n\n');
+      await night();
+      await done((await next())!, { pages: [write({ title: '乙产品', content: all[1] })], merges: [] });
+      assert.deepEqual(await titles('bob'), ['丙产品', '乙产品', '甲产品']);
+    });
+
+    test('两条记录只差名字：删掉一条，讲它的页面撤下，另一条的不动', async () => {
+      only('t', '产品表', { kind: 'bitable' });
+      const same = (n: string) => `### ${n}班\n${Array.from({ length: 12 }, (_, i) => `${n}班第 ${i} 条：${n}班的学生先登记再上课`).join('\n')}`;
+      bodies.t = `${same('甲')}\n\n${same('乙')}`;
+      await night();
+      await done((await next())!, { pages: [write({ title: '甲班', content: same('甲') }), write({ title: '乙班', content: same('乙') })], merges: [] });
+      await checked();
+      bodies.t = same('乙');
+      await night();
+      await idle();
+      assert.deepEqual(await titles('bob'), ['乙班']);
+    });
+
+    test('页面靠同一篇文档的两段：整篇删掉，页面撤下，剩下的段不再派活', async () => {
+      only('long', '服务手册');
+      bodies.long = `## 上课\n${'上课前十分钟进教室，老师先点名再开始讲。\n'.repeat(150)}## 退费\n${'退费先填申请表，三个工作日内答复家长。\n'.repeat(180)}`;
+      await night();
+      assert.equal((await parts()).length, 2);
+      const content = '上课前十分钟进教室，老师先点名再开始讲。';
+      await done((await next())!, { pages: [write({ title: '服务说明', content })], merges: [] });
+      const { id } = (await pool.query('select id from wiki_page')).rows[0];
+      await done((await next())!, { pages: [write({ pageId: id, title: '服务说明', content: `${content}\n退费先填申请表，三个工作日内答复家长。` })], merges: [] });
+      await checked();
+      only('other', '别的');
+      bodies.other = LONG;
+      await night();
+      await idle();
+      assert.deepEqual([await titles('bob'), (await pool.query(`select count(*)::int as n from wiki_page_version where why like '唯一的依据%'`)).rows[0].n], [[], 1]);
+    });
+
+    test('一段切成两段：切出去的内容不用重新整理；之后从表里删掉，页面照样撤下', async () => {
+      only('t', '产品表', { kind: 'bitable' });
+      bodies.t = `${rec('甲产品', 1000)}\n\n${rec('乙产品', 2000)}`;
+      await night();
+      await done((await next())!, { pages: [write({ title: '甲产品', content: rec('甲产品', 1000) }), write({ title: '乙产品', content: rec('乙产品', 2000) })], merges: [] });
+      await checked();
+      const grown = rec('甲产品', 1000, `\n${'甲产品新加的说明，写得很长。\n'.repeat(90)}`);
+      bodies.t = `${grown}\n\n${rec('乙产品', 2000)}`;
+      await night();
+      assert.deepEqual((await parts()).map(p => [p.part, p.status]), [['乙产品', 'done'], ['甲产品', 'waiting']]);
+      await idle();
+      bodies.t = grown;
+      await night();
+      await idle();
+      assert.deepEqual(await titles('bob'), ['甲产品']);
+    });
+
+    test('前面插进一节同名的：只整理新的那一节，后面几节还是原来的', async () => {
+      only('n', '手册');
+      const sec = (s: string) => `## 注意事项\n${`${s}这件事要先登记再办理，办完当天销账。\n`.repeat(170)}`;
+      bodies.n = sec('报名') + sec('换课');
+      await night();
+      await idle();
+      const ids = async () => (await pool.query(`select id, part, status, left(split_part(content, E'\\n', 2), 2) as about from wiki_source order by part`)).rows as Obj[];
+      const was = await ids();
+      bodies.n = sec('退费') + sec('报名') + sec('换课');
+      await night();
+      const now = await ids();
+      assert.deepEqual(now.map(r => [r.part, r.about, r.status]), [['注意事项', '退费', 'waiting'], ['注意事项 #2', '报名', 'done'], ['注意事项 #3', '换课', 'done']]);
+      assert.deepEqual(was.map(r => r.id), now.slice(1).map(r => r.id));
+    });
+
+    test('内容原样挪到另一篇：不算旧说法；以后从那一篇删掉，页面撤下', async () => {
+      const refund = '## 退费\n退费先填申请表，三个工作日内答复家长。\n开课超过一半的按剩余课时折算，不收手续费。';
+      tree = { '': [node('a', '总手册'), node('b', '退费专页')] };
+      bodies = { a: `${LONG}\n${refund}`, b: `${LONG}这一篇另外讲别的。` };
+      await night();
+      for (let t = await next(); t; t = await next()) await done(t, { pages: t.prompt.includes('退费先填') ? [write({ title: '退费', content: refund })] : [], merges: [] });
+      await checked();
+      bodies = { a: LONG, b: `${bodies.b}\n${refund}` };
+      await night();
+      for (let t = await next(); t; t = await next()) {
+        assert.ok(!t.prompt.includes('<改掉或删掉的行'));
+        await done(t, { pages: [], merges: [] });
+      }
+      assert.deepEqual(await titles('bob'), ['退费']);
+      bodies.b = `${LONG}这一篇另外讲别的。`;
+      await night();
+      await idle();
+      assert.deepEqual(await titles('bob'), []);
+    });
+
+    test('缩水检查按每一页算：同一段里没改到的页面不许缩水；整段规定改写的不误拒', async () => {
+      only('t', '产品表', { kind: 'bitable' });
+      const [a, b] = [rec('甲产品', 1000), rec('乙产品', 2000)];
+      bodies.t = `${a}\n\n${b}`;
+      await night();
+      await done((await next())!, { pages: [write({ title: '甲产品', content: a }), write({ title: '乙产品', content: b })], merges: [] });
+      await checked();
+      const next1 = rec('甲产品', 1500);
+      bodies.t = `${next1}\n\n${b}`;
+      await night();
+      const idOf = async (title: string) => (await pool.query('select id from wiki_page where title = $1', [title])).rows[0].id;
+      await done((await next())!, { pages: [write({ pageId: await idOf('甲产品'), title: '甲产品', content: next1 }), write({ pageId: await idOf('乙产品'), title: '乙产品', content: '见甲产品。' })], merges: [] });
+      assert.equal((await read(await idOf('乙产品'))).content, b);
+
+      await pool.query(`delete from wiki_page; delete from wiki_source; delete from ai_task; delete from wiki_scan`);
+      only('h', '手册');
+      const [was, now] = ['年假每年五天，必须当年休完，过期作废不补。', '带薪休假改为十二个工作日，允许结转到次年三月。'];
+      const book = (rule: string) => `# 手册\n${'每年开学前必须检查当年的教室和设备，过期的换掉。\n'.repeat(60)}${rule}`;
+      bodies.h = book(was);
+      await night();
+      await done((await next())!, { pages: [write({ title: '年假', content: was })], merges: [] });
+      await checked();
+      bodies.h = book(now);
+      await night();
+      await done((await next())!, { pages: [write({ pageId: await idOf('年假'), title: '年假', content: now })], merges: [] });
+      assert.equal((await read(await idOf('年假'))).content, now);
+    });
+
+    test('改了旧说法、页面却没改：再整理一次；一次改不完的接着改，再没有进展就停下写明', async () => {
+      only('t', '价目表', { kind: 'bitable' });
+      const names = ['甲产品', '乙产品', '丙产品', '丁产品'];
+      // 四页都写着同一个报名费，各自还有别的内容，不能撤
+      const text = (fee: number) => `报名费统一是 ${fee} 元，开课前交清。\n${names.map(n => `${n}一共二十节课，每节九十分钟，由${n}组的老师带。`).join('\n')}`;
+      const pageOf = (n: string, fee: number) => `报名费统一是 ${fee} 元，开课前交清。\n${n}一共二十节课，每节九十分钟，由${n}组的老师带。`;
+      bodies.t = text(200);
+      await night();
+      await done((await next())!, { pages: names.slice(0, 3).map(n => write({ title: n, content: pageOf(n, 200) })), merges: [] });
+      await checked();
+      await pool.query(`update wiki_source set status = 'waiting', next_at = now()`);
+      await done((await next())!, { pages: [write({ title: names[3], content: pageOf(names[3], 200) })], merges: [] });
+      await checked();
+      bodies.t = text(300);
+      await night();
+      const fix = async (list: string[]) => {
+        const ids = Object.fromEntries((await pool.query('select id, title from wiki_page')).rows.map(p => [p.title, p.id]));
+        await done((await next())!, { pages: list.map(n => write({ pageId: ids[n], title: n, content: pageOf(n, 300) })), merges: [] });
+        return (await sources())[0];
+      };
+      const first = await fix(names.slice(0, 2));
+      assert.equal(first.status, 'waiting');
+      assert.match(first.note, /^还有页面写着旧说法，再整理一次：/);
+      assert.deepEqual([(await fix(names.slice(2, 3))).status, (await fix([])).note], ['waiting', '还写着已经改掉的说法，请看一眼：丁产品']);
+      assert.equal(await next(), null);
+    });
+
+    test('文档里嵌的表格读不到，写明是哪几篇；只改嵌的表格、文档日期没动的，变化算在扫描当天', async () => {
+      bodies.leave = `${LONG}\n[内嵌电子表格，内容要打开原文看]`;
+      await night();
+      assert.equal((await last()).message, '1 篇里嵌的电子表格没读到，多半是应用没开电子表格的权限：请假流程');
+      await idle();
+      bodies.leave = `${LONG}\n假期｜天数\n年假｜5`;
+      await night();
+      const { rows: [r] } = await pool.query(`select (edited_at at time zone 'Asia/Shanghai')::date = (now() at time zone 'Asia/Shanghai')::date as today from wiki_source where doc_id = 'leave'`);
+      assert.equal(r.today, true);
+    });
+
+    test('收过的文档改得很短，按改动算，不当成删了', async () => {
+      only('p', '价格说明');
+      bodies.p = `${LONG}价格 2000 元。`;
+      await night();
+      await done((await next())!, { pages: [write({ title: '价格', content: bodies.p as string })], merges: [] });
+      await checked();
+      bodies.p = '价格 1000 元，2026 年起执行，旧价作废。';
+      await night();
+      const task = (await next())!;
+      assert.ok(!task.prompt.includes('不能再当依据') && task.prompt.includes('价格 1000 元'));
+    });
+
+    test('文档删掉以后，还有别的依据的页面，来源里不再列它', async () => {
+      tree = { '': [node('a', '第一篇'), node('b', '第二篇')] };
+      bodies = { a: `${LONG}第一篇的说明。`, b: `${LONG}第二篇的说明。` };
+      await night();
+      await done((await next())!, { pages: [write({ title: '请假', content: LONG })], merges: [] });
+      const { id } = (await pool.query('select id from wiki_page')).rows[0];
+      await done((await next())!, { pages: [write({ pageId: id, title: '请假', content: `${LONG}\n补充一句，两篇都这么说。` })], merges: [] });
+      await checked();
+      top().shift();
+      await night();
+      await idle();
+      assert.deepEqual((await read(id)).sources.map((s: Obj) => s.title), ['第二篇']);
+    });
+
+    test('扫描和收活同时来：排队做，不互相卡死，页面不丢来源', async () => {
+      await night();
+      const task = (await next())!;
+      bodies.leave += '又改了。';
+      await Promise.all([scan.scan(), done(task, { pages: [write()], merges: [] })]);
+      assert.equal((await last()).ok, true);
+      const { rows } = await pool.query(`select count(*)::int as n from wiki_page p where p.status = 'published' and not exists (select 1 from wiki_page_source ps where ps.page_id = p.id)`);
+      assert.equal(rows[0].n, 0);
+    });
+
     test('一下子少了一大半：当成权限出了问题，什么都不动，写明原因', async () => {
       const all = Array.from({ length: 12 }, (_, i) => node(`d${i}`, `第 ${i} 篇`));
       tree[''] = all;
@@ -554,10 +766,10 @@ describe('自动整理', () => {
     });
 
     test('整理到一半飞书又改了：这次的结果不用，拿新的再来', async () => {
+      tree = { '': [node('leave', '请假流程')] };
       await night();
       const task = (await next())!;
-      const doc = /病假要医院证明/.test(task.prompt) ? 'sick' : 'leave';
-      bodies[doc] += '新加一句。';
+      bodies.leave += '新加一句。';
       await night();
       await done(task, { pages: [write()], merges: [] });
       assert.deepEqual(await titles('bob'), []);
@@ -711,6 +923,19 @@ describe('自动整理', () => {
       assert.deepEqual([seen.status, seen.content, seen.sources.map((s: Obj) => s.id), seen.changes], ['published', '正确做法。', [fresh], []]);
     });
 
+    test('先写了处理结果、页面按它写的，后来才标「没用」：AI 觉得不用改，就不撤', async () => {
+      await ask();
+      const qa = (await pool.query('select id from qa_entry')).rows[0].id;
+      await call('admin', `/qa/${qa}/resolution`, 'PUT', { text: '先给材料' });
+      await settled();
+      await done((await next())!, { pages: [write({ content: '先给材料。' })], merges: [] });
+      await checked();
+      await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
+      await settled();
+      await done((await next())!, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), ['新页']);
+    });
+
     test('已经按处理结果改对的页面：处理结果换了措辞，AI 觉得不用改，就不撤', async () => {
       await ask();
       await settled();
@@ -825,7 +1050,7 @@ describe('切段和时间', () => {
     const first = split(doc(), 80);
     assert.deepEqual(first.map(p => p.key), ['报名', '规则']);
     assert.ok(first[1].text.startsWith('（所在章节：手册）\n## 退费\n### 规则'));
-    const again = split(doc('开头多写了一大段。'.repeat(12)), 80, new Set(first.map(p => p.key)));
+    const again = split(doc('开头多写了一大段。'.repeat(12)), 80, first);
     assert.equal(again.find(p => p.key === '规则')!.text, first[1].text);
     assert.deepEqual(split('## 甲\n一\n## 甲\n二', 1).map(p => p.key), ['甲', '甲 #2']);
     const flat = split('长'.repeat(30000), 6000);

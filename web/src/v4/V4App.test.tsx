@@ -1015,10 +1015,10 @@ describe('知识库', () => {
     expect(await screen.findByText('正在扫，要几分钟。')).toBeTruthy();
     expect(sent('POST', '/knowledge/scan').length).toBe(1);
     expect((screen.getByRole('button', { name: '现在扫一遍' }) as HTMLButtonElement).disabled).toBe(true);
-    // 扫完不用刷新页面，自己更新
+    // 扫完不用刷新页面，自己更新。页面 5 秒看一次，多等一会儿
     running = false;
     ended = { finishedAt: '2026-12-24T07:00:00Z', ok: true, message: '', docs: 147, changed: 0 };
-    expect(await screen.findByText('上次 12.24 15:00，看了 147 篇，没有变化。')).toBeTruthy();
+    expect(await screen.findByText('上次 12.24 15:00，看了 147 篇，没有变化。', {}, { timeout: 15_000 })).toBeTruthy();
     await waitFor(() => expect((screen.getByRole('button', { name: '现在扫一遍' }) as HTMLButtonElement).disabled).toBe(false));
   });
 

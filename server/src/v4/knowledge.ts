@@ -9,7 +9,7 @@ import { allow, bad, type Body, bodyOf, needAdmin, text } from './input.ts';
 import { hasWords, offsetOf, wordsOf } from './paging.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
-import { autoView, keepVersion, linkNames, MAX_CONTENT } from './wikiAuto.ts';
+import { dead, autoView, keepVersion, linkNames, MAX_CONTENT } from './wikiAuto.ts';
 import { scanView, type WikiScan } from './wikiScan.ts';
 
 const LIMIT = 48;
@@ -56,7 +56,7 @@ async function readPage(pool: pg.Pool, m: Member, id: string) {
   if (!page) throw new ApiError(404, '没有这一页');
   // 来源是飞书文档的标题和地址，一篇的几段只列一次；问答没有地址，只给管理者看
   const sources = (await pool.query<{ id: string; title: string; url: string }>(
-    `select min(s.id) as id, s.title, s.url from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1 and ($2 or s.url <> '') group by s.title, s.url, coalesce(s.doc_id, s.id) order by min(s.created_at), min(s.id)`, [page.id, m.isAdmin])).rows;
+    `select min(s.id) as id, s.title, s.url from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1 and ($2 or (s.url <> '' and not ${dead('s')})) group by s.title, s.url, coalesce(s.doc_id, s.id) order by min(s.created_at), min(s.id)`, [page.id, m.isAdmin])).rows;
   return {
     ...toCard(page), content: page.content, version: page.version, ai: page.trace ?? null, links: await linksOf(pool, page.content, m.isAdmin),
     changes: (await pool.query<{ on: string; text: string }>(`select to_char(coalesce(changed_on, (created_at at time zone 'Asia/Shanghai')::date), 'YYYY-MM-DD') as "on", change as text from wiki_page_version where page_id = $1 and change <> '' order by version desc limit 5`, [page.id])).rows,
