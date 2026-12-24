@@ -1,5 +1,5 @@
 // 知识库自己跑（PRD v4.0 第 5.3 节）：AI 助手空下来时，平台自动给它派活，结果直接发布，不用人确认（常浩 2026-12-24 定）。
-// 两种活：整理（新原料、机器人写进来的问答 → 新建或更新页面）；自查（有新变化的页面 → 补漏、合并重复、修断链、拆太长的）。
+// 两种活：整理（飞书知识库里新增或改动的文档，见 wikiScan.ts；机器人写进来的问答 → 新建或更新页面）；自查（有新变化的页面 → 补漏、合并重复、修断链、拆太长的）。
 // 没有人把关，所以由程序兜底：只能改给过全文的页面、版本对不上不写、正文突然缩水不收、手机号和密钥抹掉、每一版都留着能退回、能暂停。
 import type pg from 'pg';
 import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
@@ -19,10 +19,14 @@ const WAIT = `case when t.error like '%${BAD_OUTPUT}' then interval '10 minutes'
  *  2026-12-24 拿真 Claude 的产出量过：正常更新 0.80，只写改动部分的在 0.1 以下 */
 const KEEP = 0.5;
 const KEEP_MERGED = 0.4;
-/** 页面用过的回答后来被标成「没用」：删掉那部分本来就会变短，只防被清空 */
+/** 依据作废了或改掉了一大段：页面本来就会变短，只防被清空 */
 const KEEP_CITED = 0.2;
+/** 文档改掉的行超过这么多，靠它写的页面就可以大改 */
+const REWRITTEN = 0.3;
 const FULL_PAGES = 5;
 const FULL_CHARS = 30000;
+/** 文档改了哪些行，最多给这么多字 */
+const DIFF_CHARS = 8000;
 /** 两次自查至少隔这么久；没变化的页面每 30 天再看一次 */
 const TIDY_GAP = `interval '10 minutes'`;
 const RECHECK = `interval '30 days'`;
@@ -33,15 +37,16 @@ const QA_SETTLE = `interval '10 minutes'`;
 
 export type Action = 'create' | 'edit' | 'merge' | 'restore';
 export interface Draft { title: string; topic: string; summary: string; content: string }
-export async function keepVersion(c: pg.PoolClient, id: string, by: { action: Action; why?: string; task?: string; member?: string }) {
+export async function keepVersion(c: pg.PoolClient, id: string, by: { action: Action; why?: string; change?: string; changedOn?: string; task?: string; member?: string }) {
   await c.query(
-    `insert into wiki_page_version (page_id, version, title, topic, summary, content, action, why, ai_task_id, saved_by)
-     select id, version, title, topic, summary, content, $2, $3, $4, $5 from wiki_page where id = $1`, [id, by.action, by.why ?? '', by.task ?? null, by.member ?? null]);
+    `insert into wiki_page_version (page_id, version, title, topic, summary, content, action, why, change, changed_on, ai_task_id, saved_by)
+     select id, version, title, topic, summary, content, $2, $3, $4, $5, $6, $7 from wiki_page where id = $1`, [id, by.action, by.why ?? '', by.change ?? '', by.changedOn || null, by.task ?? null, by.member ?? null]);
 }
 
 /* ---------- 给 AI 的材料 ---------- */
 
-type Page = Draft & { id: string; version: number };
+type Page = Draft & { id: string; version: number; asOf?: string | null };
+export const linesOf = (s: string) => s.split('\n').map(l => l.trim()).filter(Boolean);
 const pairs = (s: string) => {
   const t = s.toLowerCase().replace(/\s+/g, '');
   return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)));
@@ -58,7 +63,10 @@ export const linkNames = (content: string) => [...new Set([...content.matchAll(L
 /** 最相关的几页给全文（first 里的一定排前面），其余只给标题。草稿不给：结果会直接发布，草稿里的内容不能跟着漏出去 */
 async function material(c: Db, about: string, first: string[], cited: string[] = []) {
   // 自动撤成草稿的，只在重新整理它用过的那份原料时给（cited）：依据改对了要能放回来
-  const pages = (await c.query<Page>(`select id, title, topic, summary, content, version from wiki_page where status = 'published' or (withdrawn and id = any($1)) order by updated_at desc limit 2000`, [cited])).rows;
+  const pages = (await c.query<Page>(
+    `select id, title, topic, summary, content, version,
+            (select to_char(max(coalesce(s.edited_at, s.created_at)) at time zone 'Asia/Shanghai', 'YYYY-MM-DD') from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = wiki_page.id) as "asOf"
+       from wiki_page where status = 'published' or (withdrawn and id = any($1)) order by updated_at desc limit 2000`, [cited])).rows;
   // 草稿和并掉的页面也占着标题，新页面不能重名
   const taken = (await c.query<{ title: string }>(`select title from wiki_page where status <> 'published' and not withdrawn`)).rows.map(r => r.title);
   // 其余撤下的只留标题：新内容正好同名就整页换掉它，不看也不留旧内容
@@ -84,23 +92,25 @@ const RULES = [
   '你独自维护一个知识 Wiki，结果会直接发布，没有人再检查，所以拿不准的不写。',
   '写法：一页只回答一个问题；content 用简体中文 Markdown，只用二级和三级标题、段落、列表、加粗、引用、代码，不用表格和图片；一页不超过 3000 字，超过就拆成几页；提到别的页面写成 [[页面标题]]，只链接确实存在或这次新建的页面。topic 是大类，2 到 8 个字，尽量沿用已有页面的；summary 一句话，不超过 100 字；why 用一句话说明为什么新建或改了什么。',
   '更新已有页面时，pageId 照抄它的编号，title 不变，content 给更新后的完整正文，没有被推翻的内容都要保留。新建的 pageId 给空字符串，title 不超过 30 字，不能和「已有标题」「占用的标题」重复。',
-  '只写资料直接支持的内容，不补充资料以外的事实；推断单独写明「推断」；说法冲突时两种都写上。方法、流程、经验可以写；不要写进手机号、身份证号、住址、密钥、客户和员工的个人信息、没公开的经营数字。',
+  '只写资料直接支持的内容，不补充资料以外的事实；推断单独写明「推断」。说法冲突时以依据日期晚的为准，正文只写最新的，不把旧值和新值并列；日期一样分不出新旧的，才两种都写上并写明各自的出处。方法、流程、经验、对外的价格和规则可以写；不要写进手机号、身份证号、住址、密钥、客户和员工的个人信息、没公开的经营数字（营收、成本、利润、工资）。',
+  '价格、课时、比例、日期这类数字照抄资料，不换算，不写成大概。change 只在这次更新让页面里的事实变了时写，写清楚从什么变成什么，比如「价格从 2000 元改成 1000 元」，几处就用分号隔开，不超过 100 字；只是补充、换说法、改链接的，和新建的页面，都给空字符串。',
 ].join('\n');
 
 export const WIKI_SPEC: Spec = {
   input: b => b,
   schema: closed({
-    pages: { type: 'array', items: closed({ pageId: { type: 'string' }, title: { type: 'string' }, topic: { type: 'string' }, summary: { type: 'string' }, content: { type: 'string' }, why: { type: 'string' } }) },
+    pages: { type: 'array', items: closed({ pageId: { type: 'string' }, title: { type: 'string' }, topic: { type: 'string' }, summary: { type: 'string' }, content: { type: 'string' }, why: { type: 'string' }, change: { type: 'string' } }) },
     merges: { type: 'array', items: closed({ from: { type: 'string' }, into: { type: 'string' }, why: { type: 'string' } }) },
   }),
   prompt: i => [
     RULES,
     i.sourceId
-      ? '这次的任务：根据「原料」新建或更新页面，最多 3 页，宁少勿滥；「已有页面」里有讲同一件事的，优先更新那一页；没有值得留下的就给空数组。原料是一条问答时，只留对别人也有用的，不写是谁问的；写明不能当依据的，不拿它写新内容，已有页面里只靠它支持的内容删掉。merges 给空数组。'
+      ? '这次的任务：根据「原料」新建或更新页面，最多 3 页，宁少勿滥；「已有页面」里有讲同一件事的，优先更新那一页；没有值得留下的就给空数组。原料是一条问答时，只留对别人也有用的，不写是谁问的；写明不能当依据的，不拿它写新内容，已有页面里只靠它支持的内容删掉。原料是文档时，以它现在的内容为准：「改掉或删掉的行」是作废的旧说法，已有页面里还留着的，换成新的或去掉；文档自己写明是草稿、待验证的，页面里也写明。merges 给空数组。'
       : '这次的任务：自查「已有页面」里的第一页，和其余几页对照着看。有问题才改，没有就给空数组，不要为改而改。看这几样：和别的页面讲同一件事的，合并：把两页的内容并进留下的那一页（放进 pages），并在 merges 里写明 from（并掉的编号）、into（留下的编号）；前后矛盾的；写得绕或重复的；太长该拆的；「失效链接」里的，改成对的页面或去掉方括号；和别的页面有关却没互相链接的。最多改动 3 页。不能凭自己的知识加新事实。',
     DATA_ONLY,
-    ...(i.sourceId ? [data('原料标题', String(i.title)), data('原料', String(i.content))] : []),
-    ...(Array.isArray(i.pages) ? i.pages : []).map(obj).map(p => data('已有页面', `编号：${str(p.id)}\n标题：${str(p.title)}\n主题：${str(p.topic)}\n摘要：${str(p.summary)}\n正文：\n${str(p.content)}`)),
+    ...(i.sourceId ? [data('原料标题', String(i.title)), ...(i.place || i.editedAt ? [data('原料信息', `所在目录：${str(i.place) || '最外层'}\n最后修改：${str(i.editedAt) || '不知道'}`)] : []), data('原料', String(i.content)),
+      ...(strings(i.removed).length ? [data('改掉或删掉的行', strings(i.removed).join('\n').slice(0, DIFF_CHARS))] : []), ...(strings(i.added).length ? [data('新增或改过的行', strings(i.added).join('\n').slice(0, DIFF_CHARS))] : [])] : []),
+    ...(Array.isArray(i.pages) ? i.pages : []).map(obj).map(p => data('已有页面', `编号：${str(p.id)}\n标题：${str(p.title)}\n主题：${str(p.topic)}\n摘要：${str(p.summary)}\n依据日期：${str(p.asOf) || '不知道'}\n正文：\n${str(p.content)}`)),
     ...(i.sourceId ? [] : [data('失效链接', strings(i.dead).join('\n') || '没有')]),
     data('已有标题', strings(i.titles).join('\n') || '还没有页面'),
     data('占用的标题', strings(i.taken).join('\n') || '没有'),
@@ -124,7 +134,7 @@ export const WIKI_SPEC: Spec = {
       seen.add(key);
       if (old && next.content === str(old.content) && next.summary === str(old.summary) && next.topic === str(old.topic)) return [];
       const spot = old ?? vacant.get(key);
-      return [{ pageId: spot ? str(spot.id) : '', version: spot ? Number(spot.version) : null, replace: !old && Boolean(spot), ...next, why: hide(str(p.why)).slice(0, 300) }];
+      return [{ pageId: spot ? str(spot.id) : '', version: spot ? Number(spot.version) : null, replace: !old && Boolean(spot), ...next, why: hide(str(p.why)).slice(0, 300), change: old ? hide(str(p.change)).slice(0, 300) : '' }];
     });
     const kept = pages.slice(0, 3);
     const updated = new Set(kept.map(p => p.pageId).filter(Boolean));
@@ -141,9 +151,12 @@ export const WIKI_SPEC: Spec = {
     if (!input.sourceId && dropped) return null;
     // 旧内容丢了一大截，多半是 AI 只写了改动的部分：整次不收。拆出去的算还在；整页只靠一条没用的回答时可以全改掉
     const after = new Set(kept.flatMap(p => [...units(p.content)]));
+    // 文档里已经改掉的说法本来就该没了，不算丢
+    const stale = units(strings(input.removed).join('\n'));
+    for (const u of units(str(input.content))) stale.delete(u);
     const lost = (id: string, keep: number) => {
-      const old = [...unitsOf(str(known.get(id)?.content))];
-      const left = old.filter(x => after.has(x)).length / (old.length || 1);
+      const old = [...unitsOf(str(known.get(id)?.content))].filter(x => !stale.has(x));
+      const left = old.length ? old.filter(x => after.has(x)).length / old.length : 1;
       console.log(`知识库整理${left < keep ? '没收下' : ''}：旧内容还剩 ${left.toFixed(2)}，至少要 ${keep}`);
       return left < keep;
     };
@@ -163,6 +176,8 @@ interface Plan { wanted: string; executor: string; backup: string | null; handov
 
 /** 问答后来被标成「没用」时加在原料末尾：已经写进页面的要改回来 */
 const FLAG = '反馈：这个回答被标成「没用」，不能当依据。';
+/** 飞书里删掉、作废的文档，加在原料末尾（wikiScan.ts） */
+export const GONE = '这份文档已经从知识库里删掉或作废，不能再当依据。';
 /** 有处理结果的，原来的答案只用来找出要改掉的地方 */
 const WRONG = '原来的答案被标成「没用」，是错的，以处理结果为准；已经写进页面的要改掉：';
 /** 只靠这一份原料、没有人改过的页面 */
@@ -186,11 +201,20 @@ const takeQa = (c: Db, tenant: string) => c.query(
 async function settle(c: Db) {
   await c.query(
     `update wiki_source s set status = case when s.score + ${SCORE} >= ${MAX_SCORE} then 'failed' else 'waiting' end, score = s.score + ${SCORE}, next_at = now() + ${WAIT}, task_id = null,
-            note = left(t.error || case when (right(s.content, ${FLAG.length}) = '${FLAG}' or strpos(s.content, '${WRONG}') > 0) and exists (select 1 from wiki_page_source ps where ps.source_id = s.id) then '。这条回答没用，但用过它的页面还没改' else '' end, 300)
+            note = left(t.error || case when (right(s.content, ${FLAG.length}) = '${FLAG}' or right(s.content, ${GONE.length}) = '${GONE}' or strpos(s.content, '${WRONG}') > 0) and exists (select 1 from wiki_page_source ps where ps.source_id = s.id) then '。这份依据已经作废，但用过它的页面还没改' else '' end, 300)
        from ai_task t where t.id = s.task_id and s.status = 'running' and t.status = 'failed'`);
   await c.query(
     `update wiki_page p set checked_version = case when p.check_score + ${SCORE} >= ${MAX_SCORE} then p.checked_version else 0 end, check_score = p.check_score + ${SCORE}, check_at = now() + ${WAIT}, check_task = null, check_note = t.error
        from ai_task t where t.id = p.check_task and t.status = 'failed'`);
+}
+
+/** 文档这一段和上次整理时比，改掉了哪些行、多了哪些行；挪到同一篇别处的不算改掉。share 是改掉的占多少 */
+async function changesOf(c: Db, docId: string, before: string, now: string) {
+  if (!before) return { removed: [], added: [], share: 0 };
+  const { rows } = await c.query<{ content: string }>('select content from wiki_source where doc_id = $1', [docId]);
+  const [all, had] = [new Set(rows.flatMap(r => linesOf(r.content))), new Set(linesOf(before))];
+  const removed = [...had].filter(l => !all.has(l) && l !== GONE);
+  return { removed, added: linesOf(now).filter(l => !had.has(l)), share: removed.join('').length / (before.length || 1) };
 }
 
 /** 连着三次都没做成，多半是额度用完了：歇到半小时后。点了再试一次、换了执行方就不等 */
@@ -219,9 +243,10 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
       (await c.query<{ id: string }>(`insert into ai_task (member_id, feature, wanted, executor, backup, handover, input) values ($1, 'wiki', $2, $3, $4, $5, $6) returning id`,
         [member, plan.wanted, plan.executor, plan.backup, plan.handover, jsonOf(input)])).rows[0].id;
 
-    const { rows: [source] } = await c.query<{ id: string; title: string; content: string; added_by: string; qa_id: string | null; wanted: string[] }>(
-      `select s.id, s.title, s.content, s.added_by, s.qa_id, s.wanted from wiki_source s join member m on m.id = s.added_by
-        where s.status = 'waiting' and s.next_at <= now() and m.tenant_key = $1 order by s.created_at, s.id limit 1`, [tenant]);
+    // 旧文档先整理，新文档后整理：说法不一样时，留下的是新的
+    const { rows: [source] } = await c.query<{ id: string; title: string; content: string; added_by: string; qa_id: string | null; wanted: string[]; doc_id: string | null; place: string; before: string; edited: string | null }>(
+      `select s.id, s.title, s.content, s.added_by, s.qa_id, s.wanted, s.doc_id, s.place, s.before, to_char(s.edited_at at time zone 'Asia/Shanghai', 'YYYY-MM-DD') as edited from wiki_source s join member m on m.id = s.added_by
+        where s.status = 'waiting' and s.next_at <= now() and m.tenant_key = $1 order by coalesce(s.edited_at, s.created_at), s.id limit 1`, [tenant]);
     if (source) {
       // 上次撞上的同名页面（并掉的算到并进的那一页），和以前用过这份原料的页面
       const { rows } = await c.query<{ id: string }>(
@@ -229,11 +254,14 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
         [source.wanted.map(t => t.toLowerCase()), source.id]);
       const used = (await c.query<{ id: string }>('select page_id as id from wiki_page_source where source_id = $1', [source.id])).rows.map(r => r.id);
       // 原来的答案不作数了：不管有没有处理结果，用过它的页面都要改
-      const disowned = Boolean(source.qa_id) && (source.content.endsWith(FLAG) || source.content.includes(WRONG));
-      const sole = disowned ? (await c.query<{ id: string }>(SOLE, [source.id])).rows.map(r => r.id) : [];
-      const cited = disowned ? used : [];
+      const disowned = source.doc_id ? source.content.endsWith(GONE) : Boolean(source.qa_id) && (source.content.endsWith(FLAG) || source.content.includes(WRONG));
+      const diff = source.doc_id && !disowned ? await changesOf(c, source.doc_id, source.before, source.content) : { removed: [], added: [], share: 0 };
+      const loose = disowned || diff.share > REWRITTEN;
+      const sole = loose ? (await c.query<{ id: string }>(SOLE, [source.id])).rows.map(r => r.id) : [];
+      const cited = loose ? used : [];
       const task = await add(source.added_by, {
         sourceId: source.id, title: source.title, content: source.content, again: source.wanted.length > 0, disowned, sole, cited,
+        doc: Boolean(source.doc_id), place: source.place, editedAt: source.edited ?? '', removed: diff.removed, added: diff.added,
         ...(await material(c, source.title + source.content, rows.map(r => r.id), used)),
       });
       await c.query(`update wiki_source set status = 'running', task_id = $2 where id = $1`, [source.id, task]);
@@ -256,7 +284,7 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
 
 /* ---------- 收活：和任务结果同一个事务里写进页面 ---------- */
 
-type Result = { pages: (Draft & { pageId: string; version: number | null; replace: boolean; why: string })[]; merges: { from: string; version: number; into: string; why: string }[]; clash: string[] };
+type Result = { pages: (Draft & { pageId: string; version: number | null; replace: boolean; why: string; change: string })[]; merges: { from: string; version: number; into: string; why: string }[]; clash: string[] };
 
 export async function applyWiki(c: pg.PoolClient, task: string, input: Body, result: Body): Promise<void> {
   const { pages, merges, clash } = result as unknown as Result;
@@ -265,6 +293,12 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
     ? c.query(`update wiki_source set status = 'waiting', next_at = now(), task_id = null, wanted = $2, note = $3 where id = $1`, [sourceId, wanted, note])
     // 这一页自己刚被改过或恢复过的，按它现在的状态来，不强行再查
     : c.query('update wiki_page set checked_version = case when version = $2 then 0 else checked_version end, check_task = null where id = $1', [str(input.focus), Number(obj((input.pages as unknown[])[0]).version)]);
+  if (sourceId) {
+    // 整理期间飞书里又改了：这次的作废，拿新的再来。原料已经删掉的，结果直接丢掉
+    const { rows: [src] } = await c.query<{ content: string }>('select content from wiki_source where id = $1 for update', [sourceId]);
+    if (!src) return;
+    if (src.content !== input.content) return void await later('整理期间文档有改动，重新整理');
+  }
   // 想新建的页面其实已经有了，只是这次没给它看全文：带上那几页再来一次
   if (sourceId && clash.length && input.again !== true) return void await later('已有同名页面，带上它重新整理', clash);
   const expected = new Map<string, number | null>([...pages.filter(p => p.pageId).map(p => [p.pageId, p.version] as const), ...merges.map(m => [m.from, m.version] as const)]);
@@ -283,9 +317,12 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
       ? await c.query<{ id: string }>(`update wiki_page set title = $1, topic = $2, summary = $3, content = $4, status = 'published', withdrawn = false, version = version + 1, updated_at = now(), checked_version = case when $6 then version + 1 else checked_version end where id = $5 returning id`, [...values, p.pageId, tidy])
       : await c.query<{ id: string }>(`insert into wiki_page (title, topic, summary, content, status, checked_version) values ($1, $2, $3, $4, 'published', case when $5 then 1 else 0 end) returning id`, [...values, tidy]);
     written.push(saved.id);
-    // 整页换掉撤下的那一页：旧的来源不再是它的依据
-    if (p.replace) await c.query('delete from wiki_page_source where page_id = $1', [saved.id]);
-    await keepVersion(c, saved.id, { action: p.pageId ? 'edit' : 'create', why: p.why, task });
+    // 整页换掉撤下的那一页：旧的来源不再是它的依据，旧内容的变化记录也不再显示
+    if (p.replace) {
+      await c.query('delete from wiki_page_source where page_id = $1', [saved.id]);
+      await c.query(`update wiki_page_version set change = '' where page_id = $1`, [saved.id]);
+    }
+    await keepVersion(c, saved.id, { action: p.pageId ? 'edit' : 'create', why: p.why, change: p.replace ? '' : p.change, changedOn: str(input.editedAt), task });
     if (sourceId) await c.query('insert into wiki_page_source (page_id, source_id) values ($1, $2) on conflict do nothing', [saved.id, sourceId]);
     else if (!p.pageId || p.replace) await copySources(c, str(input.focus), saved.id);
   }
@@ -297,21 +334,22 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
   }
   if (!sourceId) return;
   const { rows: [{ retracted: before }] } = await c.query<{ retracted: string }>('select retracted from wiki_source where id = $1', [sourceId]);
-  const retracted = !input.disowned ? '' : str(input.content).endsWith(FLAG) ? 'flagged' : 'resolved';
+  const retracted = !input.disowned ? '' : [FLAG, GONE].some(f => str(input.content).endsWith(f)) ? 'flagged' : 'resolved';
   // 只在刚作废、或者处理结果被清空的那一次撤：其余时候 AI 没改，多半是早就改对了，只写明让管理者看一眼
-  const undone = retracted ? await withdraw(c, task, sourceId, written, !before || (before === 'resolved' && retracted === 'flagged')) : '';
+  const undone = retracted ? await withdraw(c, task, sourceId, input.doc === true, written, !before || (before === 'resolved' && retracted === 'flagged')) : '';
   const back = input.disowned ? 0 : await putBack(c, task, sourceId);
   const note = [undone, clash.length && `想新建的页面和已有的重名，没有写：${clash.join('、')}`].filter(Boolean).join('；') || (pages.length || back ? '' : '没有值得留下的新内容');
-  await c.query(`update wiki_source set status = 'done', task_id = null, wanted = '{}', score = 0, note = $2, retracted = $3 where id = $1`, [sourceId, note.slice(0, 300), retracted]);
+  await c.query(`update wiki_source set status = 'done', task_id = null, wanted = '{}', score = 0, note = $2, retracted = $3, before = content where id = $1`, [sourceId, note.slice(0, 300), retracted]);
 }
-/** 回答被标成「没用」、AI 又没改到的页面：该撤的时候（pull），只靠它的撤成草稿；其余的写明，让管理者看一眼。written 是这次写过的页面，新建的也算 */
-async function withdraw(c: pg.PoolClient, task: string, sourceId: string, written: string[], pull: boolean): Promise<string> {
+/** 回答被标成「没用」、文档从飞书删掉，AI 又没改到的页面：该撤的时候（pull），只靠它的撤成草稿；其余的写明，让管理者看一眼。written 是这次写过的页面，新建的也算 */
+async function withdraw(c: pg.PoolClient, task: string, sourceId: string, doc: boolean, written: string[], pull: boolean): Promise<string> {
+  const what = doc ? '这份文档' : '这条回答';
   const { rows: gone } = !pull ? { rows: [] } : await c.query<{ id: string; title: string }>(
     `update wiki_page set status = 'draft', withdrawn = true, version = version + 1, updated_at = now() where status = 'published' and id in (${SOLE}) and id <> all($2) returning id, title`, [sourceId, written]);
-  for (const p of gone) await keepVersion(c, p.id, { action: 'edit', why: '唯一的依据被标成「没用」，撤成草稿', task });
+  for (const p of gone) await keepVersion(c, p.id, { action: 'edit', why: doc ? '唯一的依据已经从飞书知识库里删掉或作废，撤成草稿' : '唯一的依据被标成「没用」，撤成草稿', task });
   const { rows: left } = await c.query<{ title: string }>(
     `select p.title from wiki_page_source ps join wiki_page p on p.id = ps.page_id where ps.source_id = $1 and p.status = 'published' and p.id <> all($2)`, [sourceId, written]);
-  return [gone.length && `撤成草稿：${gone.map(p => p.title).join('、')}`, left.length && `${pull ? '还用着这条回答、AI 没有改' : '用过这条回答、这次没有改，请看一眼'}：${left.map(p => p.title).join('、')}`].filter(Boolean).join('；');
+  return [gone.length && `撤成草稿：${gone.map(p => p.title).join('、')}`, left.length && `${pull ? `还用着${what}、AI 没有改` : `用过${what}、这次没有改，请看一眼`}：${left.map(p => p.title).join('、')}`].filter(Boolean).join('；');
 }
 /** 依据又能用了（比如改回「有用」）：之前自动撤下、这次 AI 没有改写的，原样放回来。返回放回了几页 */
 async function putBack(c: pg.PoolClient, task: string, sourceId: string): Promise<number> {
@@ -334,7 +372,7 @@ export async function autoView(pool: pg.Pool, problem: string) {
               (select count(*)::int from wiki_page where status = 'published' and version <> checked_version) as "toCheck",
               (select count(*)::int from wiki_source where status = 'failed') as failed`),
     pool.query(
-      `select v.page_id as "pageId", v.version, v.title, v.action, v.why, v.created_at as at, m.name as by, v.version = p.version and v.version > 1 as "canUndo", t.title as into
+      `select v.page_id as "pageId", v.version, v.title, v.action, coalesce(nullif(v.change, ''), v.why) as why, v.created_at as at, m.name as by, v.version = p.version and v.version > 1 as "canUndo", t.title as into
          from wiki_page_version v join wiki_page p on p.id = v.page_id left join member m on m.id = v.saved_by left join wiki_page t on t.id = p.merged_into and v.action = 'merge'
         order by v.created_at desc, v.page_id, v.version desc limit 20`),
     pool.query(`select id, title, check_note as note from wiki_page where status = 'published' and check_score >= ${MAX_SCORE} order by updated_at desc limit 20`),

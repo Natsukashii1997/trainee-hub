@@ -1,14 +1,21 @@
--- 0024 知识库改成自己存的 Wiki：原料 → AI 自动整理成页面并发布 → AI 定期自查、优化。每一版都留着，能退回。
+-- 0024 知识库改成自己存的 Wiki：每晚扫飞书知识库 → 变了的文档当原料 → AI 自动更新页面并发布 → AI 定期自查。每一版都留着，能退回。
 -- 原来从飞书同步的 knowledge_card、knowledge_sync 不再读写，表和数据先留着。
 
--- 原料：原文照存，不改；只有管理者看得到
+-- 原料：飞书文档的一段，或一条问答；原文只有管理者看得到
 create table wiki_source (
   id         text primary key default gen_random_uuid()::text,
   title      text not null check (length(title) between 1 and 200),
-  -- 原文的公开地址，可以没有；填了才会显示在页面的「来源」里
+  -- 飞书文档的地址，显示在页面的「来源」里；问答没有
   url        text not null default '' check (url = '' or (url ~ '^https?://' and length(url) <= 2000)),
   content    text not null check (length(content) between 1 and 40000),
   added_by   text not null references member (id),
+  -- 从飞书知识库来的：哪篇文档、哪一段（段首的标题）、在哪个目录下、文档什么时候改的
+  doc_id     text,
+  part       text not null default '',
+  place      text not null default '' check (length(place) <= 500),
+  edited_at  timestamptz,
+  -- 上次整理完时的内容，用来找出这次改了什么
+  before     text not null default '',
   -- 从问答记录来的：对应哪一条，问答改了原料跟着改
   qa_id      text unique references qa_entry (id),
   -- 回答被标成「没用」以后，用过它的页面处理到哪一步：没有处理结果时处理过（flagged）、按处理结果处理过（resolved）
@@ -22,7 +29,9 @@ create table wiki_source (
   -- 上次建议的新标题和哪些已有页面重名：下次把那几页的全文一起给 AI
   wanted     text[] not null default '{}',
   note       text not null default '' check (length(note) <= 300),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique (doc_id, part) deferrable initially deferred,
+  check (doc_id is null or qa_id is null)
 );
 create index wiki_source_created_idx on wiki_source (created_at desc);
 
@@ -65,6 +74,10 @@ create table wiki_page_version (
   action     text not null default 'edit' check (action in ('create', 'edit', 'merge', 'restore')),
   -- AI 写明为什么改
   why        text not null default '' check (length(why) <= 300),
+  -- 页面里的事实变了什么，如「价格从 2000 元改成 1000 元」；所有人都看得到
+  change     text not null default '' check (length(change) <= 300),
+  -- 依据的飞书文档是哪天改的；没有就算存这一版的那天
+  changed_on date,
   ai_task_id text references ai_task (id),
   -- 空的是 AI 自己存的
   saved_by   text references member (id),
@@ -78,6 +91,17 @@ create table wiki_page_source (
   page_id   text not null references wiki_page (id) on delete cascade,
   source_id text not null references wiki_source (id),
   primary key (page_id, source_id)
+);
+
+-- 每晚扫飞书知识库：只有一行，记着上次的结果；seen 是上次扫到的全文，没变的文档下次不重读
+create table wiki_scan (
+  id          boolean primary key default true check (id),
+  finished_at timestamptz not null,
+  ok          boolean not null,
+  message     text not null default '' check (length(message) <= 500),
+  docs        integer not null default 0,
+  changed     integer not null default 0,
+  seen        jsonb
 );
 
 -- 新的 AI 功能：把原料整理成页面

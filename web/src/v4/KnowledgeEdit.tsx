@@ -1,8 +1,8 @@
-// v4 知识库的写入，只给管理者：加原料，AI 自动整理成页面并发布；这里看进度、看 AI 改了什么、退回、暂停。也能直接写一页、改一页。
+// v4 知识库的更新，只给管理者：每晚扫飞书知识库，AI 自动更新页面；这里看扫到了什么、AI 改了什么、退回、暂停。也能直接写一页、改一页。
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fmtDateTime } from '../lib/time';
-import { addWikiSource, fetchKnowledgePage, fetchWikiAuto, fetchWikiSources, type KnowledgePage, type PageInput, pauseWiki, restoreVersion, retryWikiSource, savePage, type WikiAction, type WikiAuto, type WikiSource } from './api';
+import { fetchKnowledgePage, fetchWikiAuto, fetchWikiScan, fetchWikiSources, type KnowledgePage, type PageInput, pauseWiki, restoreVersion, retryWikiSource, savePage, startWikiScan, type WikiAction, type WikiAuto, type WikiScan, type WikiSource } from './api';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
@@ -14,62 +14,61 @@ function AdminOnly({ children }: { children: ReactNode }) {
   return me?.isAdmin ? children : <Empty action={<Link className="v4-btn-s" to="/v4/knowledge">去知识库</Link>}>只有管理者能改知识库。</Empty>;
 }
 
-export const AddSource = () => <AdminOnly><Sources /></AdminOnly>;
+export const Updates = () => <AdminOnly><Feed /></AdminOnly>;
 
-function Sources() {
+function Feed() {
   const load = useLoad(async () => {
-    const [sources, auto] = await Promise.all([fetchWikiSources(), fetchWikiAuto()]);
-    return { sources, auto };
+    const [sources, auto, scan] = await Promise.all([fetchWikiSources(), fetchWikiAuto(), fetchWikiScan()]);
+    return { sources, auto, scan };
   }, []);
   const { reload } = load;
-  // 还有活没做完时隔几秒看一眼进度
-  const { auto } = load.data ?? {};
-  const moving = Boolean(auto && !auto.paused && !auto.problem && (auto.running || auto.waiting));
+  // 正在扫或还有活没做完时隔几秒看一眼进度
+  const { auto, scan } = load.data ?? {};
+  const moving = Boolean(scan?.running || (auto && !auto.paused && !auto.problem && (auto.running || auto.waiting)));
   useEffect(() => {
     if (!moving) return;
     const timer = window.setInterval(() => void reload(), POLL_MS);
     return () => window.clearInterval(timer);
   }, [moving, reload]);
-  const { busy, act } = useAct();
-  const [title, setTitle] = useState('');
-  const [url, setUrl] = useState('');
-  const [content, setContent] = useState('');
-  const add = () => act(async () => {
-    await addWikiSource({ title: title.trim(), url: url.trim(), content });
-    setTitle(''); setUrl(''); setContent('');
-    await reload();
-    return '原料已存，AI 会自动整理';
-  });
-  const pick = (file: File | undefined) => file && act(async () => {
-    const text = await file.text();
-    if (text.length > MAX) throw new Error(`这个文件有 ${text.length} 字，最多 ${MAX} 字，请拆开再加`);
-    setContent(text);
-    if (!title) setTitle(file.name.replace(/\.[^.]+$/, '').slice(0, 200));
-  });
   return (
     <>
       <p className="v4-crumb"><Link to="/v4/knowledge">知识库</Link></p>
-      <h1 className="v4-h1">加原料</h1>
-      <p className="v4-hint">原料只有管理者看得到。AI 会自动把它整理成页面并发布，不用确认；改得不对可以在「最近变动」里退回。也可以<Link className="v4-link" to="/v4/knowledge/new">自己写一页</Link>。</p>
-      <form className="v4-form" onSubmit={e => { e.preventDefault(); void add(); }}>
-        <div className="v4-field"><label htmlFor="src-title">标题</label><input id="src-title" className="v4-input" maxLength={200} value={title} onChange={e => setTitle(e.target.value)} /></div>
-        <div className="v4-field"><label htmlFor="src-url">原文地址（选填，填了会公开显示在来源里）</label><input id="src-url" className="v4-input" type="url" maxLength={2000} value={url} onChange={e => setUrl(e.target.value)} /></div>
-        <div className="v4-field"><label htmlFor="src-content">原文</label><textarea id="src-content" className="v4-input" rows={12} maxLength={MAX} value={content} onChange={e => setContent(e.target.value)} /></div>
-        <div className="v4-field"><label htmlFor="src-file">或选一个 .md、.txt 文件</label><input id="src-file" className="v4-input" type="file" accept=".md,.txt,text/plain,text/markdown" onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} /></div>
-        <div className="v4-row"><button type="submit" className="v4-btn-s primary" disabled={busy || !title.trim() || !content.trim()}>存为原料</button></div>
-      </form>
+      <h1 className="v4-h1">更新记录</h1>
+      <p className="v4-hint">内容来自飞书知识库。每晚 22 点扫一遍，新增、改动、删除的文档由 AI 更新对应的页面并发布，不用确认；改得不对可以在「最近变动」里退回。也可以<Link className="v4-link" to="/v4/knowledge/new">自己写一页</Link>。</p>
       <Loaded load={load}>
-        {({ sources, auto }) => (
+        {({ sources, auto, scan }) => (
           <>
+            <Scan scan={scan} reload={reload} />
             <Progress auto={auto} reload={reload} />
-            <section className="v4-section" aria-label="已有原料">
-              <h2 className="v4-h2">已有原料</h2>
-              {sources.length === 0 ? <p className="v4-hint">还没有原料。</p> : <ul className="v4-source-list">{sources.map(s => <Source key={s.id} source={s} reload={reload} />)}</ul>}
+            <section className="v4-section" aria-label="来源">
+              <h2 className="v4-h2">来源</h2>
+              {sources.length === 0 ? <p className="v4-hint">还没有扫到文档。</p> : <ul className="v4-source-list">{sources.map(s => <Source key={s.id} source={s} reload={reload} />)}</ul>}
             </section>
           </>
         )}
       </Loaded>
     </>
+  );
+}
+
+function scanText({ configured, running, last }: WikiScan): string {
+  if (!configured) return '服务端没配飞书应用或知识库编号，扫不了。';
+  if (running) return '正在扫，要几分钟。';
+  if (!last) return '还没扫过。';
+  const at = fmtDateTime(last.finishedAt);
+  return last.ok ? `上次 ${at}，看了 ${last.docs} 篇，${last.changed ? `${last.changed} 篇有变化` : '没有变化'}。` : `上次 ${at} 没扫成：${last.message}。一小时后再试。`;
+}
+function Scan({ scan, reload }: { scan: WikiScan; reload: () => Promise<void> }) {
+  const { busy, act } = useAct();
+  return (
+    <section className="v4-section" aria-label="扫描飞书知识库">
+      <div className="v4-section-head">
+        <h2 className="v4-h2">扫描飞书知识库</h2>
+        <button type="button" className="v4-btn-s" disabled={busy || scan.running || !scan.configured} onClick={() => void act(async () => { await startWikiScan(); await reload(); })}>现在扫一遍</button>
+      </div>
+      <p>{scanText(scan)}</p>
+      {scan.last?.ok && scan.last.message && <p className="v4-hint">{scan.last.message}</p>}
+    </section>
   );
 }
 
@@ -80,8 +79,8 @@ function Source({ source: s, reload }: { source: WikiSource; reload: () => Promi
     <li>
       <div className="v4-section-head">
         <div>
-          <p>{s.title}</p>
-          <p className="v4-hint">{[STATUS[s.status], s.fromQa && '来自问答记录', fmtDateTime(s.createdAt), `${s.size} 字`].filter(Boolean).join(' · ')}</p>
+          <p>{s.url ? <a className="v4-link" href={s.url} target="_blank" rel="noreferrer">{s.title}</a> : s.title}</p>
+          <p className="v4-hint">{[STATUS[s.status], s.fromQa ? '来自问答记录' : s.place, `${fmtDateTime(s.editedAt)} 修改`, `${s.size} 字`].filter(Boolean).join(' · ')}</p>
           {s.note && <p className="v4-hint">{s.note}</p>}
           {s.pages.length > 0 && <p className="v4-hint">用在：{s.pages.map((p, i) => <span key={p.id}>{i > 0 && '、'}<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link></span>)}</p>}
         </div>
@@ -92,8 +91,8 @@ function Source({ source: s, reload }: { source: WikiSource; reload: () => Promi
 }
 
 function progressText(a: WikiAuto): string {
-  const failed = a.failed > 0 ? `${a.failed} 份原料没整理成，在下面点「再试一次」。` : '';
-  const left = [a.waiting > 0 && `${a.waiting} 份原料等着整理`, a.toCheck > 0 && `${a.toCheck} 页等着自查`].filter(Boolean).join('，');
+  const failed = a.failed > 0 ? `${a.failed} 段内容没整理成，在下面点「再试一次」。` : '';
+  const left = [a.waiting > 0 && `${a.waiting} 段内容等着整理`, a.toCheck > 0 && `${a.toCheck} 页等着自查`].filter(Boolean).join('，');
   if (a.paused) return `已暂停${left ? `，${left}` : ''}。${failed}`;
   if (a.problem) return `${a.problem}，恢复后会接着做${left ? `：${left}` : ''}。${failed}`;
   if (a.restUntil && left && !a.running) return `连着三次没做成，歇到 ${fmtDateTime(a.restUntil)} 再接着做：${left}。${failed}`;
@@ -112,7 +111,7 @@ function Progress({ auto, reload }: { auto: WikiAuto; reload: () => Promise<void
       </div>
       <p>{progressText(auto)}</p>
       {auto.stuck.map(p => <p key={p.id} className="v4-hint">自查没做成：<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link>（{p.note}），这一页再有变化或满 30 天会重查。</p>)}
-      <p className="v4-hint">AI 还会定期自查有变化的页面：合并重复的、修好断掉的链接、拆开太长的。机器人写进来的问答也会自动当成原料。</p>
+      <p className="v4-hint">AI 还会定期自查有变化的页面：合并重复的、修好断掉的链接、拆开太长的。机器人写进来的问答也会自动整理进来。</p>
       {auto.log.length > 0 && (
         <>
           <h3 className="v4-h3">最近变动</h3>

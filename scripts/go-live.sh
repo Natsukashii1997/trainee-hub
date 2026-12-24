@@ -54,7 +54,7 @@ is "线上是最新的 main（${LATEST:0:7}）" '[ "$RUNNING" = "$LATEST" ]' "�
 is "没开演示模式" '[ -z "${TRAINEE_HUB_DEMO:-}" ]'
 is "PUBLIC_ORIGIN 是 https://$DOMAIN" '[ "${PUBLIC_ORIGIN:-}" = "https://$DOMAIN" ]' "没填或不对"
 is "FEISHU_REDIRECT_URI 是正式回调地址" '[ "${FEISHU_REDIRECT_URI:-}" = "https://$DOMAIN/api/v4/auth/feishu/callback" ]' "没填或不对"
-for k in FEISHU_APP_ID FEISHU_APP_SECRET FEISHU_TENANT_KEY FEISHU_ADMIN_OPEN_IDS; do is "$k" '[ -n "${!k:-}" ]' "没填"; done
+for k in FEISHU_APP_ID FEISHU_APP_SECRET FEISHU_TENANT_KEY FEISHU_ADMIN_OPEN_IDS FEISHU_WIKI_SPACE_ID FEISHU_WIKI_SKIP; do is "$k" '[ -n "${!k:-}" ]' "没填"; done
 is "后端健康" 'curl -fs -m 5 http://127.0.0.1:5325/api/health | grep -q "\"ok\":true"'
 is "后端用的是现在的环境变量" '[ "$(stat -c %Y /etc/trainee-hub/env)" -le "$(date -d "$(systemctl show -p ActiveEnterTimestamp --value trainee-hub)" +%s)" ]' "改过 env 还没重启 trainee-hub"
 is "两天内有每日备份" '[ -n "$(find /var/backups/trainee-hub -name "daily-*.dump" -mmin -2880 | head -1)" ]'

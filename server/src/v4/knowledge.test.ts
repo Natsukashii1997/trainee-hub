@@ -7,6 +7,9 @@ import { createApp } from '../app.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
+import type { Source } from '../coach/kb.ts';
+import type { WikiNode } from './wiki.ts';
+import { createWikiScan, lastDue, split, type WikiScan } from './wikiScan.ts';
 import { createSession, SESSION_COOKIE, sha256hex, upsertMember } from './session.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -22,6 +25,21 @@ const cookies: Record<string, string> = {};
 const KEY = `th_agent_${'a'.repeat(43)}`;
 const BOT = `th_agent_${'b'.repeat(43)}`;
 type Obj = Record<string, any>;
+let scan: WikiScan;
+/** 飞书知识库的替身：目录和每篇的正文。reads 记读了哪几篇 */
+let tree: Record<string, WikiNode[]> = {};
+let bodies: Record<string, string> = {};
+let reads: string[] = [];
+const body = async (token: string) => {
+  reads.push(token);
+  if (bodies[token] === undefined) throw new Error('飞书返回错误（99991672）');
+  return bodies[token];
+};
+const feishu: Source = {
+  // 正文变了版本号就变
+  revision: async t => [...(bodies[t] ?? '')].reduce((n, ch) => (n * 31 + ch.codePointAt(0)!) % 1e9, 7), docx: async t => ({ body: await body(t), sheets: false, partial: false }), sheet: body, bitable: body,
+};
+const node = (token: string, title: string, over: Partial<WikiNode> = {}): WikiNode => ({ token: `n_${token}`, docToken: token, kind: 'docx', title, url: `https://x.feishu.cn/wiki/${token}`, hasChild: false, editedAt: new Date('2026-12-01T02:00:00Z'), ...over });
 
 before(async () => {
   pool = createPool(url);
@@ -36,7 +54,8 @@ before(async () => {
     cookies[who] = `${SESSION_COOKIE}=${encodeURIComponent(await createSession(pool, m.id))}`;
     if (isAdmin) await pool.query(`insert into agent_key (name, key_hash, created_by, purpose) values ('Mac', $1, $2, 'ai'), ('机器人', $3, $2, 'feishu')`, [sha256hex(KEY), m.id, sha256hex(BOT)]);
   }
-  server = createApp(pool, { feishu: { config: null } });
+  scan = createWikiScan(pool, { wiki: { spaceName: async () => '手册', children: async (_, parent) => tree[parent] ?? [], text: async () => '' }, source: feishu, spaceId: 's', skip: ['n_skip'], tenantKey: 't' });
+  server = createApp(pool, { feishu: { config: null }, wikiScan: scan });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -46,7 +65,7 @@ after(async () => {
   lockClient.release();
   await pool.end();
 });
-beforeEach(() => pool.query('delete from wiki_page; delete from wiki_source; delete from qa_entry; delete from ai_task; update ai_setting set paused = false'));
+beforeEach(() => pool.query('delete from wiki_page; delete from wiki_source; delete from qa_entry; delete from ai_task; delete from wiki_scan; update ai_setting set paused = false'));
 
 async function call(who: string | null, path: string, method = 'GET', body?: unknown): Promise<{ status: number; body: Obj }> {
   const headers: Record<string, string> = { 'content-type': 'application/json', ...(who === 'agent' || who === 'bot' ? { authorization: `Bearer ${who === 'bot' ? BOT : KEY}` } : who ? { cookie: cookies[who] } : {}) };
@@ -55,7 +74,8 @@ async function call(who: string | null, path: string, method = 'GET', body?: unk
 }
 const page = (over: Obj = {}) => ({ title: '怎样提问', topic: '方法', summary: '先说目标', content: '## 做法\n先说目标，再给材料。', publish: true, ...over });
 const save = async (over: Obj = {}) => (await call('admin', '/knowledge/pages', 'POST', page(over))).body.page;
-const source = async (over: Obj = {}) => (await call('admin', '/knowledge/sources', 'POST', { title: '提问笔记', url: '', content: '提问要先说目标，再给材料。', ...over })).body.id as string;
+const source = async ({ title = '提问笔记', url = '', content = '提问要先说目标，再给材料。' }: Obj = {}) =>
+  (await pool.query(`insert into wiki_source (title, url, content, added_by) select $1, $2, $3, id from member where is_admin returning id`, [title, url, content])).rows[0].id as string;
 const cite = (page: string, ...sources: string[]) => pool.query('insert into wiki_page_source (page_id, source_id) select $1, unnest($2::text[])', [page, sources]);
 const titles = async (who: string, query = '') => ((await call(who, `/knowledge${query}`)).body.cards as Obj[]).map(c => c.title).sort();
 
@@ -84,7 +104,7 @@ describe('页面', () => {
   });
 
   test('只有管理者能写；每存一次留一版；拿旧版本号来存不覆盖', async () => {
-    for (const [path, method] of [['/knowledge/pages', 'POST'], ['/knowledge/sources', 'POST'], ['/knowledge/sources', 'GET']]) assert.equal((await call('bob', path, method, method === 'POST' ? page() : undefined)).status, 403);
+    for (const [path, method] of [['/knowledge/pages', 'POST'], ['/knowledge/sources', 'GET'], ['/knowledge/scan', 'GET'], ['/knowledge/scan', 'POST']]) assert.equal((await call('bob', path, method, method === 'POST' ? page() : undefined)).status, 403);
     const p = await save();
     assert.equal((await call('bob', `/knowledge/pages/${p.id}`, 'PUT', page())).status, 403);
     const next = (await call('admin', `/knowledge/pages/${p.id}`, 'PUT', page({ content: '新正文', version: 1 }))).body.page;
@@ -370,6 +390,152 @@ describe('自动整理', () => {
     assert.ok(await next());
   });
 
+  describe('每晚扫飞书知识库', () => {
+    const SKU = (price: number, more = '') => `## 产品SKU标准档案\n\n### 安心学\n**产品名称**：安心学\n**价格**：${price} 元\n**产品定义**：${'全学期的一对一辅导，先测评再签合同。'.repeat(70)}\n\n### 学考无忧\n**产品名称**：学考无忧\n**状态**：已废止\n**价格**：800 元\n**产品定义**：${'考前十五天的集中复习，保通过。'.repeat(80)}${more}`;
+    const LONG = '这一篇讲清楚怎么请假、找谁批、要提前几天、临时有事怎么办，以及销假要做什么。'.repeat(3);
+    const night = async () => { reads = []; await scan.scan(); };
+    beforeEach(() => { tree = { '': [node('sku', '产品SKU标准档案', { kind: 'bitable', editedAt: new Date('2026-12-23T02:00:00Z') }), node('leave', '请假流程', { hasChild: true })], n_leave: [node('sick', '病假')] }; bodies = { sku: SKU(2000), leave: LONG, sick: `${LONG}病假要医院证明。` }; });
+    const parts = async () => (await pool.query('select doc_id, part, status, content from wiki_source order by doc_id, part')).rows as Obj[];
+    /** 把排着的活都做完，每份原料写一页，标题是段首的标题 */
+    const digest = async () => {
+      for (let t = await next(); t; t = await next()) {
+        const title = /产品名称\*\*：(.+)/.exec(t.prompt)?.[1] ?? /<原料标题-\w+>\n(.+)/.exec(t.prompt)![1];
+        await done(t, { pages: [write({ title, content: /<原料-(\w+)>\n([\s\S]*?)\n<\/原料-\1>/.exec(t.prompt)![2] })], merges: [] });
+        await checked();
+      }
+    };
+
+    test('价格从 2000 改成 1000：只重新整理那一个产品，提示里写明旧说法作废，页面留下最新的和变化记录', async () => {
+      await night();
+      assert.deepEqual((await parts()).map(p => [p.doc_id, p.part]), [['leave', ''], ['sick', ''], ['sku', '学考无忧'], ['sku', '安心学']]);
+      await digest();
+      assert.deepEqual(await titles('bob'), ['学考无忧', '安心学', '病假', '请假流程']);
+      // 没变化就什么都不派，文档也不重读
+      await night();
+      assert.deepEqual([await next(), reads, (await call('admin', '/knowledge/scan')).body.last.changed], [null, ['sku'], 0]);
+
+      bodies.sku = SKU(1000);
+      await night();
+      assert.deepEqual((await parts()).filter(p => p.status === 'waiting').map(p => p.part), ['安心学']);
+      const task = (await next())!;
+      assert.match(task.prompt, /<改掉或删掉的行-\w+>\n\*\*价格\*\*：2000 元\n<\//);
+      assert.match(task.prompt, /<新增或改过的行-\w+>\n\*\*价格\*\*：1000 元\n<\//);
+      assert.ok(task.prompt.includes('最后修改：2026-12-23') && task.prompt.includes('依据日期：2026-12-23'));
+      const { id, content } = (await pool.query(`select id, content from wiki_page where title = '安心学'`)).rows[0];
+      await done(task, { pages: [write({ pageId: id, content: content.replace('2000 元', '1000 元'), change: '价格从 2000 元改成 1000 元' })], merges: [] });
+      const seen = await read(id);
+      assert.ok(seen.content.includes('1000 元') && !seen.content.includes('2000 元'));
+      assert.deepEqual([seen.changes, seen.sources], [[{ on: '2026-12-23', text: '价格从 2000 元改成 1000 元' }], [{ title: '产品SKU标准档案', url: 'https://x.feishu.cn/wiki/sku' }]]);
+      await checked();
+      assert.equal(await next(), null);
+    });
+
+    test('长文档里只换掉一小块，专讲这一块的页面照样能整段改写；文档改名不算新说法', async () => {
+      const long = (rule: string) => `# 手册\n${'这里是和假期无关的其他规定，照旧执行。\n'.repeat(120)}${rule}`;
+      const [was, now] = ['年假每年五天，必须当年休完，过期作废不补。', '带薪休假改为十二个工作日，允许结转到次年三月。'];
+      bodies.leave = long(was);
+      tree = { '': [node('leave', '请假流程')] };
+      await night();
+      await done((await next())!, { pages: [write({ title: '年假', content: was })], merges: [] });
+      await checked();
+      bodies.leave = long(now);
+      await night();
+      const { id } = (await pool.query('select id from wiki_page')).rows[0];
+      await done((await next())!, { pages: [write({ pageId: id, title: '年假', content: now, change: '年假从 5 天改成 12 个工作日' })], merges: [] });
+      assert.equal((await read(id)).content, now);
+      await checked();
+      tree = { '': [node('leave', '休假制度', { editedAt: new Date('2027-01-01T02:00:00Z') })] };
+      await night();
+      assert.deepEqual((await pool.query('select title, edited_at, status from wiki_source')).rows, [{ title: '休假制度', edited_at: new Date('2026-12-01T02:00:00Z'), status: 'done' }]);
+    });
+
+    test('文档里删掉一段：只靠它的页面撤下；之后没有变化就不再算有变化', async () => {
+      await night();
+      await digest();
+      bodies.sku = SKU(2000).split('### 学考无忧')[0];
+      await night();
+      await done((await next())!, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), ['安心学', '病假', '请假流程']);
+      const changed = async () => (await call('admin', '/knowledge/scan')).body.last.changed;
+      assert.equal(await changed(), 1);
+      await night();
+      assert.deepEqual([await changed(), await next()], [0, null]);
+    });
+
+    test('旧文档先整理、新文档后整理；新建页面不算变化', async () => {
+      tree[''].push(node('old', '更早的一篇', { editedAt: new Date('2025-01-01T00:00:00Z') }));
+      bodies.old = `${LONG}旧的说法。`;
+      await night();
+      const task = (await next())!;
+      assert.ok(task.prompt.includes('更早的一篇'));
+      await done(task, { pages: [write({ change: '不该留下' })], merges: [] });
+      assert.deepEqual((await read((await pool.query('select id from wiki_page')).rows[0].id)).changes, []);
+    });
+
+    test('文档删掉：只靠它的页面撤下，写明原因；放回来就重新发布。没人用过的直接去掉', async () => {
+      await night();
+      await digest();
+      delete tree.n_leave;
+      await night();
+      const task = (await next())!;
+      assert.ok(task.prompt.includes('不能再当依据'));
+      await done(task, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), ['学考无忧', '安心学', '请假流程']);
+      assert.equal((await sources()).find(s => s.title === '病假')!.note, '撤成草稿：病假');
+      assert.equal((await pool.query(`select why from wiki_page_version order by created_at desc limit 1`)).rows[0].why, '唯一的依据已经从飞书知识库里删掉或作废，撤成草稿');
+      await night();
+      assert.equal(await next(), null);
+      tree.n_leave = [node('sick', '病假')];
+      await night();
+      await done((await next())!, { pages: [], merges: [] });
+      assert.deepEqual(await titles('bob'), ['学考无忧', '安心学', '病假', '请假流程']);
+      tree[''].push(node('brief', '临时的一篇'));
+      bodies.brief = LONG + LONG;
+      await night();
+      tree[''].pop();
+      await night();
+      assert.ok(!(await parts()).some(p => p.doc_id === 'brief'));
+    });
+
+    test('一下子少了一大半：当成权限出了问题，什么都不动，写明原因；应用看不到目录也一样', async () => {
+      tree[''] = Array.from({ length: 12 }, (_, i) => node(`d${i}`, `第 ${i} 篇`));
+      bodies = Object.fromEntries(tree[''].map((n, i) => [n.docToken, `${LONG}${i}`]));
+      await night();
+      tree[''] = tree[''].slice(0, 3);
+      await night();
+      const { last } = (await call('admin', '/knowledge/scan')).body;
+      assert.deepEqual([last.ok, last.message], [false, '这次有 9 篇以前收过的文档读不到了，超过一半，先不动知识库。请检查应用的权限和知识库编号']);
+      assert.equal((await parts()).length, 12);
+    });
+
+    test('跳过的目录、已废止的、只有一句话的目录页不收；没权限读的表格写明是哪张；快捷方式只收一次', async () => {
+      tree[''].push(node('skip', '成员成长档案'), node('dead', '旧规则'), node('dir', '目录'), node('grid', '通讯名录', { kind: 'sheet' }), node('leave', '请假流程', { token: 'n_leave2' }));
+      Object.assign(bodies, { skip: LONG, dead: `状态：已废止\n${LONG}`, dir: '# 目录\n第一次来，先看「请假流程」。\n## 第一章' });
+      await night();
+      assert.deepEqual([...new Set((await parts()).map(p => p.doc_id))], ['leave', 'sick', 'sku']);
+      assert.deepEqual([(await call('admin', '/knowledge/scan')).body.last.message, reads.includes('skip')], ['飞书应用没开读电子表格的权限，这 1 张没收：通讯名录', false]);
+    });
+
+    test('整理到一半飞书又改了：这次的结果不用，拿新的再来', async () => {
+      await night();
+      const task = (await next())!;
+      const doc = /病假要医院证明/.test(task.prompt) ? 'sick' : 'leave';
+      bodies[doc] += '新加一句。';
+      await night();
+      await done(task, { pages: [write()], merges: [] });
+      assert.deepEqual(await titles('bob'), []);
+      assert.ok((await next())!.prompt.includes('新加一句。'));
+    });
+
+    test('管理者能马上扫；没配飞书时说明白', async () => {
+      const got = await call('admin', '/knowledge/scan', 'POST');
+      assert.deepEqual([got.status, got.body.running], [202, true]);
+      await scan.scan();
+      const { running, last } = (await call('admin', '/knowledge/scan')).body;
+      assert.deepEqual([running, last.ok, last.docs, last.changed], [false, true, 3, 3]);
+    });
+  });
+
   describe('问答变原料', () => {
     const ask = (over: Obj = {}) => call('bot', '/agent/qa', 'POST', { externalId: 'om_1', question: '怎样提问？', answer: '先说目标。', askerOpenId: 'ou_secret', askedAt: '2026-12-24T10:00:00+08:00', ...over });
     const settled = () => pool.query(`update qa_entry set updated_at = now() - interval '1 hour'`);
@@ -418,10 +584,11 @@ describe('自动整理', () => {
       assert.equal((await sources()).find(s => s.fromQa)!.note, '撤成草稿：新页；还用着这条回答、AI 没有改：还有别的依据');
     });
 
-    test('撤下的页面不给别的原料看；新内容正好同名就整页换掉，不留旧内容和旧来源', async () => {
+    test('撤下的页面不给别的原料看；新内容正好同名就整页换掉，不留旧内容、旧来源和旧的变化记录', async () => {
       await ask();
       await settled();
       await done((await next())!, { pages: [write({ content: '错误的旧答案。'.repeat(20) })], merges: [] });
+      await pool.query(`update wiki_page_version set change = '从对的改成错的'`);
       await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
       await settled();
       await done((await next())!, { pages: [], merges: [] });
@@ -431,7 +598,7 @@ describe('自动整理', () => {
       await done(task, { pages: [write({ content: '正确做法。' })], merges: [] });
       const { id } = (await pool.query('select id from wiki_page')).rows[0];
       const seen = await read(id, 'admin');
-      assert.deepEqual([seen.status, seen.content, seen.sources.map((s: Obj) => s.id)], ['published', '正确做法。', [fresh]]);
+      assert.deepEqual([seen.status, seen.content, seen.sources.map((s: Obj) => s.id), seen.changes], ['published', '正确做法。', [fresh], []]);
     });
 
     test('已经按处理结果改对的页面：处理结果换了措辞，AI 觉得不用改，就不撤', async () => {
@@ -539,5 +706,25 @@ describe('自动整理', () => {
       await save();
       assert.equal((await call('bot', '/agent/search?q=目标')).body.knowledge[0].content, page().content);
     });
+  });
+});
+
+describe('切段和时间', () => {
+  test('长文档按标题切，带上级标题；前面加了内容，后面的段不跟着变；标题改了照样认得', () => {
+    const doc = (intro = '', name = '退费') => `# 手册\n${intro}\n## 报名\n${'报名要交材料。\n'.repeat(8)}## ${name}\n### 规则\n${'退费按合同来。\n'.repeat(8)}`;
+    const first = split(doc(), 80);
+    assert.deepEqual(first.map(p => p.key), ['报名', '规则']);
+    assert.ok(first[1].text.startsWith('（所在章节：手册）\n## 退费\n### 规则'));
+    const again = split(doc('开头多写了一大段。'.repeat(12)), 80, new Set(first.map(p => p.key)));
+    assert.equal(again.find(p => p.key === '规则')!.text, first[1].text);
+    assert.deepEqual(split('## 甲\n一\n## 甲\n二', 1).map(p => p.key), ['甲', '甲 #2']);
+    const flat = split('长'.repeat(30000), 6000);
+    assert.deepEqual([flat.length, flat.map(p => p.text).join('').length], [3, 30000]);
+  });
+
+  test('每晚 22 点（北京时间）扫一次', () => {
+    assert.equal(new Date(lastDue(Date.parse('2026-12-24T21:59:00+08:00'))).toISOString(), '2026-12-23T14:00:00.000Z');
+    assert.equal(new Date(lastDue(Date.parse('2026-12-24T22:00:00+08:00'))).toISOString(), '2026-12-24T14:00:00.000Z');
+    assert.equal(new Date(lastDue(Date.parse('2026-12-25T07:00:00+08:00'))).toISOString(), '2026-12-24T14:00:00.000Z');
   });
 });

@@ -209,14 +209,16 @@ export interface KnowledgePage extends KnowledgeCard {
   content: string; version: number; ai: AiTrace | null;
   /** 正文里的 [[标题]] 对应哪一页 */
   links: Record<string, string>;
-  /** 原料编号只给管理者 */
+  /** 编号只给管理者 */
   sources: { id?: string; title: string; url: string }[];
+  /** 依据变了、页面跟着改了什么，最新的在前；on 是依据改动的日期 */
+  changes: { on: string; text: string }[];
   /** 并进这一页的页面，只给管理者 */
   merged: { id: string; title: string; version: number }[];
 }
 export interface PageInput { title: string; topic: string; summary: string; content: string; publish: boolean; version?: number }
 export interface WikiSource {
-  id: string; title: string; url: string; size: number; createdAt: string;
+  id: string; title: string; url: string; /** 在飞书知识库的哪个目录下 */ place: string; size: number; /** 飞书里最后修改的时间；问答是收进来的时间 */ editedAt: string;
   /** 自动整理到哪一步；note 写没做成的原因或没写进去的说明 */
   status: 'waiting' | 'running' | 'done' | 'failed'; note: string;
   /** 从问答记录来的 */
@@ -235,7 +237,10 @@ export const fetchKnowledgePage = (id: string) => json<{ page: KnowledgePage }>(
 export const savePage = (id: string | null, input: PageInput) =>
   json<{ page: KnowledgePage }>(id ? `/knowledge/pages/${id}` : '/knowledge/pages', id ? 'PUT' : 'POST', input).then(r => r.page);
 export const fetchWikiSources = () => json<{ sources: WikiSource[] }>('/knowledge/sources').then(r => r.sources);
-export const addWikiSource = (input: { title: string; url: string; content: string }) => json<{ id: string }>('/knowledge/sources', 'POST', input).then(r => r.id);
+/** 每晚扫飞书知识库：last 是上次的结果，message 写哪些没读到或为什么没扫成 */
+export interface WikiScan { configured: boolean; running: boolean; last: { finishedAt: string; ok: boolean; message: string; docs: number; changed: number } | null }
+export const fetchWikiScan = () => json<WikiScan>('/knowledge/scan');
+export const startWikiScan = () => json<WikiScan>('/knowledge/scan', 'POST', {});
 export const retryWikiSource = (id: string) => json<{ ok: true }>(`/knowledge/sources/${id}/retry`, 'POST', {});
 export const fetchWikiAuto = () => json<WikiAuto>('/knowledge/auto');
 export const pauseWiki = (paused: boolean) => json<WikiAuto>('/knowledge/auto', 'PUT', { paused });

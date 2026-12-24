@@ -25,6 +25,12 @@ export default function KnowledgePage() {
           </div>
           {p.summary && <p className="v4-lead">{p.summary}</p>}
           <p className="v4-hint">{[p.status === 'draft' && '草稿', p.topic, `${fmtFull(p.updatedAt)} 更新`].filter(Boolean).join(' · ')}</p>
+          {p.changes.length > 0 && (
+            <section className="v4-section" aria-label="最近变化">
+              <h2 className="v4-h2">最近变化</h2>
+              <ul className="v4-sources">{p.changes.map((c, i) => <li key={i}>{fmtFull(c.on)}　{c.text}</li>)}</ul>
+            </section>
+          )}
           <Markdown text={p.content} links={p.links} />
           {p.sources.length > 0 && (
             <section className="v4-section" aria-label="来源">

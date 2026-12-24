@@ -1,5 +1,5 @@
-// v4.0 知识库：平台自己存的 Wiki（取代原来的飞书知识库映射）。
-// 三层：原料（原文照存，只有管理者看得到）→ 页面（AI 按原料自动新建、更新并发布，见 wikiAuto.ts；管理者也能自己写）→ 页面之间用 [[标题]] 互相链接。
+// v4.0 知识库：平台自己存的 Wiki，内容来自飞书知识库。
+// 三层：原料（每晚从飞书扫来的文档，见 wikiScan.ts；机器人的问答）→ 页面（AI 按原料自动新建、更新并发布，见 wikiAuto.ts；管理者也能改）→ 页面之间用 [[标题]] 互相链接。
 // 每存一次留一版，能恢复到任何一版。
 import type http from 'node:http';
 import type pg from 'pg';
@@ -10,6 +10,7 @@ import { hasWords, offsetOf, wordsOf } from './paging.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
 import { autoView, keepVersion, linkNames, MAX_CONTENT } from './wikiAuto.ts';
+import { scanView, type WikiScan } from './wikiScan.ts';
 
 const LIMIT = 48;
 
@@ -53,11 +54,12 @@ async function readPage(pool: pg.Pool, m: Member, id: string) {
        from wiki_page k where k.id = (select coalesce(merged_into, id) from wiki_page where id = $1) and ($2 or k.status = 'published')`, [id, m.isAdmin]);
   const page = rows[0];
   if (!page) throw new ApiError(404, '没有这一页');
-  // 成员只看得到有公开地址的来源；原料的标题和原文只给管理者
+  // 来源是飞书文档的标题和地址，一篇的几段只列一次；问答没有地址，只给管理者看
   const sources = (await pool.query<{ id: string; title: string; url: string }>(
-    `select s.id, s.title, s.url from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1 and ($2 or s.url <> '') order by s.created_at, s.id`, [page.id, m.isAdmin])).rows;
+    `select min(s.id) as id, s.title, s.url from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1 and ($2 or s.url <> '') group by s.title, s.url, coalesce(s.doc_id, s.id) order by min(s.created_at), min(s.id)`, [page.id, m.isAdmin])).rows;
   return {
     ...toCard(page), content: page.content, version: page.version, ai: page.trace ?? null, links: await linksOf(pool, page.content, m.isAdmin),
+    changes: (await pool.query<{ on: string; text: string }>(`select to_char(coalesce(changed_on, (created_at at time zone 'Asia/Shanghai')::date), 'YYYY-MM-DD') as "on", change as text from wiki_page_version where page_id = $1 and change <> '' order by version desc limit 5`, [page.id])).rows,
     // 并进来的页面在这里恢复：它们自己的地址会转到这一页
     merged: m.isAdmin ? (await pool.query<{ id: string; title: string; version: number }>('select id, title, version from wiki_page where merged_into = $1 order by updated_at desc', [page.id])).rows : [],
     sources: m.isAdmin ? sources : sources.map(({ title, url }) => ({ title, url })),
@@ -91,7 +93,7 @@ async function restore(pool: pg.Pool, m: Member, id: string, b: Body) {
                 status = case when p.status = 'merged' or p.withdrawn then 'published' else p.status end, merged_into = null, withdrawn = false
            from wiki_page_version v where p.id = $1 and v.page_id = p.id and v.version = $2 returning p.title`, [id, b.version]);
       if (!now) throw new ApiError(404, '没有这一版');
-      await keepVersion(c, id, { action: 'restore', why: `恢复到第 ${b.version} 版`, member: m.id });
+      await keepVersion(c, id, { action: 'restore', why: `恢复到第 ${b.version} 版`, change: `恢复到第 ${b.version} 版的内容`, member: m.id });
       if (now.title !== old.title) await relink(c, m, old.title, now.title);
     });
   } catch (e) {
@@ -129,26 +131,23 @@ async function savePage(pool: pg.Pool, m: Member, b: Body, id: string | null): P
   }
 }
 
-/* ---------- 原料 ---------- */
+/* ---------- 来源 ---------- */
 
-async function addSource(pool: pg.Pool, m: Member, b: Body): Promise<string> {
-  const url = text(b, 'url', '原文地址', 2000);
-  if (url && !/^https?:\/\//.test(url)) throw bad('原文地址要以 http:// 或 https:// 开头');
-  const { rows } = await pool.query<{ id: string }>('insert into wiki_source (title, url, content, added_by) values ($1, $2, $3, $4) returning id',
-    [text(b, 'title', '标题', 200, true), url, text(b, 'content', '原文', MAX_CONTENT, true), m.id]);
-  return rows[0].id;
-}
-
+/** 一篇飞书文档的几段合成一行；没整理成的排最前 */
 const listSources = async (pool: pg.Pool) =>
   (await pool.query(
-    `select s.id, s.title, s.url, length(s.content) as size, s.created_at as "createdAt", s.status, s.note, s.qa_id is not null as "fromQa",
-            (select coalesce(json_agg(json_build_object('id', p.id, 'title', p.title) order by p.title), '[]') from wiki_page_source ps join wiki_page p on p.id = ps.page_id where ps.source_id = s.id and p.status <> 'merged') as pages
-       from wiki_source s order by s.status = 'failed' desc, s.created_at desc, s.id limit 100`)).rows;
+    `select min(s.id) as id, min(s.title) as title, min(s.url) as url, min(s.place) as place, sum(length(s.content))::int as size, coalesce(max(s.edited_at), min(s.created_at)) as "editedAt", bool_or(s.qa_id is not null) as "fromQa",
+            case when bool_or(s.status = 'failed') then 'failed' when bool_or(s.status = 'running') then 'running' when bool_or(s.status = 'waiting') then 'waiting' else 'done' end as status,
+            left(coalesce(string_agg(distinct nullif(s.note, ''), '；'), ''), 600) as note,
+            (select coalesce(json_agg(json_build_object('id', p.id, 'title', p.title) order by p.title), '[]') from wiki_page p
+              where p.status <> 'merged' and p.id in (select ps.page_id from wiki_page_source ps where ps.source_id = any(array_agg(s.id)))) as pages
+       from wiki_source s group by coalesce(s.doc_id, s.id)
+      order by bool_or(s.status = 'failed') desc, coalesce(max(s.edited_at), min(s.created_at)) desc, min(s.id) limit 300`)).rows;
 
 /* ---------- 路由 ---------- */
 
 /** 处理了返回 true；调用前已确认登录 */
-export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, member: Member): Promise<boolean> {
+export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, member: Member, scan: WikiScan): Promise<boolean> {
   const { pathname } = url;
   const page = pathname.match(/^\/api\/v4\/knowledge\/pages\/([0-9a-f-]{36})$/);
   const versions = pathname.match(/^\/api\/v4\/knowledge\/pages\/([0-9a-f-]{36})\/versions$/);
@@ -175,11 +174,16 @@ export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, 
       send(res, 200, { page: await readPage(pool, member, page[1]) });
     } else if (pathname === '/api/v4/knowledge/sources') {
       needAdmin(member);
-      if (req.method === 'POST') send(res, 201, { id: await addSource(pool, member, await bodyOf(req)) });
-      else {
-        allow(req, 'GET');
-        send(res, 200, { sources: await listSources(pool) });
-      }
+      allow(req, 'GET');
+      send(res, 200, { sources: await listSources(pool) });
+    } else if (pathname === '/api/v4/knowledge/scan') {
+      needAdmin(member);
+      if (req.method === 'POST') {
+        if (!scan.configured) throw new ApiError(409, '服务端没配飞书应用或知识库编号，不能扫描');
+        // 要跑几分钟，不让页面等着
+        void scan.scan().catch(e => console.error(`飞书知识库扫描出错：${(e as Error).message}`));
+      } else allow(req, 'GET');
+      send(res, req.method === 'POST' ? 202 : 200, await scanView(pool, scan));
     } else if (versions) {
       needAdmin(member);
       if (req.method === 'POST') await restore(pool, member, versions[1], await bodyOf(req));
@@ -188,7 +192,7 @@ export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, 
     } else if (retry) {
       allow(req, 'POST');
       needAdmin(member);
-      const done = await pool.query(`update wiki_source set status = 'waiting', score = 0, next_at = now(), note = '' where id = $1 and status = 'failed'`, [retry[1]]);
+      const done = await pool.query(`update wiki_source set status = 'waiting', score = 0, next_at = now(), note = '' where status = 'failed' and (id = $1 or doc_id = (select doc_id from wiki_source where id = $1))`, [retry[1]]);
       if (!done.rowCount) throw new ApiError(409, '这份原料没有失败，不用重试');
       // 正在歇着的也马上接着做
       await pool.query(`update ai_setting set updated_at = now() where feature = 'wiki'`);

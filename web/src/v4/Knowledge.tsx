@@ -1,4 +1,4 @@
-// v4 知识库列表：平台自己存的 Wiki 页面，按主题看，标题、摘要、正文都能搜。管理者另有草稿和「加原料」。
+// v4 知识库列表：平台自己存的 Wiki 页面，按主题看，标题、摘要、正文都能搜。管理者另有草稿和「更新记录」。
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fmtFull } from '../lib/time';
@@ -24,7 +24,7 @@ export default function Knowledge() {
     <>
       <div className="v4-section-head">
         <h1 className="v4-h1">知识库</h1>
-        {me?.isAdmin && <Link className="v4-btn-s primary" to="/v4/knowledge/add">加原料</Link>}
+        {me?.isAdmin && <Link className="v4-btn-s" to="/v4/knowledge/updates">更新记录</Link>}
       </div>
       <form className="v4-find" role="search" onSubmit={(e: FormEvent) => { e.preventDefault(); go({ q: text.trim() }); }}>
         <input className="v4-input" type="search" aria-label="搜索知识库" placeholder="搜索标题和正文" maxLength={100} value={text} onChange={e => setText(e.target.value)} />
