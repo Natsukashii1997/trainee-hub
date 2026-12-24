@@ -9,7 +9,7 @@ const FEATURES: Record<AiFeature, { name: string; reads: string; writes: string 
   skill_info: { name: 'Skill 使用说明和标签', reads: '上传包里的 SKILL.md、文件列表、脚本依赖', writes: '「发新版本」表单，作者确认后保存' },
   prompt_vars: { name: 'Prompt 变量建议', reads: 'Prompt 正文', writes: '「发新版本」表单，作者确认后保存' },
   classify: { name: '用途标签归类', reads: '上传时填的标题、介绍、正文；Skill 读 SKILL.md、文件列表或 GitHub 仓库名', writes: '上传表单，作者看过再发布' },
-  wiki: { name: '知识库整理', reads: '管理者加的一份原料、最相关的几页正文、全部页面标题', writes: '「加原料」页的建议，管理者确认后才存' },
+  wiki: { name: '知识库整理', reads: '原料、问答记录、最相关的几页正文、全部页面标题', writes: '知识库页面，自动发布，不用确认；每一版都留着，能退回' },
 };
 
 export default function AiAccess() {

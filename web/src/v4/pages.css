@@ -854,10 +854,5 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 .v4-md pre { padding: 14px 16px; border-radius: 12px; background: var(--v4-hover); overflow-x: auto; }
 .v4-md pre code { padding: 0; background: none; line-height: 22px; }
 .v4-sources { margin-top: 8px; font-size: 15px; }
-.v4-source-list { margin-top: 12px; }
+.v4-source-list { margin-top: 12px; padding: 0; list-style: none; }
 .v4-source-list > li { padding: 16px 0; border-top: 1px solid var(--v4-line); }
-.v4-suggestion + .v4-suggestion { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--v4-line); }
-.v4-suggestion > .v4-row { margin-top: 16px; }
-.v4-suggestion summary { margin-top: 16px; cursor: pointer; color: var(--v4-blue); }
-/* 建议摆在浅蓝底的 AI 框里，代码和引用换成页面底色才看得出来 */
-.v4-suggestion .v4-md code, .v4-suggestion .v4-md pre, .v4-suggestion .v4-md blockquote { background: var(--v4-bg); }

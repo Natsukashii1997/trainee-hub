@@ -1,14 +1,13 @@
-// v4 知识库的写入，只给管理者：加原料 → AI 建议新建或更新哪些页面 → 逐页确认，存草稿或发布；也能直接改一页。
-import { type ReactNode, useState } from 'react';
+// v4 知识库的写入，只给管理者：加原料，AI 自动整理成页面并发布；这里看进度、看 AI 改了什么、退回、暂停。也能直接写一页、改一页。
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fmtDateTime } from '../lib/time';
-import { AiAssist } from './AiAssist';
-import { addWikiSource, fetchKnowledgePage, fetchWikiSources, type KnowledgePage, type PageInput, savePage, V4Error, type WikiSuggestion } from './api';
-import { Markdown } from './Markdown';
+import { addWikiSource, fetchKnowledgePage, fetchWikiAuto, fetchWikiSources, type KnowledgePage, type PageInput, pauseWiki, restoreVersion, retryWikiSource, savePage, type WikiAction, type WikiAuto, type WikiSource } from './api';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
 const MAX = 40000;
+const POLL_MS = 5000;
 
 function AdminOnly({ children }: { children: ReactNode }) {
   const { me } = useV4();
@@ -18,22 +17,28 @@ function AdminOnly({ children }: { children: ReactNode }) {
 export const AddSource = () => <AdminOnly><Sources /></AdminOnly>;
 
 function Sources() {
-  const load = useLoad(fetchWikiSources, []);
+  const load = useLoad(async () => {
+    const [sources, auto] = await Promise.all([fetchWikiSources(), fetchWikiAuto()]);
+    return { sources, auto };
+  }, []);
+  const { reload } = load;
+  // 还有活没做完时隔几秒看一眼进度
+  const { auto } = load.data ?? {};
+  const moving = Boolean(auto && !auto.paused && !auto.problem && (auto.running || auto.waiting));
+  useEffect(() => {
+    if (!moving) return;
+    const timer = window.setInterval(() => void reload(), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [moving, reload]);
   const { busy, act } = useAct();
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
   const [content, setContent] = useState('');
-  /** 正在整理哪一份 */
-  const [open, setOpen] = useState('');
-  /** 点开过的：收起只是藏起来，没处理完的建议还在 */
-  const [seen, setSeen] = useState<string[]>([]);
-  const show = (id: string) => { setOpen(id); if (id) setSeen(s => [...new Set([...s, id])]); };
   const add = () => act(async () => {
-    const id = await addWikiSource({ title: title.trim(), url: url.trim(), content });
+    await addWikiSource({ title: title.trim(), url: url.trim(), content });
     setTitle(''); setUrl(''); setContent('');
-    show(id);
-    await load.reload();
-    return '原料已存';
+    await reload();
+    return '原料已存，AI 会自动整理';
   });
   const pick = (file: File | undefined) => file && act(async () => {
     const text = await file.text();
@@ -45,7 +50,7 @@ function Sources() {
     <>
       <p className="v4-crumb"><Link to="/v4/knowledge">知识库</Link></p>
       <h1 className="v4-h1">加原料</h1>
-      <p className="v4-hint">原料只有管理者看得到。AI 按它建议新建或更新哪些页面，确认后才会存进知识库。也可以<Link className="v4-link" to="/v4/knowledge/new">自己写一页</Link>。</p>
+      <p className="v4-hint">原料只有管理者看得到。AI 会自动把它整理成页面并发布，不用确认；改得不对可以在「最近变动」里退回。也可以<Link className="v4-link" to="/v4/knowledge/new">自己写一页</Link>。</p>
       <form className="v4-form" onSubmit={e => { e.preventDefault(); void add(); }}>
         <div className="v4-field"><label htmlFor="src-title">标题</label><input id="src-title" className="v4-input" maxLength={200} value={title} onChange={e => setTitle(e.target.value)} /></div>
         <div className="v4-field"><label htmlFor="src-url">原文地址（选填，填了会公开显示在来源里）</label><input id="src-url" className="v4-input" type="url" maxLength={2000} value={url} onChange={e => setUrl(e.target.value)} /></div>
@@ -53,70 +58,74 @@ function Sources() {
         <div className="v4-field"><label htmlFor="src-file">或选一个 .md、.txt 文件</label><input id="src-file" className="v4-input" type="file" accept=".md,.txt,text/plain,text/markdown" onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} /></div>
         <div className="v4-row"><button type="submit" className="v4-btn-s primary" disabled={busy || !title.trim() || !content.trim()}>存为原料</button></div>
       </form>
-      <section className="v4-section" aria-label="已有原料">
-        <h2 className="v4-h2">已有原料</h2>
-        <Loaded load={load}>
-          {rows => rows.length === 0 ? <p className="v4-hint">还没有原料。</p> : (
-            <ul className="v4-source-list">
-              {rows.map(s => (
-                <li key={s.id}>
-                  <div className="v4-section-head">
-                    <div><p>{s.title}</p><p className="v4-hint">{fmtDateTime(s.createdAt)} · {s.size} 字 · {s.pages ? `用在 ${s.pages} 页` : '还没整理'}</p></div>
-                    <button type="button" className="v4-btn-s" aria-expanded={open === s.id} aria-label={`整理「${s.title}」`} onClick={() => show(open === s.id ? '' : s.id)}>{open === s.id ? '收起' : '整理'}</button>
-                  </div>
-                  {seen.includes(s.id) && (
-                    <div hidden={open !== s.id}><AiAssist<{ pages: WikiSuggestion[]; dropped: number }> feature="wiki" label="让 AI 整理成页面" input={async () => ({ sourceId: s.id })}>
-                      {({ pages, dropped }, task) => (
-                        <>
-                          {pages.length === 0 && !dropped && <p>AI 认为这份原料里没有值得单独成页的内容。</p>}
-                          {pages.map(p => <Suggestion key={p.title} page={p} sourceId={s.id} taskId={task.id} onSaved={load.reload} />)}
-                          {dropped > 0 && <p className="v4-hint">另有 {dropped} 条建议不能用：和已有页面重名、内容为空或太长，或超过了 3 页。</p>}
-                        </>
-                      )}
-                    </AiAssist></div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Loaded>
-      </section>
+      <Loaded load={load}>
+        {({ sources, auto }) => (
+          <>
+            <Progress auto={auto} reload={reload} />
+            <section className="v4-section" aria-label="已有原料">
+              <h2 className="v4-h2">已有原料</h2>
+              {sources.length === 0 ? <p className="v4-hint">还没有原料。</p> : <ul className="v4-source-list">{sources.map(s => <Source key={s.id} source={s} reload={reload} />)}</ul>}
+            </section>
+          </>
+        )}
+      </Loaded>
     </>
   );
 }
 
-/** 一条建议：更新旧页时把现在的内容摆在旁边对照 */
-function Suggestion({ page, sourceId, taskId, onSaved }: { page: WikiSuggestion; sourceId: string; taskId: string; onSaved: () => Promise<void> }) {
-  const old = useLoad(async () => (page.pageId ? fetchKnowledgePage(page.pageId) : null), [page.pageId]);
+const STATUS: Record<WikiSource['status'], string> = { waiting: '排队中', running: '整理中', done: '已整理', failed: '没整理成' };
+function Source({ source: s, reload }: { source: WikiSource; reload: () => Promise<void> }) {
   const { busy, act } = useAct();
-  const [saved, setSaved] = useState<KnowledgePage | null>(null);
-  const waiting = Boolean(page.pageId) && !old.data;
-  const save = (publish: boolean) => act(async () => {
-    const { pageId, version, why: _why, ...fields } = page;
-    // 版本用 AI 依据的那一版：整理之后又被改过的，后端会拦下，不盖掉新内容
-    try {
-      setSaved(await savePage(pageId || null, { ...fields, publish, version: version ?? undefined, sourceIds: [sourceId], aiTaskId: taskId }));
-    } catch (e) {
-      if (pageId && e instanceof V4Error && e.status === 409) throw new Error('没存：整理之后这一页又被改过，或者标题和别的页面重名了。请重新点「让 AI 整理成页面」');
-      throw e;
-    }
-    await onSaved();
-    return publish ? '已发布' : '已存草稿';
-  });
   return (
-    <section className="v4-suggestion" aria-label={page.title}>
-      <p className="v4-hint">{page.pageId ? '更新已有页面' : '新建页面'} · {page.topic || '没有主题'} · {page.why}</p>
-      <h3 className="v4-h2">{page.title}</h3>
-      <p>{page.summary}</p>
-      {old.error && <p className="v4-alert" role="alert">{old.error}</p>}
-      <Markdown text={page.content} />
-      {old.data && <details><summary>现在的内容</summary><Markdown text={old.data.content} /></details>}
-      {saved ? <p><Link className="v4-link" target="_blank" to={`/v4/knowledge/${saved.id}`}>{saved.status === 'published' ? '已发布，去看看' : '已存草稿，去看看'}</Link></p> : (
-        <div className="v4-row">
-          <button type="button" className="v4-btn-s primary" disabled={busy || waiting} onClick={() => void save(true)}>发布</button>
-          {/* 更新已发布的页面时不给存草稿，不然那一页会从知识库里消失 */}
-          {old.data?.status !== 'published' && <button type="button" className="v4-btn-s" disabled={busy || waiting} onClick={() => void save(false)}>存草稿</button>}
+    <li>
+      <div className="v4-section-head">
+        <div>
+          <p>{s.title}</p>
+          <p className="v4-hint">{[STATUS[s.status], s.fromQa && '来自问答记录', fmtDateTime(s.createdAt), `${s.size} 字`].filter(Boolean).join(' · ')}</p>
+          {s.note && <p className="v4-hint">{s.note}</p>}
+          {s.pages.length > 0 && <p className="v4-hint">用在：{s.pages.map((p, i) => <span key={p.id}>{i > 0 && '、'}<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link></span>)}</p>}
         </div>
+        {s.status === 'failed' && <button type="button" className="v4-btn-s" disabled={busy} aria-label={`再试一次「${s.title}」`} onClick={() => void act(async () => { await retryWikiSource(s.id); await reload(); })}>再试一次</button>}
+      </div>
+    </li>
+  );
+}
+
+function progressText(a: WikiAuto): string {
+  const left = [a.waiting > 0 && `${a.waiting} 份原料等着整理`, a.toCheck > 0 && `${a.toCheck} 页等着自查`].filter(Boolean).join('，');
+  if (a.paused) return `已暂停${left ? `，${left}` : ''}。`;
+  if (a.problem) return `${a.problem}，恢复后会接着做${left ? `：${left}` : ''}。`;
+  return `${a.running ? '正在处理' : left ? '排队中' : '都处理完了'}${left ? `，${left}` : ''}。`;
+}
+export const ACTION: Record<WikiAction, string> = { create: '新建', edit: '更新', merge: '合并', restore: '恢复' };
+
+function Progress({ auto, reload }: { auto: WikiAuto; reload: () => Promise<void> }) {
+  const { busy, act } = useAct();
+  return (
+    <section className="v4-section" aria-label="自动整理">
+      <div className="v4-section-head">
+        <h2 className="v4-h2">自动整理</h2>
+        <button type="button" className="v4-btn-s" disabled={busy} onClick={() => void act(async () => { await pauseWiki(!auto.paused); await reload(); return auto.paused ? '已继续' : '已暂停，正在做的那一份会做完'; })}>{auto.paused ? '继续' : '暂停'}</button>
+      </div>
+      <p>{progressText(auto)}</p>
+      <p className="v4-hint">AI 还会定期自查有变化的页面：合并重复的、修好断掉的链接、拆开太长的。机器人写进来的问答也会自动当成原料。</p>
+      {auto.log.length > 0 && (
+        <>
+          <h3 className="v4-h3">最近变动</h3>
+          <ul className="v4-source-list">
+            {auto.log.map(l => (
+              <li key={`${l.pageId}-${l.version}`}>
+                <div className="v4-section-head">
+                  <div>
+                    <p>{ACTION[l.action]}：<Link className="v4-link" to={`/v4/knowledge/${l.pageId}`}>{l.title}</Link>{l.into && ` 并进「${l.into}」`}</p>
+                    <p className="v4-hint">{[l.by ?? 'AI', fmtDateTime(l.at), l.why].filter(Boolean).join(' · ')}</p>
+                  </div>
+                  {l.canUndo && <button type="button" className="v4-btn-s" disabled={busy} aria-label={`退回「${l.title}」的上一版`} onClick={() => void act(async () => { await restoreVersion(l.pageId, l.version - 1); await reload(); return '已退回上一版'; })}>退回上一版</button>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

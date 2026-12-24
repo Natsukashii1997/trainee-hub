@@ -111,7 +111,7 @@ describe('工具', () => {
     const mcp = createMcp({ base, key, im });
     await use(mcp, 'record_answer', { question: '补考怎么报名？', answer: '找班主任', _caller: caller('om_5') });
     const found = JSON.parse((await use(mcp, 'search', { query: '补考' })).text);
-    assert.deepEqual(found.knowledge, [{ title: '补考指南', summary: '面向补考学生', topic: '产品', url: `${base}/v4/knowledge/p1` }]);
+    assert.deepEqual(found.knowledge, [{ title: '补考指南', summary: '面向补考学生', topic: '产品', content: '正文', url: `${base}/v4/knowledge/p1` }]);
     assert.deepEqual(found.tools, [{ type: 'prompt', title: '补考提醒话术', summary: '写补考提醒', author: '管理者', url: `${base}/v4/share/${shown.id}` }]);
     assert.deepEqual([found.qa.length, found.qa[0].answer, found.toolTotal], [1, '找班主任', 1]);
     assert.ok(!JSON.stringify(found).includes('on_xu'));

@@ -1,11 +1,13 @@
-// v4 知识库的一页：正文、来源、是不是 AI 整理的；管理者能改。
-import { Link, useParams } from 'react-router-dom';
-import { fmtFull } from '../lib/time';
+// v4 知识库的一页：正文、来源、是不是 AI 整理的；管理者能改、能恢复旧版。
+import { useState } from 'react';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { fmtDateTime, fmtFull } from '../lib/time';
 import { traceText } from './AiAssist';
-import { fetchKnowledgePage } from './api';
+import { fetchKnowledgePage, fetchVersions, restoreVersion } from './api';
+import { ACTION } from './KnowledgeEdit';
 import { Markdown } from './Markdown';
 import { Loaded } from './parts';
-import { useLoad, useV4 } from './session';
+import { useAct, useLoad, useV4 } from './session';
 
 export default function KnowledgePage() {
   const { me } = useV4();
@@ -13,7 +15,8 @@ export default function KnowledgePage() {
   const load = useLoad(() => fetchKnowledgePage(id), [id]);
   return (
     <Loaded load={load}>
-      {p => (
+      {/* 这一页并进了别的页面：地址换成留下的那一页 */}
+      {p => p.id !== id ? <Navigate replace to={`/v4/knowledge/${p.id}`} /> : (
         <article className="v4-detail">
           <p className="v4-crumb"><Link to="/v4/knowledge">知识库</Link></p>
           <div className="v4-section-head">
@@ -31,8 +34,42 @@ export default function KnowledgePage() {
               </ul>
             </section>
           )}
-          {p.ai && <p className="v4-hint">由 AI 整理：{traceText(p.ai)}，确认后发布。</p>}
+          {p.ai && <p className="v4-hint">由 AI 整理：{traceText(p.ai)}，自动发布。</p>}
+          {me?.isAdmin && <History key={p.version} id={p.id} reload={load.reload} />}
         </article>
+      )}
+    </Loaded>
+  );
+}
+
+function History({ id, reload }: { id: string; reload: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="v4-section" aria-label="历史版本">
+      <button type="button" className="v4-btn-s" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? '收起历史版本' : '历史版本'}</button>
+      {open && <Versions id={id} reload={reload} />}
+    </section>
+  );
+}
+function Versions({ id, reload }: { id: string; reload: () => Promise<void> }) {
+  const load = useLoad(() => fetchVersions(id), [id]);
+  const { busy, act } = useAct();
+  return (
+    <Loaded load={load}>
+      {rows => (
+        <ul className="v4-source-list">
+          {rows.map(v => (
+            <li key={v.version}>
+              <div className="v4-section-head">
+                <div>
+                  <p>第 {v.version} 版 · {ACTION[v.action]}{v.current && '（现在的）'}</p>
+                  <p className="v4-hint">{[v.by ?? 'AI', fmtDateTime(v.at), v.why].filter(Boolean).join(' · ')}</p>
+                </div>
+                {!v.current && <button type="button" className="v4-btn-s" disabled={busy} aria-label={`恢复到第 ${v.version} 版`} onClick={() => void act(async () => { await restoreVersion(id, v.version); await reload(); return `已恢复到第 ${v.version} 版`; })}>恢复</button>}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </Loaded>
   );

@@ -212,10 +212,20 @@ export interface KnowledgePage extends KnowledgeCard {
   /** 原料编号只给管理者 */
   sources: { id?: string; title: string; url: string }[];
 }
-export interface PageInput { title: string; topic: string; summary: string; content: string; publish: boolean; version?: number; sourceIds?: string[]; aiTaskId?: string }
-export interface WikiSource { id: string; title: string; url: string; size: number; createdAt: string; pages: number }
-/** AI 的一条建议；pageId 为空是新建；version 是它依据的那一版 */
-export interface WikiSuggestion { pageId: string; version: number | null; title: string; topic: string; summary: string; content: string; why: string }
+export interface PageInput { title: string; topic: string; summary: string; content: string; publish: boolean; version?: number }
+export interface WikiSource {
+  id: string; title: string; url: string; size: number; createdAt: string;
+  /** 自动整理到哪一步；note 写没做成的原因或没写进去的说明 */
+  status: 'waiting' | 'running' | 'done' | 'failed'; note: string;
+  /** 从问答记录来的 */
+  fromQa: boolean;
+  pages: { id: string; title: string }[];
+}
+export type WikiAction = 'create' | 'edit' | 'merge' | 'restore';
+/** by 为空是 AI 存的 */
+export interface WikiVersion { version: number; title: string; action: WikiAction; why: string; at: string; by: string | null }
+/** 自动整理的进度；problem 不为空是 AI 现在用不了；log 是最近 20 次变动，into 是并进了哪一页 */
+export interface WikiAuto { paused: boolean; waiting: number; running: boolean; toCheck: number; problem: string; log: (WikiVersion & { pageId: string; canUndo: boolean; into: string | null })[] }
 export const fetchKnowledge = (filter: { q: string; topic: string; status: string }, offset: number): Promise<Page<KnowledgeCard>> =>
   json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
 export const fetchTopics = () => json<{ topics: { name: string; count: number }[] }>('/knowledge/topics').then(r => r.topics);
@@ -224,6 +234,11 @@ export const savePage = (id: string | null, input: PageInput) =>
   json<{ page: KnowledgePage }>(id ? `/knowledge/pages/${id}` : '/knowledge/pages', id ? 'PUT' : 'POST', input).then(r => r.page);
 export const fetchWikiSources = () => json<{ sources: WikiSource[] }>('/knowledge/sources').then(r => r.sources);
 export const addWikiSource = (input: { title: string; url: string; content: string }) => json<{ id: string }>('/knowledge/sources', 'POST', input).then(r => r.id);
+export const retryWikiSource = (id: string) => json<{ ok: true }>(`/knowledge/sources/${id}/retry`, 'POST', {});
+export const fetchWikiAuto = () => json<WikiAuto>('/knowledge/auto');
+export const pauseWiki = (paused: boolean) => json<WikiAuto>('/knowledge/auto', 'PUT', { paused });
+export const fetchVersions = (id: string) => json<{ versions: (WikiVersion & { current: boolean })[] }>(`/knowledge/pages/${id}/versions`).then(r => r.versions);
+export const restoreVersion = (id: string, version: number) => json<{ versions: unknown[] }>(`/knowledge/pages/${id}/versions`, 'POST', { version });
 export const searchAll = (q: string) => json<{ knowledge: KnowledgeCard[]; knowledgeTotal: number; tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
 
 export type Destination = 'favorite' | 'share' | 'faq' | 'experience';

@@ -1,4 +1,4 @@
-// 知识库 Wiki：原料、AI 建议、确认后存页面、谁能看到什么。连真测试库，写法同 resources.test.ts。
+// 知识库 Wiki：页面、原料、AI 自动整理和自查、问答变原料、恢复旧版、谁能看到什么。连真测试库，写法同 resources.test.ts。
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, test } from 'node:test';
@@ -20,6 +20,7 @@ let server: ReturnType<typeof createApp>;
 let base: string;
 const cookies: Record<string, string> = {};
 const KEY = `th_agent_${'a'.repeat(43)}`;
+const BOT = `th_agent_${'b'.repeat(43)}`;
 type Obj = Record<string, any>;
 
 before(async () => {
@@ -33,7 +34,7 @@ before(async () => {
   for (const [who, isAdmin] of [['bob', false], ['admin', true]] as const) {
     const m = (await upsertMember(pool, { openId: `ou_${who}`, unionId: null, tenantKey: 't', name: who, avatarUrl: null }, isAdmin))!;
     cookies[who] = `${SESSION_COOKIE}=${encodeURIComponent(await createSession(pool, m.id))}`;
-    if (isAdmin) await pool.query(`insert into agent_key (name, key_hash, created_by, purpose) values ('Mac', $1, $2, 'ai')`, [sha256hex(KEY), m.id]);
+    if (isAdmin) await pool.query(`insert into agent_key (name, key_hash, created_by, purpose) values ('Mac', $1, $2, 'ai'), ('机器人', $3, $2, 'feishu')`, [sha256hex(KEY), m.id, sha256hex(BOT)]);
   }
   server = createApp(pool, { feishu: { config: null } });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -45,16 +46,17 @@ after(async () => {
   lockClient.release();
   await pool.end();
 });
-beforeEach(() => pool.query('delete from wiki_page; delete from wiki_source; delete from ai_task'));
+beforeEach(() => pool.query('delete from wiki_page; delete from wiki_source; delete from qa_entry; delete from ai_task; update ai_setting set paused = false'));
 
 async function call(who: string | null, path: string, method = 'GET', body?: unknown): Promise<{ status: number; body: Obj }> {
-  const headers: Record<string, string> = { 'content-type': 'application/json', ...(who === 'agent' ? { authorization: `Bearer ${KEY}` } : who ? { cookie: cookies[who] } : {}) };
+  const headers: Record<string, string> = { 'content-type': 'application/json', ...(who === 'agent' || who === 'bot' ? { authorization: `Bearer ${who === 'bot' ? BOT : KEY}` } : who ? { cookie: cookies[who] } : {}) };
   const res = await fetch(`${base}/api/v4${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: (await res.json()) as Obj };
 }
 const page = (over: Obj = {}) => ({ title: '怎样提问', topic: '方法', summary: '先说目标', content: '## 做法\n先说目标，再给材料。', publish: true, ...over });
 const save = async (over: Obj = {}) => (await call('admin', '/knowledge/pages', 'POST', page(over))).body.page;
 const source = async (over: Obj = {}) => (await call('admin', '/knowledge/sources', 'POST', { title: '提问笔记', url: '', content: '提问要先说目标，再给材料。', ...over })).body.id as string;
+const cite = (page: string, ...sources: string[]) => pool.query('insert into wiki_page_source (page_id, source_id) select $1, unnest($2::text[])', [page, sources]);
 const titles = async (who: string, query = '') => ((await call(who, `/knowledge${query}`)).body.cards as Obj[]).map(c => c.title).sort();
 
 describe('页面', () => {
@@ -91,70 +93,225 @@ describe('页面', () => {
     assert.deepEqual((await pool.query('select version, content from wiki_page_version order by version')).rows, [{ version: 1, content: page().content }, { version: 2, content: '新正文' }]);
   });
 
-  test('标题不能重复、不能带方括号；空正文、编的来源不收，收不下时什么都不留', async () => {
+  test('标题不能重复、不能带方括号；空正文不收，收不下时什么都不留', async () => {
     await save();
     assert.equal((await call('admin', '/knowledge/pages', 'POST', page())).status, 409);
-    for (const over of [{ title: '[[x]]' }, { title: '新', content: ' ' }, { title: '新', sourceIds: ['没有这个'] }, { title: '新', publish: undefined }, { title: '新', aiTaskId: '没有' }]) assert.equal((await call('admin', '/knowledge/pages', 'POST', page(over))).status, 400);
+    for (const over of [{ title: '[[x]]' }, { title: '新', content: ' ' }, { title: '新', publish: undefined }]) assert.equal((await call('admin', '/knowledge/pages', 'POST', page(over))).status, 400);
     assert.deepEqual(await titles('admin'), ['怎样提问']);
   });
 
   test('[[标题]] 给出链接，指向草稿的只给管理者；成员只看得到有公开地址的来源', async () => {
     const draft = await save({ title: '草稿页', publish: false });
     const shown = await save({ title: '公开页' });
-    const p = await save({ title: '总览', content: '见 [[公开页]]、[[草稿页]]、[[没有的]]', sourceIds: [await source(), await source({ title: '公开文章', url: 'https://example.com/a' })] });
+    const p = await save({ title: '总览', content: '见 [[公开页]]、[[草稿页]]、[[没有的]]' });
+    await cite(p.id, await source(), await source({ title: '公开文章', url: 'https://example.com/a' }));
     assert.deepEqual(p.links, { 公开页: shown.id, 草稿页: draft.id });
-    assert.equal(p.sources.length, 2);
+    assert.equal((await call('admin', `/knowledge/pages/${p.id}`)).body.page.sources.length, 2);
     const seen = (await call('bob', `/knowledge/pages/${p.id}`)).body.page;
     assert.deepEqual([seen.links, seen.sources], [{ 公开页: shown.id }, [{ title: '公开文章', url: 'https://example.com/a' }]]);
   });
 });
 
-describe('AI 整理', () => {
+describe('改名和恢复', () => {
+  test('改了标题，别的页面里的链接跟着改，也留一版', async () => {
+    const p = await save();
+    const other = await save({ title: '总览', content: '见 [[怎样提问]]' });
+    await call('admin', `/knowledge/pages/${p.id}`, 'PUT', page({ title: '提问方法', version: 1 }));
+    const seen = (await call('bob', `/knowledge/pages/${other.id}`)).body.page;
+    assert.deepEqual([seen.content, seen.links, seen.version], ['见 [[提问方法]]', { 提问方法: p.id }, 2]);
+    assert.equal((await call('admin', `/knowledge/pages/${other.id}/versions`)).body.versions.length, 2);
+  });
+
+  test('只有管理者能看历史、能恢复；恢复存成新的一版', async () => {
+    const p = await save();
+    await call('admin', `/knowledge/pages/${p.id}`, 'PUT', page({ content: '改坏了', version: 1 }));
+    for (const method of ['GET', 'POST']) assert.equal((await call('bob', `/knowledge/pages/${p.id}/versions`, method, method === 'POST' ? { version: 1 } : undefined)).status, 403);
+    assert.equal((await call('admin', `/knowledge/pages/${p.id}/versions`, 'POST', { version: 9 })).status, 404);
+    const { versions } = (await call('admin', `/knowledge/pages/${p.id}/versions`, 'POST', { version: 1 })).body;
+    assert.deepEqual((versions as Obj[]).map(v => [v.version, v.action, v.by, v.current]), [[3, 'restore', 'admin', true], [2, 'edit', 'admin', false], [1, 'create', 'admin', false]]);
+    assert.equal((await call('bob', `/knowledge/pages/${p.id}`)).body.page.content, page().content);
+  });
+});
+
+describe('自动整理', () => {
   const now = () => new Date().toISOString();
-  const next = async () => (await call('agent', '/agent/ai/next', 'POST', { executors: { claude: { ok: true, checkedAt: now() }, codex: { ok: true, checkedAt: now() } } })).body.task as Obj;
-  const suggest = (over: Obj = {}) => ({ pageId: '', title: '新页', topic: '方法', summary: '一句话', content: '正文', why: '原料讲了新东西', ...over });
+  const next = async () => (await call('agent', '/agent/ai/next', 'POST', { executors: { claude: { ok: true, checkedAt: now() }, codex: { ok: true, checkedAt: now() } } })).body.task as Obj | null;
+  const done = (task: Obj, output: unknown) => call('agent', '/agent/ai/done', 'POST', { id: task.id, model: 'claude-x', output });
+  const write = (over: Obj = {}) => ({ pageId: '', title: '新页', topic: '方法', summary: '一句话', content: '正文', why: '原料讲了新东西', ...over });
+  const sources = async () => (await call('admin', '/knowledge/sources')).body.sources as Obj[];
+  const auto = async () => (await call('admin', '/knowledge/auto')).body;
+  /** 当作已经自查过，只测整理 */
+  const checked = () => pool.query('update wiki_page set checked_version = version, checked_at = now()');
+  const read = async (id: string, who = 'bob') => (await call(who, `/knowledge/pages/${id}`)).body.page as Obj;
 
-  test('只有管理者能用；提示里有原料和相关页面；建议确认后才存，存的那一版记着是谁做的', async () => {
-    await next();
+  test('加了原料就自动整理、直接发布：更新旧页、新建新页，记着是谁做的、出自哪份原料', async () => {
     const old = await save();
-    const sourceId = await source();
-    assert.equal((await call('bob', '/ai/tasks', 'POST', { feature: 'wiki', sourceId })).status, 403);
-    assert.equal((await call('admin', '/ai/tasks', 'POST', { feature: 'wiki', sourceId: 'x' })).status, 404);
-    const { id } = (await call('admin', '/ai/tasks', 'POST', { feature: 'wiki', sourceId })).body;
-    const task = await next();
+    await checked();
+    const id = await source({ url: 'https://example.com/a' });
+    const task = (await next())!;
     assert.ok(task.prompt.includes('提问要先说目标') && task.prompt.includes(old.id) && task.prompt.includes(old.content));
-    await call('agent', '/agent/ai/done', 'POST', { id, model: 'claude-x', output: { pages: [suggest({ pageId: old.id, title: '怎样提问', content: '更新后的正文' })] } });
-    const { result } = (await call('admin', `/ai/tasks/${id}`)).body.task;
-    assert.deepEqual([result.pages.length, result.pages[0].pageId], [1, old.id]);
-    assert.equal((await call('admin', `/knowledge/pages/${old.id}`)).body.page.content, old.content);
-    const { pageId: _p, why: _w, ...fields } = result.pages[0];
-    assert.equal(fields.version, 1);
-    const saved = (await call('admin', `/knowledge/pages/${old.id}`, 'PUT', { ...fields, publish: true, sourceIds: [sourceId], aiTaskId: id })).body.page;
-    assert.deepEqual([saved.content, saved.ai.executor, saved.ai.model, saved.sources[0].id], ['更新后的正文', 'claude', 'claude-x', sourceId]);
+    assert.deepEqual([(await sources())[0].status, (await auto()).running], ['running', true]);
+    assert.equal((await done(task, { pages: [write({ pageId: old.id, title: '改了也不算', content: `${old.content}\n补一句` }), write()], merges: [] })).status, 200);
+    const seen = await read(old.id);
+    assert.deepEqual([seen.title, seen.content, seen.ai.model, seen.sources], ['怎样提问', `${old.content}\n补一句`, 'claude-x', [{ title: '提问笔记', url: 'https://example.com/a' }]]);
+    assert.deepEqual(await titles('bob'), ['怎样提问', '新页']);
+    const [s] = await sources();
+    assert.deepEqual([s.id, s.status, s.pages.map((p: Obj) => p.title).sort()], [id, 'done', ['怎样提问', '新页']]);
+    assert.deepEqual(((await auto()).log as Obj[]).map(l => [l.title, l.action, l.by]).sort(), [['怎样提问', 'create', 'admin'], ['怎样提问', 'edit', null], ['新页', 'create', null]]);
   });
 
-  test('整理期间页面被改过：旧建议存不进去，不盖掉新内容', async () => {
-    await next();
+  test('一次只派一个；普通成员看不到进度，也不能手动排知识库任务', async () => {
+    await source();
+    await source({ title: '第二份' });
+    const got = await Promise.all([next(), next(), next()]);
+    assert.equal(got.filter(Boolean).length, 1);
+    assert.equal(await next(), null);
+    for (const [path, method, body] of [['/knowledge/auto', 'GET'], ['/knowledge/auto', 'PUT', { paused: true }], [`/knowledge/sources/${(await sources())[0].id}/retry`, 'POST', {}]] as const) assert.equal((await call('bob', path, method, body)).status, 403);
+    assert.equal((await call('admin', '/ai/tasks', 'POST', { feature: 'wiki' })).status, 400);
+  });
+
+  test('暂停以后不派活，继续以后接着做', async () => {
+    await source();
+    assert.equal((await call('admin', '/knowledge/auto', 'PUT', { paused: true })).body.paused, true);
+    assert.equal(await next(), null);
+    await call('admin', '/knowledge/auto', 'PUT', { paused: false });
+    assert.ok(await next());
+  });
+
+  test('整理期间页面被改过：不盖掉，拿最新的正文重新整理', async () => {
     const old = await save();
-    const { id } = (await call('admin', '/ai/tasks', 'POST', { feature: 'wiki', sourceId: await source() })).body;
-    await next();
-    await call('admin', `/knowledge/pages/${old.id}`, 'PUT', page({ content: '刚手改的', version: 1 }));
-    await call('agent', '/agent/ai/done', 'POST', { id, output: { pages: [suggest({ pageId: old.id, title: '怎样提问', content: '按旧正文写的' })] } });
-    const { pageId, why: _w, ...fields } = (await call('admin', `/ai/tasks/${id}`)).body.task.result.pages[0];
-    assert.equal((await call('admin', `/knowledge/pages/${pageId}`, 'PUT', { ...fields, publish: true, aiTaskId: id })).status, 409);
-    assert.equal((await call('admin', `/knowledge/pages/${pageId}`)).body.page.content, '刚手改的');
+    await checked();
+    await source();
+    const task = (await next())!;
+    await call('admin', `/knowledge/pages/${old.id}`, 'PUT', page({ content: '刚手改的，提问先说目标', version: 1 }));
+    await done(task, { pages: [write({ pageId: old.id, content: '按旧正文写的，比原来的还要长一些' }), write()], merges: [] });
+    assert.equal((await read(old.id)).content, '刚手改的，提问先说目标');
+    assert.deepEqual(await titles('bob'), ['怎样提问']);
+    assert.ok((await next())!.prompt.includes('刚手改的'));
   });
 
-  test('没给过全文的页面不许更新；和别的页面重名、空的、多出来的都去掉', async () => {
-    await next();
-    await save();
-    const sourceId = await source({ title: 'zzz', content: 'zzz' });
-    const { id } = (await call('admin', '/ai/tasks', 'POST', { feature: 'wiki', sourceId })).body;
-    await next();
-    const pages = [suggest({ pageId: '编的', title: '怎样提问' }), suggest({ content: '' }), suggest({ pageId: '编的' }), suggest(), suggest({ title: '二' }), suggest({ title: '三' }), suggest({ title: '四' })];
-    await call('agent', '/agent/ai/done', 'POST', { id, output: { pages } });
-    const { result } = (await call('admin', `/ai/tasks/${id}`)).body.task;
-    assert.deepEqual(result.pages.map((p: Obj) => [p.pageId, p.title]), [['', '新页'], ['', '二'], ['', '三']]);
-    assert.equal(result.dropped, 4);
+  test('想新建的页面已经有了：带上那一页的全文再整理一次，第二次还撞就不写', async () => {
+    const old = await save({ title: 'zzz', topic: '', summary: '', content: '原有内容' });
+    await checked();
+    await source();
+    const first = (await next())!;
+    assert.ok(!first.prompt.includes('原有内容'));
+    await done(first, { pages: [write({ title: 'ZZZ' })], merges: [] });
+    const second = (await next())!;
+    assert.ok(second.prompt.includes('原有内容') && second.prompt.includes(old.id));
+    await done(second, { pages: [write({ title: 'zzz' })], merges: [] });
+    const [s] = await sources();
+    assert.deepEqual([s.status, s.note.includes('重名'), (await read(old.id)).content], ['done', true, '原有内容']);
+  });
+
+  test('没做成的隔一会儿再试，三次不成就停下，点了再试一次才继续', async () => {
+    const id = await source();
+    for (let n = 1; n <= 3; n++) {
+      const task = (await next())!;
+      await call('agent', '/agent/ai/done', 'POST', { id: task.id, error: '额度用完了' });
+      assert.equal(await next(), null);
+      await pool.query('update wiki_source set next_at = now()');
+    }
+    assert.deepEqual([(await sources())[0].status, (await sources())[0].note], ['failed', '额度用完了']);
+    assert.equal((await call('admin', `/knowledge/sources/${id}/retry`, 'POST', {})).status, 200);
+    assert.ok(await next());
+    assert.equal((await call('admin', `/knowledge/sources/${id}/retry`, 'POST', {})).status, 409);
+  });
+
+  test('没给过全文的页面不许改；空的、重复的、多出来的去掉；号码和密钥抹掉', async () => {
+    const old = await save({ title: 'zzz', topic: '', summary: '' });
+    await checked();
+    await source();
+    const task = (await next())!;
+    const pages = [write({ pageId: old.id, title: 'zzz' }), write({ title: '空', content: '' }), write({ content: `找 13800138000，密钥 ghp_${'a'.repeat(30)}` }), write(), write({ title: '二' }), write({ title: '三' }), write({ title: '四' })];
+    // 同名的那次会带上全文重来，第二次同样的结果只写新页
+    await done(task, { pages, merges: [] });
+    await done((await next())!, { pages: pages.slice(1), merges: [{ from: old.id, into: old.id, why: '' }] });
+    assert.deepEqual(await titles('bob'), ['zzz', '三', '二', '新页'].sort());
+    const { content } = (await pool.query(`select content from wiki_page where title = '新页'`)).rows[0];
+    assert.equal(content, '找 （已隐去），密钥 （已隐去）');
+  });
+
+  test('正文突然少了一大截：不收，页面不动', async () => {
+    const old = await save({ content: '先说目标。'.repeat(100) });
+    await checked();
+    await source();
+    await done((await next())!, { pages: [write({ pageId: old.id, content: '只写了改动的部分' })], merges: [] });
+    assert.equal((await read(old.id)).content.length, 500);
+    assert.equal(await next(), null);
+    assert.equal((await sources())[0].status, 'waiting');
+  });
+
+  test('自查：合并重复的页面，旧地址和旧链接转到留下的那页，来源带过去，能恢复', async () => {
+    const a = await save();
+    await cite(a.id, await source({ url: 'https://example.com/a' }));
+    const b = await save({ title: '如何提问', content: '提问先给目标。' });
+    const c = await save({ title: '总览', content: '见 [[怎样提问]]、[[没有这页]]' });
+    await pool.query(`update wiki_source set status = 'done'`);
+    await pool.query('update wiki_page set checked_version = version where id <> $1', [a.id]);
+    const task = (await next())!;
+    assert.ok(task.prompt.indexOf(a.id) < task.prompt.indexOf(b.id));
+    const merged = `${b.content}${a.content}`;
+    await done(task, { pages: [write({ pageId: b.id, content: merged, why: '合并' })], merges: [{ from: a.id, into: b.id, why: '讲的是同一件事' }] });
+    assert.deepEqual(await titles('bob'), ['如何提问', '总览']);
+    const seen = await read(a.id);
+    assert.deepEqual([seen.id, seen.content, seen.sources.length], [b.id, merged, 1]);
+    assert.deepEqual((await read(c.id)).links, { 怎样提问: b.id });
+    // 自己改过的不再查，两次自查之间要隔一会儿
+    await pool.query(`update wiki_page set checked_at = now() - interval '1 hour'`);
+    assert.equal(await next(), null);
+    await call('admin', `/knowledge/pages/${a.id}/versions`, 'POST', { version: 1 });
+    assert.equal((await read(a.id)).content, a.content);
+  });
+
+  test('自查：提示里写明失效链接；有变化才查，草稿不查也不给 AI 看', async () => {
+    await save({ title: '草稿页', content: '草稿里的秘密', publish: false });
+    const p = await save({ content: '见 [[没有这页]]，提问先说目标' });
+    const task = (await next())!;
+    assert.match(task.prompt, /<失效链接>\n没有这页\n/);
+    assert.ok(!task.prompt.includes('草稿里的秘密') && task.prompt.includes('草稿页'));
+    await done(task, { pages: [], merges: [] });
+    await pool.query(`update wiki_page set checked_at = now() - interval '1 hour'`);
+    assert.equal(await next(), null);
+    await call('admin', `/knowledge/pages/${p.id}`, 'PUT', page({ content: '又改了', version: 1 }));
+    assert.ok(await next());
+  });
+
+  describe('问答变原料', () => {
+    const ask = (over: Obj = {}) => call('bot', '/agent/qa', 'POST', { externalId: 'om_1', question: '怎样提问？', answer: '先说目标。', askerOpenId: 'ou_secret', askedAt: '2026-12-24T10:00:00+08:00', ...over });
+    const settled = () => pool.query(`update qa_entry set updated_at = now() - interval '1 hour'`);
+
+    test('机器人写进来的问答过一会儿自动整理，不带提问人；没答案的、没用的不收', async () => {
+      await ask();
+      assert.equal(await next(), null);
+      await ask({ externalId: 'om_2', answer: '' });
+      await ask({ externalId: 'om_3', feedback: 'useless' });
+      await settled();
+      const task = (await next())!;
+      assert.ok(task.prompt.includes('问题：怎样提问？') && task.prompt.includes('答案：先说目标。') && !task.prompt.includes('ou_secret'));
+      await done(task, { pages: [write()], merges: [] });
+      await checked();
+      assert.equal(await next(), null);
+      assert.deepEqual((await sources()).map(s => [s.title, s.fromQa, s.status]), [['怎样提问？', true, 'done']]);
+    });
+
+    test('写进页面以后才被标成没用：重新整理，把那部分撤掉', async () => {
+      await ask();
+      await settled();
+      await done((await next())!, { pages: [write({ content: '先说目标。'.repeat(20) })], merges: [] });
+      await checked();
+      await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
+      await settled();
+      const task = (await next())!;
+      const { id } = (await pool.query('select id from wiki_page')).rows[0];
+      assert.ok(task.prompt.includes('不能当依据') && task.prompt.includes(id));
+      await done(task, { pages: [write({ pageId: id, content: '待核实。' })], merges: [] });
+      assert.equal((await read(id)).content, '待核实。');
+    });
+
+    test('机器人搜得到页面正文', async () => {
+      await save();
+      assert.equal((await call('bot', '/agent/search?q=目标')).body.knowledge[0].content, page().content);
+    });
   });
 });
