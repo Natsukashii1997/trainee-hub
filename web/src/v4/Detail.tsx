@@ -7,6 +7,7 @@ import { traceText } from './AiAssist';
 import FillForm from './FillForm';
 import { FavoriteButton, helpText, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
 import { useAct, useLoad } from './session';
+import { Back, PageHead } from './shell';
 
 export default function Detail() {
   const { id = '' } = useParams();
@@ -24,120 +25,121 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
   const show = (no: number) => act(async () => { setOld(no === r.version.no ? null : await fetchVersion(r.id, no)); });
 
   return (
-    <article className="v4-detail">
-      <p className="v4-crumb"><Link to="/v4/share">分享</Link></p>
-      <div className="v4-card-top">
-        <TypeBadge type={r.type} />
-        {r.status !== 'published' && <StatusBadge status={r.status} />}
-        {r.original && <span className="v4-badge">原创</span>}
-      </div>
-      <h1 className="v4-h1">{r.title}</h1>
-      {r.summary && <p className="v4-lead">{r.summary}</p>}
-      <p className="v4-hint">
-        {[r.authorName, r.publishedAt ? `${fmtFull(r.publishedAt)} 上架` : '', ...r.tags].filter(Boolean).join(' · ')}
-      </p>
-      {r.tagsAi && <p className="v4-hint v4-ai">用途标签由 AI 归类：{traceText(r.tagsAi)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
-      {r.unpublished && (
-        <p className="v4-alert">
-          {r.unpublished.by} 在 {fmtCn(r.unpublished.at)}下架了它{r.unpublished.reason ? `，原因：${r.unpublished.reason}` : '，没写原因'}。其他成员现在看不到。{r.unpublished.byAuthor && !r.canManage ? '这是原作者撤下的，只有原作者能恢复。' : ''}
-        </p>
-      )}
-      {r.collected && (
-        <p className="v4-hint v4-collected">
-          收录自<a className="v4-link" href={r.collected.messageUrl} target="_blank" rel="noreferrer">飞书原消息</a>，由 {[r.collected.agent, r.collected.model].filter(Boolean).join('、')} 提取，{r.collected.by} 确认于 {fmtFull(r.collected.at)}。
-        </p>
-      )}
-      {r.status === 'draft' && <p className="v4-alert">这是草稿，其他成员看不到。</p>}
+    <>
+      <PageHead back={<Back to="/v4/share">返回分享</Back>} title={r.title} />
+      <article className="v4-detail">
+        {r.summary && <p className="v4-lead">{r.summary}</p>}
+        <div className="v4-byline">
+          <TypeBadge type={r.type} />
+          {r.status !== 'published' && <StatusBadge status={r.status} />}
+          {r.original && <span className="v4-badge">原创</span>}
+          <p className="v4-hint">
+            {[r.authorName, r.publishedAt ? `${fmtFull(r.publishedAt)} 上架` : '', ...r.tags].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        {r.tagsAi && <p className="v4-hint v4-ai">用途标签由 AI 归类：{traceText(r.tagsAi)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
+        {r.unpublished && (
+          <p className="v4-alert">
+            {r.unpublished.by} 在 {fmtCn(r.unpublished.at)}下架了它{r.unpublished.reason ? `，原因：${r.unpublished.reason}` : '，没写原因'}。其他成员现在看不到。{r.unpublished.byAuthor && !r.canManage ? '这是原作者撤下的，只有原作者能恢复。' : ''}
+          </p>
+        )}
+        {r.collected && (
+          <p className="v4-hint v4-collected">
+            收录自<a className="v4-link" href={r.collected.messageUrl} target="_blank" rel="noreferrer">飞书原消息</a>，由 {[r.collected.agent, r.collected.model].filter(Boolean).join('、')} 提取，{r.collected.by} 确认于 {fmtFull(r.collected.at)}。
+          </p>
+        )}
+        {r.status === 'draft' && <p className="v4-alert">这是草稿，其他成员看不到。</p>}
 
-      <div className="v4-row">
-        <TakeButton resource={r} primary={!r.fillable} />
-        {r.status === 'published' && !r.isOwner && !r.byMe && <HelpButton resource={r} onChange={onChange} />}
-        <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={on => onChange(old => ({ ...old, favorited: on }))} />
-        {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/edit`}>改信息</Link>}
-        {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/version`}>发新版本</Link>}
-        <StatusActions resource={r} onChange={onChange} />
-      </div>
+        <div className="v4-row">
+          <TakeButton resource={r} primary={!r.fillable} />
+          {r.status === 'published' && !r.isOwner && !r.byMe && <HelpButton resource={r} onChange={onChange} />}
+          <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={on => onChange(old => ({ ...old, favorited: on }))} />
+          {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/edit`}>改信息</Link>}
+          {r.isOwner && <Link className="v4-btn-s" to={`/v4/share/${r.id}/version`}>发新版本</Link>}
+          <StatusActions resource={r} onChange={onChange} />
+        </div>
 
-      {r.help.mine && r.status === 'published' && <HelpNote resource={r} onChange={onChange} />}
+        {r.help.mine && r.status === 'published' && <HelpNote resource={r} onChange={onChange} />}
 
-      {old && (
-        <p className="v4-alert">
-          正在看第 {old.no} 版，复制和下载拿到的是当前的第 {r.version.no} 版。{' '}
-          <button type="button" className="v4-link" onClick={() => setOld(null)}>回到当前版本</button>
-        </p>
-      )}
+        {old && (
+          <p className="v4-alert">
+            正在看第 {old.no} 版，复制和下载拿到的是当前的第 {r.version.no} 版。{' '}
+            <button type="button" className="v4-link" onClick={() => setOld(null)}>回到当前版本</button>
+          </p>
+        )}
 
-      {/* 只给当前版本填表；换了版本表单重来 */}
-      {r.fillable && !old && <FillForm key={r.version.no} resource={r} onOutdated={reload} />}
+        {/* 只给当前版本填表；换了版本表单重来 */}
+        {r.fillable && !old && <FillForm key={r.version.no} resource={r} onOutdated={reload} />}
 
-      {(v.exampleInput || v.exampleOutput || v.exampleImage) && (
-        <section className="v4-section" aria-label="效果样例">
-          <h2 className="v4-h2">效果样例</h2>
-          {v.exampleInput && <><h3 className="v4-h3">输入</h3><pre className="v4-pre">{v.exampleInput}</pre></>}
-          {(v.exampleOutput || v.exampleImage) && <h3 className="v4-h3">输出</h3>}
-          {v.exampleImage && <a href={v.exampleImage} target="_blank" rel="noreferrer"><img className="v4-shot" src={v.exampleImage} alt="效果样例截图，点开看原图" /></a>}
-          {v.exampleOutput && <pre className="v4-pre">{v.exampleOutput}</pre>}
-        </section>
-      )}
+        {(v.exampleInput || v.exampleOutput || v.exampleImage) && (
+          <section className="v4-section" aria-label="效果样例">
+            <h2 className="v4-h2">效果样例</h2>
+            {v.exampleInput && <><h3 className="v4-h3">输入</h3><pre className="v4-pre">{v.exampleInput}</pre></>}
+            {(v.exampleOutput || v.exampleImage) && <h3 className="v4-h3">输出</h3>}
+            {v.exampleImage && <a href={v.exampleImage} target="_blank" rel="noreferrer"><img className="v4-shot" src={v.exampleImage} alt="效果样例截图，点开看原图" /></a>}
+            {v.exampleOutput && <pre className="v4-pre">{v.exampleOutput}</pre>}
+          </section>
+        )}
 
-      {r.type === 'skill' && v.package && (
-        <section className="v4-section" aria-label="文件包">
-          <h2 className="v4-h2">文件包</h2>
-          <p>{v.package.name}（{sizeText(v.package.size)}）</p>
-          <p className="v4-hint">平台不检查包里的内容，用之前自己看一眼。</p>
-          {v.package.files && v.package.files.length > 0 && (
-            <details className="v4-package" open={v.package.files.length <= 12}>
-              <summary>包里有 {v.package.files.length} 个文件</summary>
-              <ul>{v.package.files.map(f => <li key={f}>{f}</li>)}</ul>
-            </details>
-          )}
-        </section>
-      )}
-
-      {v.githubUrl && (
-        <section className="v4-section" aria-label="GitHub 仓库">
-          <h2 className="v4-h2">GitHub 仓库</h2>
-          <p><a className="v4-link" href={v.githubUrl} target="_blank" rel="noreferrer">{v.githubUrl.replace('https://github.com/', '')}</a></p>
-          <p className="v4-hint">平台只存地址，不检查仓库里的内容，用之前自己看一眼。</p>
-        </section>
-      )}
-
-      {v.content && (
-        <section className="v4-section" aria-label={r.type === 'prompt' ? '正文' : '使用说明'}>
-          <div className="v4-section-head">
-            <h2 className="v4-h2">{r.type === 'prompt' ? '正文' : '使用说明'}</h2>
-            {r.type === 'skill' && (
-              <button type="button" className="v4-btn-s" onClick={() => void act(async () => { await copyText(v.content); return '已复制使用说明'; })}>复制使用说明</button>
+        {r.type === 'skill' && v.package && (
+          <section className="v4-section" aria-label="文件包">
+            <h2 className="v4-h2">文件包</h2>
+            <p>{v.package.name}（{sizeText(v.package.size)}）</p>
+            <p className="v4-hint">平台不检查包里的内容，用之前自己看一眼。</p>
+            {v.package.files && v.package.files.length > 0 && (
+              <details className="v4-package" open={v.package.files.length <= 12}>
+                <summary>包里有 {v.package.files.length} 个文件</summary>
+                <ul>{v.package.files.map(f => <li key={f}>{f}</li>)}</ul>
+              </details>
             )}
-          </div>
-          <pre className="v4-pre">{v.content}</pre>
-          {v.ai && <p className="v4-hint v4-ai">{r.type === 'prompt' ? '变量由 AI 建议' : '使用说明由 AI 起草'}：{traceText(v.ai)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
-        </section>
-      )}
+          </section>
+        )}
 
-      {(r.help.people > 0 || r.isOwner) && (
-        <section className="v4-section" aria-label="帮到了谁">
-          <h2 className="v4-h2">帮到了谁</h2>
-          <p>{r.help.people === 0 ? '还没有人点「帮到我了」。' : `${r.help.week.people ? helpText(r.help.week) : '本周还没有人点'}，累计 ${r.help.people} 位。`}</p>
-          <ul className="v4-notes">
-            {r.help.notes.map((n, i) => <li key={i}><p>{n.note}</p><p className="v4-hint">{n.name} · {fmtCn(n.at)}</p></li>)}
+        {v.githubUrl && (
+          <section className="v4-section" aria-label="GitHub 仓库">
+            <h2 className="v4-h2">GitHub 仓库</h2>
+            <p><a className="v4-link" href={v.githubUrl} target="_blank" rel="noreferrer">{v.githubUrl.replace('https://github.com/', '')}</a></p>
+            <p className="v4-hint">平台只存地址，不检查仓库里的内容，用之前自己看一眼。</p>
+          </section>
+        )}
+
+        {v.content && (
+          <section className="v4-section" aria-label={r.type === 'prompt' ? '正文' : '使用说明'}>
+            <div className="v4-section-head">
+              <h2 className="v4-h2">{r.type === 'prompt' ? '正文' : '使用说明'}</h2>
+              {r.type === 'skill' && (
+                <button type="button" className="v4-btn-s" onClick={() => void act(async () => { await copyText(v.content); return '已复制使用说明'; })}>复制使用说明</button>
+              )}
+            </div>
+            <pre className="v4-pre">{v.content}</pre>
+            {v.ai && <p className="v4-hint v4-ai">{r.type === 'prompt' ? '变量由 AI 建议' : '使用说明由 AI 起草'}：{traceText(v.ai)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
+          </section>
+        )}
+
+        {(r.help.people > 0 || r.isOwner) && (
+          <section className="v4-section" aria-label="帮到了谁">
+            <h2 className="v4-h2">帮到了谁</h2>
+            <p>{r.help.people === 0 ? '还没有人点「帮到我了」。' : `${r.help.week.people ? helpText(r.help.week) : '本周还没有人点'}，累计 ${r.help.people} 位。`}</p>
+            <ul className="v4-notes">
+              {r.help.notes.map((n, i) => <li key={i}><p>{n.note}</p><p className="v4-hint">{n.name} · {fmtCn(n.at)}</p></li>)}
+            </ul>
+          </section>
+        )}
+
+        <section className="v4-section" aria-label="版本记录">
+          <h2 className="v4-h2">版本记录</h2>
+          <ul className="v4-versions">
+            {r.versions.map(x => (
+              <li key={x.no}>
+                <button type="button" className="v4-link" disabled={busy} aria-current={x.no === v.no ? 'true' : undefined} onClick={() => void show(x.no)}>第 {x.no} 版</button>
+                <span className="v4-hint">{fmtFull(x.createdAt)}</span>
+                <span>{x.changelog || (x.no === 1 ? '首次上传' : '没写更新说明')}</span>
+              </li>
+            ))}
           </ul>
         </section>
-      )}
-
-      <section className="v4-section" aria-label="版本记录">
-        <h2 className="v4-h2">版本记录</h2>
-        <ul className="v4-versions">
-          {r.versions.map(x => (
-            <li key={x.no}>
-              <button type="button" className="v4-link" disabled={busy} aria-current={x.no === v.no ? 'true' : undefined} onClick={() => void show(x.no)}>第 {x.no} 版</button>
-              <span className="v4-hint">{fmtFull(x.createdAt)}</span>
-              <span>{x.changelog || (x.no === 1 ? '首次上传' : '没写更新说明')}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </article>
+      </article>
+    </>
   );
 }
 

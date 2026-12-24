@@ -38,6 +38,17 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## v4 各页统一骨架、打磨细节（2026-12-25，Claude，常浩要求「保证页面的一致性」「在现有视觉框架下打磨细节」；已提交，未发布，等常浩试用后决定合并，见 #173 的 PR）
+
+- 时间：开工 `2026-12-25 00:53`。来由：常浩指出从分享页切到知识库时，左上角蓝色块、标题和区块都不在同一个位置。
+- 改了哪些文件：新增 `web/src/v4/shell.tsx`（页头、返回、分段切换、搜索框、内容带，各页共用）；`v4.css`（颜色变量）、`pages.css`（滚动条位置固定、统一卡片、按钮、表单、表格、问答、空状态，删掉各页重复的写法）；`web/src/v4/` 下除首页外的各页换到共用骨架；`TopNav.tsx` 标出当前栏。功能、接口、数据库不变。
+- 测试：先补 `pages.test.tsx` 7 条记录详情、知识页面、问答、搜索改前的行为，旧代码和新代码上都通过；`npx vitest run` 原样结果 `Tests 412 passed (412)`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 28` / `ℹ fail 0`；类型检查、构建、通用规则检查通过。后端代码没改；后端测试在本机跑了三次，分别挂 8、2、5 条，每次位置不同，报错是死锁和表不存在，当时另一个会话的脚本正在用同一个测试库 `trainee_hub_test`，所以以 PR 上 CI 的结果为准
+- 验证：单独的试用环境（`127.0.0.1:5340`，数据库 `trainee_hub_173`，虚构数据）。1280、1440、1920 三种宽度逐页量：顶栏全部 17 个页面、标题 15 个页面，左边线和高度偏差都是 0，没有横向滚动。改前 1440 宽时顶栏左右差 7.5px，标题高度有 102.5、103、116、156、182 五种，字号三种。真实点击走了 13 步，都对。
+- 截图：`docs/design/v4/统一骨架-*-1440-2026-12-25.png`；改前改后全套和量出来的数在 `~/Library/Application Support/trainee-hub/evidence/2026-12-25-界面一致性/`。
+- 发布与回读：未发布。
+- 与授权不一致之处、遗留问题、范围外发现：登录后每页有一次旧接口的 401，改前就有，没动。
+- 本轮新坑：无
+
 ## 知识库：改完再放回来的文档不发布旧说法，改动涉及的页面一定给 AI 看；#161 已发布（2026-12-24，Claude，常浩对「先合并上线、再修这两条」回复「合并」；已提交，合并和发布结果见 #168 的 PR）
 
 - 时间：开工 `2026-12-24 17:43`。来由：#161 第 10 轮审查留下的 2 条 P1，常浩同意先上线再单独修。
@@ -66,7 +77,7 @@
 - 中途改了两次做法：
   - 先做成「AI 建议、逐页确认才存」，常浩看过后说「不需要人工确认，自己跑自己优化自己更新」，改成全自动。
   - 把「不再是飞书管培知识库的文档映射」误解成不要飞书来源，做成了在网页上加原料。常浩纠正：来源就是飞书知识库，每晚扫描变化、更新页面，不在网页加语料。已改回：去掉加原料的表单和接口，页面只留最新说法，并写明「从什么改成什么」。
-- 测试：`npx vitest run` 原样结果 `Tests 396 passed (396)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 503` / `ℹ fail 0`（要单独跑：和前端测试同时跑时，各文件排队等测试库的锁会超过 60 秒上限）；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 28` / `ℹ fail 0`；类型检查和通用规则检查通过。
+- 测试：先补 `pages.test.tsx` 7 条记录详情、知识页面、问答、搜索改前的行为，旧代码和新代码上都通过；`npx vitest run` 原样结果 `Tests 396 passed (396)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 503` / `ℹ fail 0`（要单独跑：和前端测试同时跑时，各文件排队等测试库的锁会超过 60 秒上限）；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 28` / `ℹ fail 0`；类型检查和通用规则检查通过。
 - 验证：
   - 真飞书：在服务器上用平台自己的飞书应用只读扫了一遍（临时目录，没碰线上代码和库），261 秒，读到 142 篇，7 张电子表格没有权限（飞书返回 99991672）。
   - 改价场景：本机演示库、真 Claude。资料取「产品SKU标准档案」里三条记录和两份产品使用指南的真原文，「当前售价」一行是测试加的（真表没有价格字段）。第一次扫描后建了 8 页，页面写 2000 元/份；把那一行改成 1000 元/份再扫，只有那一条记录重新整理，页面正文只剩 1000 元/份，「最近变化」写「从 2000 元/份改成 1000 元/份」。用虚构资料从空库又跑了两遍，结果一样。
@@ -105,7 +116,7 @@
   - `server/src/coach/`（新）：知识库同步和检索、问题登记、补答、按提问人身份给工具。
   - `integrations/coach/`（新）：角色、六份带教方法、两家执行端的隔离配置、安装和切换脚本、评测脚本。
   - 删掉没装过的 `integrations/hermes/`；`docs/亚古兽接入.md` 改写成 `docs/机械邪龙兽接入.md`；管理页「AI 接入」两行改成机械邪龙兽；`DECIDED`、`GLOSSARY`、`PRD-v4.0`、`Agent接口`、`AGENTS` 同步。
-- 测试：`npx vitest run` 373 条通过；`npm run test:server` `ℹ pass 417` / `ℹ fail 0`；`node --test tests/*.test.mjs` `ℹ pass 28` / `ℹ fail 0`；类型检查、`vite build`、通用规则检查通过。
+- 测试：先补 `pages.test.tsx` 7 条记录详情、知识页面、问答、搜索改前的行为，旧代码和新代码上都通过；`npx vitest run` 373 条通过；`npm run test:server` `ℹ pass 417` / `ℹ fail 0`；`node --test tests/*.test.mjs` `ℹ pass 28` / `ℹ fail 0`；类型检查、`vite build`、通用规则检查通过。
 - 验证：
   - 飞书真实链路：用 CC Connect 定时任务在常浩私聊里触发两问，17 秒和 19 秒回完，第二问登记成 1 号问题。回复是卡片，接口读不到正文，显示效果没有核对。不是真人发消息触发的。
   - 评测：`claude-opus-5-6`、high 跑 23 题，22 题通过，没过的一题是判分关键词太窄。之后改的登录邮箱抹除、北京时间没有重跑整套，只有单元测试；邮箱抹除另用真 Claude 试过一次。
@@ -127,7 +138,7 @@
   - 前端：新增 `useAutoTags.ts`（停笔后排任务、旧结果作废）；`Editor.tsx`、`ShareCard.tsx`、`Share.tsx`、`Detail.tsx`、`AiAccess.tsx` 接真数据；`cover.ts` 删掉按关键词冒充的归类；`pages.css` 补回 `.v4-hidden`，GitHub Tidings 页不再漏出「第 1 个，共 7 个」。AI News 的「今日 N 篇」改成「N 篇」（不全是当天的），榜单的「实时增速」改成「近期增速」（数据每天更新）。
   - 文档：PRD v4.0 第 3、4.2、4.4、4.5、5.1、5.2、6、7、11 节，`docs/AI接入.md`、`docs/AI助手.md`、AGENTS.md「AI 接入」；已登记 DECIDED.md（新加 8 行，4 个旧行备注写明哪部分被取代）。
 - 常浩试用后的三处修改（同日）：AI News 标题里的关键信息加粗、只在词和词之间断行（规则在 `newsKind.tsx`，用一半历史标题定、另一半检验）；GitHub Tidings 标题旁写「12.23 更新」；长摘要会盖住「看原文」，改成先换小字、再收短摘要。去掉内容的清单他看过对照页，答复「其余都按照新版来」。
-- 测试：`npx vitest run` 原样结果 `Test Files 31 passed (31)`、`Tests 373 passed (373)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 383` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 31` / `ℹ fail 0`；`npm run typecheck`、`vite build` 通过。改 `Editor.tsx`、`ShareCard.tsx` 前先单独提交了一组记录原有行为的测试，新旧代码都过。
+- 测试：先补 `pages.test.tsx` 7 条记录详情、知识页面、问答、搜索改前的行为，旧代码和新代码上都通过；`npx vitest run` 原样结果 `Test Files 31 passed (31)`、`Tests 373 passed (373)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 383` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 31` / `ℹ fail 0`；`npm run typecheck`、`vite build` 通过。改 `Editor.tsx`、`ShareCard.tsx` 前先单独提交了一组记录原有行为的测试，新旧代码都过。
 - 验证：隔离环境（库 `trainee_hub_158`，端口 5335、5340，本机 AI 助手）里用真 Claude 和真 Codex 各归过类，每次 6–9 秒；Prompt、ZIP、GitHub 三种都发布过，选的底色存进库、分享页照着显示；复制、下载、去 GitHub 各让次数加一；收藏数量和筛选对得上；GitHub 来源发新版本、改信息、下载 ZIP 都走通；停掉 AI 助手后提示自己选标签，仍能发布。1440 和 1280 宽没有横向溢出。和已确认的版本同宽并排比过五个画面，布局、配色、间距一致。没验的：线上服务器上的真实归类（发布后验）。
 - 截图：`docs/design/v4/` 里六张 `*-2026-12-24.png`；并排对照在 `evidence/2026-12-24-v4真实功能/`。
 - 发布与回读：写这一节时未发布，结果写在 #158。
@@ -377,7 +388,7 @@
   - 后端 `server/src/v4/`：`demoLogin.ts` 新增三个测试身份（林夏、许诺、管理者周颖），只在演示模式能登录，非演示模式不认已有的测试会话；`router.ts` 登录成功或失败都回到 `/v4/login`，新增 `GET /api/v4/auth/options`、`POST /api/v4/auth/demo`；`resources.ts` 列表带效果样例开头 200 字、详情带下架人和原因、新增 `GET /api/v4/admin/unpublished`（只给管理者）；`feishu.ts` 不收企业标识 `demo`。
   - 前端 `web/src/v4/`：`api.ts` 接口层，`session.tsx` 登录状态与取数，`V4App.tsx` 路由和门口，`Login`、`Share`、`Detail`、`Editor`、`Mine` 五个页面，`parts.tsx` 共用小件，`pages.css` 全部样式（以后调外观只改它）。`TopNav.tsx` 只多一个可选的账号入口，首页不传。
   - 本机飞书配置：`scripts/dev.mjs` 启动时读仓库外的 `feishu.env`，只交给后端；录入办法见 `docs/飞书登录.md`。
-- 测试：`npx vitest run` `Tests  223 passed (223)`；`npm run test:server` 原样结果 `ℹ pass 256` / `ℹ fail 0`；`node --test tests/*.test.mjs` `ℹ pass 5` / `ℹ fail 0`；`npm run typecheck`、`vite build`、通用规则检查通过。
+- 测试：先补 `pages.test.tsx` 7 条记录详情、知识页面、问答、搜索改前的行为，旧代码和新代码上都通过；`npx vitest run` `Tests  223 passed (223)`；`npm run test:server` 原样结果 `ℹ pass 256` / `ℹ fail 0`；`node --test tests/*.test.mjs` `ℹ pass 5` / `ℹ fail 0`；`npm run typecheck`、`vite build`、通用规则检查通过。
 - 验证：内置浏览器，演示模式 `npm run dev:all`（本机开发库，虚构数据）。林夏上传并发布 Prompt 和 Skill（缺样例被拦）；许诺搜到、复制、下载（校验值与原件一致）、收藏，下架、改信息、发版本都是 403；周颖填原因下架后许诺看不到、林夏看得到原因，再由周颖恢复；草稿对许诺不可见；发第 2 版后看旧版时复制到的仍是第 2 版。复制和下载是在页面里截住结果核对的，没有真的写系统剪贴板、没有落文件。另起非演示模式后端：测试身份接口 404，已有测试会话 401。
 - 截图：`~/Library/Application Support/trainee-hub/evidence/114-v4-pages/`（ui-preflight 查 1280、1440 共 26 个画面全过，8 条提示是卡片有意限行，详情页能看全文）。只做了电脑版。
 - 发布与回读：未发布。

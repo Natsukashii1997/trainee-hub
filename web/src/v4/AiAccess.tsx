@@ -3,6 +3,7 @@ import { fmtDateTime } from '../lib/time';
 import { type AiAdmin, type AiFeature, type Executor, EXECUTOR_TEXT, fetchAiAdmin, saveAi } from './api';
 import { Loaded } from './parts';
 import { useAct, useLoad } from './session';
+import { Segmented } from './shell';
 
 const EXECUTORS: Executor[] = ['claude', 'codex'];
 const FEATURES: Record<AiFeature, { name: string; reads: string; writes: string }> = {
@@ -24,12 +25,8 @@ export default function AiAccess() {
         {({ byDefault, executors, features }: AiAdmin) => (
           <>
             <h3 className="v4-h3">默认执行方</h3>
-            <div className="v4-filter" role="group" aria-label="默认执行方">
-              {EXECUTORS.map(e => (
-                <button key={e} type="button" className="v4-chip" disabled={busy} aria-pressed={e === byDefault}
-                  onClick={() => { if (e !== byDefault) void save({ feature: 'default', executor: e, backup: null }); }}>{EXECUTOR_TEXT[e]}</button>
-              ))}
-            </div>
+            <Segmented label="默认执行方" disabled={busy} options={EXECUTORS.map(e => [e, EXECUTOR_TEXT[e]] as const)} value={byDefault}
+              onChange={e => void save({ feature: 'default', executor: e, backup: null })} />
             <ul className="v4-ai-states">
               {executors.map(e => (
                 <li key={e.id}>{EXECUTOR_TEXT[e.id]}：{e.problem || '可用'}{e.checkedAt && <span className="v4-hint">（{fmtDateTime(e.checkedAt)} 检查）</span>}</li>

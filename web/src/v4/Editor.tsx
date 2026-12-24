@@ -1,6 +1,6 @@
 // v4 上传创作台、改信息、发新版本（PRD v4.0 第 4.2 节，issue #114）。
 // 上传页采用「左极简投递 · 右 1:1 实时卡片预览」双栏创作台：内容先行、标题必填、一句话介绍选填、用途标签 AI 自动归类。
-import { type DragEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   addVersion, changeStatus, createResource, editResource, fetchResource, fetchTags, type InfoInput, MAX_IMAGE_MB, MAX_PACKAGE_MB, MAX_TAGS, messageOf, type Paint, packageProblem, readImage, readPackage,
@@ -10,6 +10,7 @@ import { AiAssist, traceText } from './AiAssist';
 import { PAINT_META, parseGithubUrl, smartPaintFor } from './cover';
 import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
+import { Back, PageHead, Segmented } from './shell';
 import { ShareCardPreview } from './ShareCard';
 import { readDetails, readSkill, type SkillInfo, zipFolder } from './skillFile';
 import { useAutoTags } from './useAutoTags';
@@ -67,19 +68,8 @@ export function NewResource() {
   const autoFill = useRef({ title: '', summary: '' });
   const zipTurn = useRef(0);
   const zipInputRef = useRef<HTMLInputElement>(null);
-  const segRef = useRef<HTMLDivElement>(null);
-  const segBtns = useRef<(HTMLButtonElement | null)[]>([]);
-  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
 
   useEffect(() => () => { zipTurn.current++; }, []);
-
-  const activeTypeIdx = type === 'skill' ? 1 : 0;
-  useLayoutEffect(() => {
-    const btn = segBtns.current[activeTypeIdx];
-    const seg = segRef.current;
-    if (!btn || !seg) return;
-    setThumb({ left: btn.offsetLeft, width: btn.offsetWidth });
-  }, [activeTypeIdx]);
 
   const parsedGh = parseGithubUrl(githubUrl);
   const vars = type === 'prompt' ? variablesOf(content) : [];
@@ -215,148 +205,115 @@ export function NewResource() {
   const currentPaintName = PAINT_META.find(p => p.id === paint)?.name ?? '';
 
   return (
-    <div className="v4-studio">
-      <div className="v4-studio-inner">
-        <div className="v4-studio-top">
-          <div className="v4-studio-top-left">
-            <Link className="v4-studio-back" to="/v4/share">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
-              <span>返回分享</span>
-            </Link>
-            <h1 className="v4-h1">上传分享</h1>
-          </div>
-
-          <div className="v4-share-seg" ref={segRef} role="group" aria-label="类型">
-            {thumb && (
-              <span
-                className="v4-seg-thumb"
-                style={{ width: thumb.width, transform: `translateX(${thumb.left}px)` }}
-                aria-hidden="true"
-              />
-            )}
-            {STUDIO_TYPES.map(([val, label], i) => (
-              <button
-                key={val}
-                ref={el => { segBtns.current[i] = el; }}
-                type="button"
-                aria-pressed={type === val}
-                onClick={() => switchType(val)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="v4-studio-grid">
-          <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
-            {type === 'prompt' ? (
-              <div className="v4-studio-field">
-                <label className="v4-studio-label" htmlFor="v4-studio-prompt">
-                  Prompt 内容 <span className="v4-note-req">必填</span>
-                </label>
-                <div className="v4-prompt-canvas">
-                  <textarea
-                    id="v4-studio-prompt"
-                    maxLength={50000}
-                    placeholder="直接把好用的 Prompt 粘贴到这里…"
-                    value={content}
-                    onChange={e => { setContent(e.target.value); setProblem(''); }}
-                  />
-                  <div className="v4-prompt-canvas-foot">
-                    {vars.length > 0 && (
-                      <span className="v4-var-detected">
-                        已识别 {vars.length} 个变量：{vars.slice(0, 3).map(v => v.name).join('、')}{vars.length > 3 ? '…' : ''}
-                      </span>
-                    )}
-                    <span className="v4-char-count">{content.trim().length} 字</span>
-                  </div>
+    <>
+      <PageHead line back={<Back to="/v4/share">返回分享</Back>} title="上传分享" actions={<Segmented label="类型" options={STUDIO_TYPES} value={type} onChange={switchType} />} />
+      <div className="v4-studio-grid">
+        <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
+          {type === 'prompt' ? (
+            <div className="v4-studio-field">
+              <label className="v4-studio-label" htmlFor="v4-studio-prompt">
+                Prompt 内容 <span className="v4-note-req">必填</span>
+              </label>
+              <div className="v4-prompt-canvas">
+                <textarea
+                  id="v4-studio-prompt"
+                  maxLength={50000}
+                  placeholder="直接把好用的 Prompt 粘贴到这里…"
+                  value={content}
+                  onChange={e => { setContent(e.target.value); setProblem(''); }}
+                />
+                <div className="v4-prompt-canvas-foot">
+                  {vars.length > 0 && (
+                    <span className="v4-var-detected">
+                      已识别 {vars.length} 个变量：{vars.slice(0, 3).map(v => v.name).join('、')}{vars.length > 3 ? '…' : ''}
+                    </span>
+                  )}
+                  <span className="v4-char-count">{content.trim().length} 字</span>
                 </div>
               </div>
-            ) : (
-              <div className="v4-studio-field">
-                <div className="v4-studio-field-head">
-                  <span className="v4-studio-label">
-                    Skill 来源 <span className="v4-note-req">必填</span>
-                  </span>
-                  <div className="v4-source-tabs" role="group" aria-label="Skill 来源方式">
-                    <button type="button" aria-pressed={skillSource === 'zip'} onClick={() => { setSkillSource('zip'); setProblem(''); }}>
-                      <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
-                      </svg>
-                      <span>上传 ZIP 包</span>
-                    </button>
-                    <button type="button" aria-pressed={skillSource === 'github'} onClick={() => { setSkillSource('github'); setProblem(''); }}>
-                      <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="currentColor" aria-hidden="true">
-                        <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
-                      </svg>
-                      <span>GitHub 地址</span>
-                    </button>
-                  </div>
+            </div>
+          ) : (
+            <div className="v4-studio-field">
+              <div className="v4-studio-field-head">
+                <span className="v4-studio-label">
+                  Skill 来源 <span className="v4-note-req">必填</span>
+                </span>
+                <div className="v4-source-tabs" role="group" aria-label="Skill 来源方式">
+                  <button type="button" aria-pressed={skillSource === 'zip'} onClick={() => { setSkillSource('zip'); setProblem(''); }}>
+                    <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
+                    </svg>
+                    <span>上传 ZIP 包</span>
+                  </button>
+                  <button type="button" aria-pressed={skillSource === 'github'} onClick={() => { setSkillSource('github'); setProblem(''); }}>
+                    <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
+                    </svg>
+                    <span>GitHub 地址</span>
+                  </button>
                 </div>
+              </div>
 
-                {skillSource === 'zip' ? (
-                  <>
-                    {!file ? (
-                      <label
-                        className={`v4-studio-drop${dragOver ? ' over' : ''}`}
-                        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-                        onDragLeave={() => setDragOver(false)}
-                        onDrop={onDropZip}
-                      >
-                        <input
-                          ref={zipInputRef}
-                          type="file"
-                          accept=".zip,application/zip"
-                          aria-label="选择 Skill 的 ZIP"
-                          onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
-                        />
-                        <span className="v4-studio-drop-ico" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              {skillSource === 'zip' ? (
+                <>
+                  {!file ? (
+                    <label
+                      className={`v4-studio-drop${dragOver ? ' over' : ''}`}
+                      onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                      onDragLeave={() => setDragOver(false)}
+                      onDrop={onDropZip}
+                    >
+                      <input
+                        ref={zipInputRef}
+                        type="file"
+                        accept=".zip,application/zip"
+                        aria-label="选择 Skill 的 ZIP"
+                        onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
+                      />
+                      <span className="v4-studio-drop-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                          <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
+                        </svg>
+                      </span>
+                      <p className="v4-studio-drop-title">将 <strong>.zip 压缩包</strong> 拖到这里，或点击选择文件</p>
+                      <p className="v4-studio-drop-sub">支持拖拽上传，最大 {MAX_PACKAGE_MB} MB</p>
+                    </label>
+                  ) : (
+                    <div className="v4-zip-receipt">
+                      <div className="v4-zip-receipt-top">
+                        <span className="v4-zip-receipt-ico" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
                             <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
                           </svg>
                         </span>
-                        <p className="v4-studio-drop-title">将 <strong>.zip 压缩包</strong> 拖到这里，或点击选择文件</p>
-                        <p className="v4-studio-drop-sub">支持拖拽上传，最大 {MAX_PACKAGE_MB} MB</p>
-                      </label>
-                    ) : (
-                      <div className="v4-zip-receipt">
-                        <div className="v4-zip-receipt-top">
-                          <span className="v4-zip-receipt-ico" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-                              <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
-                            </svg>
-                          </span>
-                          <div className="v4-zip-receipt-info">
-                            <p className="v4-zip-receipt-name">{file.name}</p>
-                            <p className="v4-zip-receipt-meta">
-                              {sizeText(file.size)}{zipInfo ? ` · 包含 ${zipInfo.files.length} 个文件` : ' · 已准备就绪'}
-                            </p>
-                          </div>
-                          <label className="v4-btn-s v4-zip-replace">
-                            更换文件
-                            <input
-                              type="file"
-                              accept=".zip,application/zip"
-                              aria-label="选择 Skill 的 ZIP"
-                              onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
-                            />
-                          </label>
+                        <div className="v4-zip-receipt-info">
+                          <p className="v4-zip-receipt-name">{file.name}</p>
+                          <p className="v4-zip-receipt-meta">
+                            {sizeText(file.size)}{zipInfo ? ` · 包含 ${zipInfo.files.length} 个文件` : ' · 已准备就绪'}
+                          </p>
                         </div>
-                        {zipInfo && zipInfo.files.length > 0 && (
-                          <div className="v4-zip-chips">
-                            {zipInfo.files.slice(0, 6).map(f => <span key={f} className="v4-zip-chip">{f}</span>)}
-                            {zipInfo.files.length > 6 && <span className="v4-zip-chip">+{zipInfo.files.length - 6}</span>}
-                          </div>
-                        )}
-                        {zipUnread && <p className="v4-hint">没读出包里的信息（{zipUnread}），不影响上传，标题请自己填。</p>}
+                        <label className="v4-btn-s v4-zip-replace">
+                          更换文件
+                          <input
+                            type="file"
+                            accept=".zip,application/zip"
+                            aria-label="选择 Skill 的 ZIP"
+                            onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
+                          />
+                        </label>
                       </div>
-                    )}
-                  </>
+                      {zipInfo && zipInfo.files.length > 0 && (
+                        <div className="v4-zip-chips">
+                          {zipInfo.files.slice(0, 6).map(f => <span key={f} className="v4-zip-chip">{f}</span>)}
+                          {zipInfo.files.length > 6 && <span className="v4-zip-chip">+{zipInfo.files.length - 6}</span>}
+                        </div>
+                      )}
+                      {zipUnread && <p className="v4-hint">没读出包里的信息（{zipUnread}），不影响上传，标题请自己填。</p>}
+                    </div>
+                  )}
+                </>
                 ) : (
                   <div className="v4-gh-panel">
                     <div className="v4-gh-input-wrap">
@@ -520,8 +477,7 @@ export function NewResource() {
             </div>
           </aside>
         </div>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -544,7 +500,7 @@ function EditInfoForm({ resource: r }: { resource: ResourceDetail }) {
     });
   };
   return (
-    <Form title={`改信息：${r.title}`} problem={problem} actions={<>
+    <Form back={r.id} title="改信息" about={r.title} problem={problem} actions={<>
       <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>保存</button>
       <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
     </>}>
@@ -575,7 +531,7 @@ function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
     });
   };
   return (
-    <Form title={`发新版本：${r.title}`} problem={problem} actions={<>
+    <Form back={r.id} title="发新版本" about={r.title} problem={problem} actions={<>
       <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>{busy ? '正在保存…' : '保存新版本'}</button>
       <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
     </>}>
@@ -606,14 +562,16 @@ function OwnerOnly({ children }: { children: (r: ResourceDetail) => ReactNode })
   );
 }
 
-function Form({ title, problem, actions, children }: { title: string; problem: string; actions: ReactNode; children: ReactNode }) {
+function Form({ back, title, about, problem, actions, children }: { back: string; title: string; about: string; problem: string; actions: ReactNode; children: ReactNode }) {
   return (
-    <form className="v4-form" onSubmit={e => e.preventDefault()}>
-      <h1 className="v4-h1">{title}</h1>
-      {children}
-      {problem && <p className="v4-alert" role="alert">{problem}</p>}
-      <div className="v4-row">{actions}</div>
-    </form>
+    <>
+      <PageHead line back={<Back to={`/v4/share/${back}`}>返回详情</Back>} title={title} beside={<p className="v4-head-about" title={about}>{about}</p>} />
+      <form className="v4-form" onSubmit={e => e.preventDefault()}>
+        {children}
+        {problem && <p className="v4-alert" role="alert">{problem}</p>}
+        <div className="v4-row">{actions}</div>
+      </form>
+    </>
   );
 }
 

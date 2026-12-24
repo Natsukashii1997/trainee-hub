@@ -37,7 +37,7 @@ export function Loaded<T>({ load, children, back }: { load: { data: T | null; er
 }
 
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return <div className="v4-state"><p>{children}</p>{action}</div>;
+  return <div className="v4-state v4-empty"><p>{children}</p>{action}</div>;
 }
 
 /** 列表末尾：还有没显示的就给「加载更多」 */

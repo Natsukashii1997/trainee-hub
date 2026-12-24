@@ -4,6 +4,7 @@ import { fetchNews } from './api';
 import { NewsDeck } from './NewsDeck';
 import { Loaded } from './parts';
 import { useLoad } from './session';
+import { PageHead } from './shell';
 
 const ArrowUpRight = () => (
   <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
@@ -17,41 +18,35 @@ export default function Discover() {
 
   return (
     <div className="v4-news">
-      <div className="v4-news-hero">
-        <div className="v4-news-inner">
-          <div className="v4-news-bar">
-            <h1 className="v4-h1">AI News</h1>
-            <div className="v4-news-source-bar">
-              {count > 0 && (
-                <>
-                  <span>{`${count} 篇精选`}</span>
-                  <span className="v4-news-source-sep" aria-hidden="true" />
-                </>
-              )}
-              <a className="v4-news-source-link" href="https://aihot.news" target="_blank" rel="noreferrer">
-                AIHOT
-                <ArrowUpRight />
-              </a>
-            </div>
+      <PageHead
+        title="AI News"
+        actions={
+          <div className="v4-news-source-bar">
+            {count > 0 && (
+              <>
+                <span>{`${count} 篇精选`}</span>
+                <span className="v4-news-source-sep" aria-hidden="true" />
+              </>
+            )}
+            <a className="v4-news-source-link" href="https://aihot.news" target="_blank" rel="noreferrer">
+              AIHOT
+              <ArrowUpRight />
+            </a>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       <Loaded load={load}>
         {/* 没更新成功时先给上次的内容并写明时间；一次都没取到过就说明白、给重试 */}
         {({ selected }) => selected.data === null ? (
-          <div className="v4-news-inner">
-            <div className="v4-state" role="alert">
-              <p>暂时取不到 AIHOT 的内容。</p>
-              <button type="button" className="v4-btn-s" onClick={() => void load.reload()}>重试</button>
-            </div>
+          <div className="v4-state" role="alert">
+            <p>暂时取不到 AIHOT 的内容。</p>
+            <button type="button" className="v4-btn-s" onClick={() => void load.reload()}>重试</button>
           </div>
         ) : (
           <>
             {selected.failed && selected.checkedAt && (
-              <div className="v4-news-inner">
-                <p className="v4-alert">没更新成功，现在显示的是 {fmtDateTime(selected.checkedAt)} 的内容。</p>
-              </div>
+              <p className="v4-alert">没更新成功，现在显示的是 {fmtDateTime(selected.checkedAt)} 的内容。</p>
             )}
             <NewsDeck items={selected.data} />
           </>

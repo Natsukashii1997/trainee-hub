@@ -2,7 +2,7 @@
 // 右上角不放「上传分享」（常浩 2026-12-23），上传在「分享」的下拉菜单里。
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { SITE_NAME } from './site';
 
 interface MenuItem { title: string; desc: string; to: string; icon: ReactNode }
@@ -41,6 +41,7 @@ interface Rect { left: number; width: number }
 
 /** account：右上角放什么——没登录是「登录」，登录后是头像和名字 */
 export function TopNav({ account }: { account?: ReactNode } = {}) {
+  const { pathname } = useLocation();
   const navRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
   const [hover, setHover] = useState<number | null>(null);
@@ -97,6 +98,7 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
             className={`v4-nav-item${hover === i ? ' hover' : ''}`}
             onMouseEnter={() => enter(i)}
             onFocus={() => enter(i)}
+            aria-current={item.menu && (pathname === item.to || pathname.startsWith(`${item.to}/`)) ? 'true' : undefined}
             aria-haspopup={item.menu ? 'true' : undefined}
             aria-expanded={item.menu ? hover === i : undefined}
           >

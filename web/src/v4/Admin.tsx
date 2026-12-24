@@ -9,18 +9,21 @@ import {
 import AiAccess from './AiAccess';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
+import { Band, PageHead } from './shell';
 
 export default function Admin() {
   const { me } = useV4();
   if (!me?.isAdmin) return <Empty action={<Link className="v4-btn-s" to="/v4/share">去分享页</Link>}>只有管理者能看这一页。</Empty>;
   return (
     <>
-      <h1 className="v4-h1">管理</h1>
-      <Usage />
-      <Tags />
-      <AiAccess />
-      <Keys />
-      <section className="v4-section" aria-label="下架的资源"><h2 className="v4-h2">下架的资源</h2><p><Link className="v4-link" to="/v4/me?tab=unpublished">查看全部已下架</Link></p></section>
+      <PageHead title="管理" sub={<p className="v4-hint">只有管理者看得到这一页。</p>} />
+      <Band panels>
+        <Usage />
+        <Tags />
+        <AiAccess />
+        <Keys />
+        <section className="v4-section" aria-label="下架的资源"><h2 className="v4-h2">下架的资源</h2><p><Link className="v4-link" to="/v4/me?tab=unpublished">查看全部已下架</Link></p></section>
+      </Band>
     </>
   );
 }

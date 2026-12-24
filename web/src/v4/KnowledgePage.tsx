@@ -8,6 +8,7 @@ import { ACTION } from './KnowledgeEdit';
 import { Markdown } from './Markdown';
 import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
+import { Back, PageHead } from './shell';
 
 export default function KnowledgePage() {
   const { me } = useV4();
@@ -17,33 +18,31 @@ export default function KnowledgePage() {
     <Loaded load={load}>
       {/* 这一页并进了别的页面：地址换成留下的那一页 */}
       {p => p.id !== id ? <Navigate replace to={`/v4/knowledge/${p.id}`} /> : (
-        <article className="v4-detail">
-          <p className="v4-crumb"><Link to="/v4/knowledge">知识库</Link></p>
-          <div className="v4-section-head">
-            <h1 className="v4-h1">{p.title}</h1>
-            {me?.isAdmin && <Link className="v4-btn-s" to={`/v4/knowledge/${p.id}/edit`}>编辑</Link>}
-          </div>
-          {p.summary && <p className="v4-lead">{p.summary}</p>}
-          <p className="v4-hint">{[p.status === 'draft' && '草稿', p.topic, `${fmtFull(p.updatedAt)} 更新`].filter(Boolean).join(' · ')}</p>
-          {p.changes.length > 0 && (
-            <section className="v4-section" aria-label="最近变化">
-              <h2 className="v4-h2">最近变化</h2>
-              <ul className="v4-sources">{p.changes.map((c, i) => <li key={i}>{fmtFull(c.on)}　{c.text}</li>)}</ul>
-            </section>
-          )}
-          <Markdown text={p.content} links={p.links} />
-          {p.sources.length > 0 && (
-            <section className="v4-section" aria-label="来源">
-              <h2 className="v4-h2">来源</h2>
-              <ul className="v4-sources">
-                {p.sources.map((s, i) => <li key={s.id ?? i}>{s.url ? <a className="v4-link" href={s.url} target="_blank" rel="noreferrer">{s.title}</a> : s.title}</li>)}
-              </ul>
-            </section>
-          )}
-          {p.ai && <p className="v4-hint">由 AI 整理：{traceText(p.ai)}，自动发布。</p>}
-          {p.merged.length > 0 && <Merged pages={p.merged} reload={load.reload} />}
-          {me?.isAdmin && <History key={p.version} id={p.id} current={p.version} reload={load.reload} />}
-        </article>
+        <>
+          <PageHead back={<Back to="/v4/knowledge">返回知识库</Back>} title={p.title} actions={me?.isAdmin && <Link className="v4-btn-s" to={`/v4/knowledge/${p.id}/edit`}>编辑</Link>} />
+          <article className="v4-detail">
+            {p.summary && <p className="v4-lead">{p.summary}</p>}
+            <div className="v4-byline"><p className="v4-hint">{[p.status === 'draft' && '草稿', p.topic, `${fmtFull(p.updatedAt)} 更新`].filter(Boolean).join(' · ')}</p></div>
+            {p.changes.length > 0 && (
+              <section className="v4-section v4-changes" aria-label="最近变化">
+                <h2 className="v4-h2">最近变化</h2>
+                <ul className="v4-sources">{p.changes.map((c, i) => <li key={i}>{fmtFull(c.on)}　{c.text}</li>)}</ul>
+              </section>
+            )}
+            <Markdown text={p.content} links={p.links} />
+            {p.sources.length > 0 && (
+              <section className="v4-section" aria-label="来源">
+                <h2 className="v4-h2">来源</h2>
+                <ul className="v4-sources">
+                  {p.sources.map((s, i) => <li key={s.id ?? i}>{s.url ? <a className="v4-link" href={s.url} target="_blank" rel="noreferrer">{s.title}</a> : s.title}</li>)}
+                </ul>
+              </section>
+            )}
+            {p.ai && <p className="v4-hint">由 AI 整理：{traceText(p.ai)}，自动发布。</p>}
+            {p.merged.length > 0 && <Merged pages={p.merged} reload={load.reload} />}
+            {me?.isAdmin && <History key={p.version} id={p.id} current={p.version} reload={load.reload} />}
+          </article>
+        </>
       )}
     </Loaded>
   );

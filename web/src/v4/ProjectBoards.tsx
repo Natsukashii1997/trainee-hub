@@ -22,63 +22,61 @@ export function ProjectBoards({ boards }: { boards: Board[] }) {
   const [tip, setTip] = useState<Tip | null>(null);
 
   return (
-    <section className="v4-ranks-band" aria-label="热门榜单">
-      <div className="v4-tidings-inner">
-        <div className="v4-ranks-intro">
-          <h2>热门榜单</h2>
-          <p>近期增速与长期装机口碑</p>
-        </div>
-        <div ref={host} className={`v4-ranks${seen ? ' seen' : ''}`}>
-          <Rank
-            title="涨星榜"
-            note="新增 Star"
-            moreUnit="个项目"
-            metricKind="gain"
-            board={boards.find(b => b.id === span)}
-            onTip={setTip}
-            extra={(
-              <div className="v4-rank-span" data-active={span} role="group" aria-label="涨星榜的时间">
-                <span className="v4-mini-thumb" aria-hidden="true" />
-                {SPANS.map(([id, n]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={id === span}
-                    onClick={() => setParams({ tab: id }, { replace: true, preventScrollReset: true })}
-                  >
-                    近 {n} 天
-                  </button>
-                ))}
-              </div>
-            )}
-            value={p => (p.gain === null ? '' : plus(p.gain))}
-            line={p => {
-              const trend = trendLine(p.daily, BOX);
-              return trend && <Spark path={trend.path} from={days < p.daily.length ? trend.x(p.daily.length - days) : 0} {...trend.end} />;
-            }}
-          />
-          <Rank
-            title="历史榜"
-            note="Skill 累计安装"
-            moreUnit="个 Skill"
-            metricKind="installs"
-            board={skills}
-            onTip={setTip}
-            extra={<span className="v4-rank-tag">累计安装</span>}
-            value={p => (p.installs === null ? '' : count(p.installs))}
-            line={(p, i) => {
-              const pct = Math.max(8, Math.round(((p.installs ?? 0) / most) * 100));
-              const opacity = Math.max(0.45, 1 - i * 0.045).toFixed(2);
-              return (
-                <span className="v4-rank-bar" aria-hidden="true">
-                  <span className="v4-rank-bar-track">
-                    <span className="v4-rank-bar-fill" style={{ width: `${pct}%`, opacity }} />
-                  </span>
+    <section className="v4-band v4-ranks-band" aria-label="热门榜单">
+      <div className="v4-ranks-intro">
+        <h2>热门榜单</h2>
+        <p>近期增速与长期装机口碑</p>
+      </div>
+      <div ref={host} className={`v4-ranks${seen ? ' seen' : ''}`}>
+        <Rank
+          title="涨星榜"
+          note="新增 Star"
+          moreUnit="个项目"
+          metricKind="gain"
+          board={boards.find(b => b.id === span)}
+          onTip={setTip}
+          extra={(
+            <div className="v4-rank-span" data-active={span} role="group" aria-label="涨星榜的时间">
+              <span className="v4-mini-thumb" aria-hidden="true" />
+              {SPANS.map(([id, n]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={id === span}
+                  onClick={() => setParams({ tab: id }, { replace: true, preventScrollReset: true })}
+                >
+                  近 {n} 天
+                </button>
+              ))}
+            </div>
+          )}
+          value={p => (p.gain === null ? '' : plus(p.gain))}
+          line={p => {
+            const trend = trendLine(p.daily, BOX);
+            return trend && <Spark path={trend.path} from={days < p.daily.length ? trend.x(p.daily.length - days) : 0} {...trend.end} />;
+          }}
+        />
+        <Rank
+          title="历史榜"
+          note="Skill 累计安装"
+          moreUnit="个 Skill"
+          metricKind="installs"
+          board={skills}
+          onTip={setTip}
+          extra={<span className="v4-rank-tag">累计安装</span>}
+          value={p => (p.installs === null ? '' : count(p.installs))}
+          line={(p, i) => {
+            const pct = Math.max(8, Math.round(((p.installs ?? 0) / most) * 100));
+            const opacity = Math.max(0.45, 1 - i * 0.045).toFixed(2);
+            return (
+              <span className="v4-rank-bar" aria-hidden="true">
+                <span className="v4-rank-bar-track">
+                  <span className="v4-rank-bar-fill" style={{ width: `${pct}%`, opacity }} />
                 </span>
-              );
-            }}
-          />
-        </div>
+              </span>
+            );
+          }}
+        />
       </div>
       {tip && (
         <div className="v4-rank-tip" role="tooltip" style={{ left: tip.x, top: tip.y }}>
