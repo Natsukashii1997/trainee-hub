@@ -84,6 +84,27 @@ export function drawnFrom(page: string, from: Finder): number {
 }
 /** 这一页的话里，在这批文字里找得到出处的那些字词 */
 export const backedBy = (page: string, from: Finder) => new Set(clausesOf(page).filter(c => from(c.units).score >= 0.5).flatMap(c => [...c.units]));
+/** 这次新写上的话 */
+export const freshIn = (was: string, now: string) => { const had = new Set(clausesOf(was).map(c => c.text)); return clausesOf(now).filter(c => !had.has(c.text)).map(c => c.text).join('\n'); };
+
+/** 这一页里在 known 找不到出处的话，别的原文里哪一节最像。比 known 里的都像、又有三成以上像就算：换过说法的也要找得到。每句只取最像的一节 */
+export function elsewhere<T extends { content: string }>(page: string, known: Finder, others: readonly T[]): { from: T; lines: string[] }[] {
+  const lost = clausesOf(page).map(c => ({ own: c.units, score: known(c.units).score, at: null as { from: T; path: string } | null })).filter(c => c.score < 0.5);
+  for (const c of lost) c.score = Math.max(c.score, 0.3 - Number.EPSILON);
+  if (!lost.length) return [];
+  for (const from of others) {
+    const has = units(from.content);
+    const maybe = lost.filter(c => [...c.own].filter(u => has.has(u)).length / c.own.size > c.score);
+    if (!maybe.length) continue;
+    for (const [path, marks] of Map.groupBy(marksOf(from.content), m => m[0])) {
+      const find = finder(marks.map(m => m[1]));
+      for (const c of maybe) { const { score } = find(c.own); if (score > c.score) [c.score, c.at] = [score, { from, path }]; }
+    }
+  }
+  const found = new Map<string, { from: T; path: string }>();
+  for (const { at } of lost) if (at) found.set(`${others.indexOf(at.from)}\n${at.path}`, at);
+  return [...found.values()].map(({ from, path }) => ({ from, lines: marksOf(from.content).filter(m => m[0] === path).map(m => m[1]) }));
+}
 
 const mentions = (have: ReadonlySet<string>, name: string) => {
   const own = [...units(name)];
