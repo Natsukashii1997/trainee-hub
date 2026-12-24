@@ -11,8 +11,8 @@ create table wiki_source (
   added_by   text not null references member (id),
   -- 从问答记录来的：对应哪一条，问答改了原料跟着改
   qa_id      text unique references qa_entry (id),
-  -- 回答被标成「没用」以后，用过它的页面已经处理过一遍
-  retracted  boolean not null default false,
+  -- 回答被标成「没用」以后，用过它的页面处理到哪一步：没有处理结果时处理过（flagged）、按处理结果处理过（resolved）
+  retracted  text not null default '' check (retracted in ('', 'flagged', 'resolved')),
   -- 自动整理到哪一步；没成功的隔一会儿再试，next_at 之前不动
   status     text not null default 'waiting' check (status in ('waiting', 'running', 'done', 'failed')),
   -- 没做成就加分，满 24 停下（wikiAuto.ts 的 MAX_SCORE）

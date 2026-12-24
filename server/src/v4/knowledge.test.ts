@@ -447,7 +447,7 @@ describe('自动整理', () => {
       await checked();
       await call('admin', `/qa/${qa}/resolution`, 'PUT', { text: '要先给材料' });
       await done((await next())!, { pages: [], merges: [] });
-      assert.deepEqual([(await read(id)).content, (await sources())[0].note], ['先给材料。', '没有值得留下的新内容']);
+      assert.deepEqual([(await read(id)).content, (await sources())[0].note], ['先给材料。', '用过这条回答、这次没有改，请看一眼：新页']);
     });
 
     test('撤成草稿以后又改回有用：原样放回来；退回那一步也会重新发布', async () => {
@@ -494,6 +494,32 @@ describe('自动整理', () => {
       const { prompt } = (await next())!;
       assert.match(prompt, /原来的答案被标成「没用」，是错的[^\n]*先说目标。\n\n处理结果：先给材料/);
       assert.ok(!prompt.includes('\n答案：先说目标'));
+    });
+
+    test('没用的回答带着处理结果第一次收进来：新建的页面留着发布；处理结果清空后才撤', async () => {
+      await ask({ feedback: 'useless' });
+      const { id } = (await pool.query('select id from qa_entry')).rows[0];
+      await call('admin', `/qa/${id}/resolution`, 'PUT', { text: '先给材料' });
+      await settled();
+      await done((await next())!, { pages: [write({ content: '先给材料。' })], merges: [] });
+      assert.deepEqual([await titles('bob'), (await sources())[0].note], [['新页'], '']);
+      await checked();
+      assert.equal((await call('admin', `/qa/${id}/resolution`, 'PUT', { text: '' })).status, 200);
+      await settled();
+      await done((await next())!, { pages: [], merges: [] });
+      assert.deepEqual([await titles('bob'), (await sources())[0].note], [[], '撤成草稿：新页']);
+    });
+
+    test('旧页写错、AI 按处理结果另建一页：只撤错的那一页', async () => {
+      await ask();
+      await settled();
+      await done((await next())!, { pages: [write({ title: '错的旧页' })], merges: [] });
+      await checked();
+      await call('bot', '/agent/qa/feedback', 'POST', { externalId: 'om_1', feedback: 'useless' });
+      await call('admin', `/qa/${(await pool.query('select id from qa_entry')).rows[0].id}/resolution`, 'PUT', { text: '先给材料' });
+      await settled();
+      await done((await next())!, { pages: [write({ title: '对的新页' })], merges: [] });
+      assert.deepEqual([await titles('bob'), (await sources())[0].note], [['对的新页'], '撤成草稿：错的旧页']);
     });
 
     test('错的答案已经写进页面、处理结果也有了，AI 却没改：先撤成草稿并写明', async () => {
