@@ -86,7 +86,7 @@ put(plist, `<?xml version="1.0" encoding="UTF-8"?>
   <key>Label</key><string>${label}</string>
   <key>ProgramArguments</key><array><string>${xml(process.execPath)}</string><string>${xml(join(home, 'app/coach/sync.ts'))}</string></array>
   <key>EnvironmentVariables</key><dict><key>COACH_HOME</key><string>${xml(home)}</string></dict>
-  <key>StartInterval</key><integer>7200</integer>
+  <key>StartInterval</key><integer>120</integer>
   <key>RunAtLoad</key><true/>
   <key>ProcessType</key><string>Background</string>
   <key>StandardOutPath</key><string>${xml(join(home, 'sync.log'))}</string>
@@ -107,7 +107,7 @@ if (apply) {
   if (existsSync(join(home, 'app'))) renameSync(join(home, 'app'), old);
   renameSync(next, join(home, 'app'));
   await reload();
-  console.log(`知识库索引在后台更新，日志：${join(home, 'sync.log')}`);
+  console.log(`定时任务每两分钟补发问答、看表情，每两小时更新知识库，日志：${join(home, 'sync.log')}`);
 }
 
 if (engine) {

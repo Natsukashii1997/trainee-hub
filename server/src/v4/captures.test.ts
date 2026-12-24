@@ -220,3 +220,58 @@ describe('原作者', () => {
     assert.equal((await call('carol', `/api/v4/resources/${id}/help`, 'PUT', { note: '' })).status, 200);
   });
 });
+
+describe('本人在飞书里直接上传 Prompt', () => {
+  const upload = (over: Body = {}, key = token) => call(null, '/api/v4/agent/prompts', 'POST', {
+    externalId: `om_up${n}`, authorId: 'on_alice', messageUrl: 'https://applink.feishu.cn/client/message/9', title: '清理硬盘', summary: '', content: `查一下硬盘占用 ${n}`, tags: ['写作与表达', '没有的标签'], model: 'opus', ...over,
+  }, key);
+  beforeEach(() => { n++; });
+
+  test('直接上架、署上传人；没有的标签不要；不进待确认；介绍和样例都可以没有，和网站上传一样', async () => {
+    const made = await upload();
+    assert.deepEqual([made.status, made.body.existed, made.body.path], [201, false, `/v4/share/${made.body.id}`]);
+    const r = (await detail('bob', made.body.id)).body.resource as Body;
+    assert.deepEqual([r.status, r.authorName, r.title, r.tags, r.collected, r.canManage], ['published', '成员alice', '清理硬盘', ['写作与表达'], null, false]);
+    assert.deepEqual(await pending(), []);
+    // 之后按自己上传的管：改信息不逼着补介绍，下架再恢复、发新版本都行
+    assert.equal((await call('alice', `/api/v4/resources/${made.body.id}/edit`, 'POST', { title: '改名', summary: '', tags: [], original: false })).status, 200);
+    assert.equal((await call('alice', `/api/v4/resources/${made.body.id}/versions`, 'POST', { content: '新的' })).status, 201);
+    assert.equal((await act('alice', made.body.id, 'unpublish')).status, 200);
+    assert.equal((await act('alice', made.body.id, 'restore')).status, 200);
+  });
+
+  test('同一条消息重试、同时来两次、换条消息传一样的正文，都不会多出一份；别人传一样的算他自己的', async () => {
+    const [a, b] = await Promise.all([upload(), upload()]);
+    assert.deepEqual([[a.status, b.status].sort(), a.body.id === b.body.id], [[200, 201], true]);
+    const again = await upload({ externalId: `om_other${n}`, title: '换个标题' });
+    assert.deepEqual([again.status, again.body.existed, again.body.id, again.body.title], [200, true, a.body.id, '清理硬盘']);
+    const bobs = await upload({ externalId: `om_bob${n}`, authorId: 'on_bob' });
+    assert.deepEqual([bobs.status, bobs.body.id === a.body.id], [201, false]);
+  });
+
+  test('编号已经用在别人、别的收录上的，退回，不留半份；操作记录写明是谁代传的', async () => {
+    const made = await upload();
+    const { rows } = await pool.query("select reason from resource_event where resource_id = $1 and action = 'publish'", [made.body.id]);
+    assert.deepEqual(rows, [{ reason: '由亚古兽在飞书里代传' }]);
+    const before = (await pool.query('select 1 from resource')).rowCount;
+    assert.equal((await upload({ authorId: 'on_bob', content: '别的' })).status, 409);
+    await write({ externalId: `om_cap${n}` });
+    assert.equal((await upload({ externalId: `om_cap${n}`, content: '再别的' })).status, 409);
+    assert.equal((await pool.query('select 1 from resource')).rowCount, before);
+  });
+
+  test('没登录过平台的人、缺标题或正文、乱写链接、没密钥都不收；只收 POST', async () => {
+    const before = (await pool.query('select 1 from resource')).rowCount;
+    assert.equal((await upload({ authorId: 'on_nobody' })).status, 404);
+    for (const over of [{ title: '' }, { content: ' ' }, { externalId: '' }, { messageUrl: 'javascript:alert(1)' }, { title: '长'.repeat(101) }]) assert.equal((await upload(over)).status, 400, JSON.stringify(over).slice(0, 60));
+    assert.equal((await upload({}, 'x')).status, 401);
+    assert.equal((await call(null, '/api/v4/agent/prompts', 'GET', undefined, token)).status, 405);
+    assert.equal((await pool.query('select 1 from resource')).rowCount, before);
+  });
+
+  test('Agent 能取用途标签，按平台的顺序', async () => {
+    const got = (await call(null, '/api/v4/agent/tags', 'GET', undefined, token)).body.tags as string[];
+    assert.deepEqual(got, (await pool.query('select name from resource_tag order by sort, name')).rows.map(r => r.name));
+    assert.ok(got.includes('写作与表达'));
+  });
+});

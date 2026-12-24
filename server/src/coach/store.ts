@@ -9,12 +9,13 @@ export type IssueStatus = '待确认' | '已确认' | '已关闭' | '已归并';
 type Row = Record<string, string | number | null>;
 
 export interface NewIssue { question: string; background: string; kind: string; checked: string[]; gap: string; ownerHint: string; chat: string; asker: string; messageId: string }
-export interface Waiting { id: string; at: string; question: string; chat: string; asker: string; unionId: string; model: string }
-export interface NewAnswer { externalId: string; question: string; answer: string; state: string; sources: { title: string; url: string }[]; chat: string; asker: string }
+export interface Waiting { id: string; at: string; question: string; chat: string; asker: string; unionId: string; model: string; messageId: string; thread: string }
+export interface NewAnswer { externalId: string; question: string; answer: string; state: string; sources: { title: string; url: string }[]; chat: string; asker: string; messageId?: string; thread?: string }
 
 const SCHEMA = `
 create table if not exists pending (id text primary key, at text not null, question text not null, chat text not null, asker text not null, union_id text not null, model text not null);
 create table if not exists notices (key text primary key, at text not null);
+create table if not exists meta (key text primary key, value text not null);
 create table if not exists outbox (id integer primary key, path text not null, body text not null);
 create table if not exists qa (
   id integer primary key, external_id text not null unique, at text not null, question text not null, answer text not null, state text not null,
@@ -31,6 +32,12 @@ create table if not exists improvements (
 create table if not exists evals (
   id integer primary key, at text not null, run text not null, case_id text not null, question text not null, expect text not null, answer text not null, passed integer not null, seconds real not null, note text not null default '');
 `;
+
+/** 后来加的列：触发的飞书消息、所在话题、机器人回的是哪几条、上次看到的表情是什么意思、他开口说的是有用还是没用 */
+const ADDED: Record<string, string[]> = {
+  pending: ["message_id text not null default ''", "thread text not null default ''"],
+  qa: ["message_id text not null default ''", "thread text not null default ''", "replies text not null default '[]'", "reacted text not null default ''", "spoken text not null default ''"],
+};
 
 /** 比较两句话是不是一个意思用：去掉标点、空白、客套词 */
 export const normalize = (s: string) => s.toLowerCase().normalize('NFKC').replace(/请问|一下|我想问|麻烦|怎么样|呢|吗|啊|的/g, '').replace(/[^\p{L}\p{N}]/gu, '');
@@ -49,6 +56,14 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
   if (file !== home) chmodSync(file, 0o600);
   db.exec('pragma busy_timeout = 5000');
   db.exec(SCHEMA);
+  for (const [table, columns] of Object.entries(ADDED)) {
+    const has = new Set(db.prepare(`pragma table_info(${table})`).all().map(c => c.name));
+    for (const c of columns.filter(x => !has.has(x.split(' ')[0]))) {
+      db.exec(`alter table ${table} add column ${c}`);
+      // 能点表情之前的反馈都是说的
+      if (c.startsWith('spoken ')) db.exec("update qa set spoken = feedback where feedback is not null");
+    }
+  }
   const at = () => now().toISOString();
   const all = (sql: string, ...p: (string | number | null)[]) => db.prepare(sql).all(...p) as Row[];
   const one = (sql: string, ...p: (string | number | null)[]) => db.prepare(sql).get(...p) as Row | undefined;
@@ -115,9 +130,9 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
     },
 
     record(n: NewAnswer) {
-      run(`insert into qa (external_id, at, question, answer, state, sources, chat, asker) values (?,?,?,?,?,?,?,?)
+      run(`insert into qa (external_id, at, question, answer, state, sources, chat, asker, message_id, thread) values (?,?,?,?,?,?,?,?,?,?)
         on conflict(external_id) do update set question = excluded.question, answer = excluded.answer, state = excluded.state, sources = excluded.sources`,
-      n.externalId, at(), n.question, n.answer, n.state, JSON.stringify(n.sources), n.chat, n.asker);
+      n.externalId, at(), n.question, n.answer, n.state, JSON.stringify(n.sources), n.chat, n.asker, n.messageId ?? '', n.thread ?? '');
     },
     /** 网站上要补这一问时用 */
     answer(externalId: string) {
@@ -127,10 +142,15 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
     answeredWith: (text: string) => Boolean(one('select 1 from qa where answer = ?', text)),
     /** 要记、但还没答完的 */
     expect(w: Waiting) {
-      run('insert or replace into pending (id, at, question, chat, asker, union_id, model) values (?,?,?,?,?,?,?)', w.id, w.at, w.question, w.chat, w.asker, w.unionId, w.model);
+      run('insert or replace into pending (id, at, question, chat, asker, union_id, model, message_id, thread) values (?,?,?,?,?,?,?,?,?)', w.id, w.at, w.question, w.chat, w.asker, w.unionId, w.model, w.messageId, w.thread);
+    },
+    /** 认出是哪条飞书消息时，这一问可能还在等答案，也可能已经收下了 */
+    located(id: string, messageId: string, thread: string, unionId: string) {
+      run('update pending set message_id = ?, thread = ?, union_id = ? where id = ?', messageId, thread, unionId, id);
+      run('update qa set message_id = ?, thread = ? where external_id = ?', messageId, thread, id);
     },
     unanswered(): Waiting[] {
-      return all('select * from pending order by at').map(r => ({ id: String(r.id), at: String(r.at), question: String(r.question), chat: String(r.chat), asker: String(r.asker), unionId: String(r.union_id), model: String(r.model) }));
+      return all('select * from pending order by at').map(r => ({ id: String(r.id), at: String(r.at), question: String(r.question), chat: String(r.chat), asker: String(r.asker), unionId: String(r.union_id), model: String(r.model), messageId: String(r.message_id), thread: String(r.thread) }));
     },
     answered(id: string) { run('delete from pending where id = ?', id); },
     /** 一天没等到答案就不要了；先收过一遍再清 */
@@ -139,9 +159,29 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
     feedback(chat: string, asker: string, useful: boolean, said: string) {
       const last = one('select id, external_id, answer from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
       if (!last || last.answer !== said) throw new Error('刚才那条回答没有进问答记录，这次反馈没有记');
-      run('update qa set feedback = ? where id = ?', useful ? '有用' : '没用', Number(last.id));
+      const verdict = useful ? '有用' : '没用';
+      run('update qa set feedback = ?, spoken = ? where id = ?', verdict, verdict, Number(last.id));
       return last;
     },
+
+    /** 这个时间之后的、知道是哪条飞书消息的问答，新的在前 */
+    reactable: (since: string) => all("select id, external_id, at, chat, thread, message_id, replies, reacted, feedback, spoken from qa where at >= ? and message_id <> '' order by id desc", since)
+      .map(r => ({ id: Number(r.id), externalId: String(r.external_id), at: String(r.at), chat: String(r.chat), thread: String(r.thread), messageId: String(r.message_id), replies: JSON.parse(String(r.replies)) as string[], reacted: String(r.reacted), feedback: String(r.feedback ?? ''), spoken: String(r.spoken) })),
+    repliedWith(id: number, replies: string[]) { run('update qa set replies = ? where id = ?', JSON.stringify(replies), id); },
+    /** 表情变了：反馈跟着改，和要发给网站的一起存，中途退出也不会只做一半 */
+    react(id: number, verdict: string, feedback: string, toSite: false | { externalId: string; feedback: string | null }) {
+      db.exec('begin immediate');
+      try {
+        run('update qa set reacted = ?, feedback = ? where id = ?', verdict, feedback || null, id);
+        if (toSite) run('insert into outbox (path, body) values (?,?)', '/qa/feedback', JSON.stringify(toSite));
+        db.exec('commit');
+      } catch (e) {
+        db.exec('rollback');
+        throw e;
+      }
+    },
+    meta: (key: string) => String(one('select value from meta where key = ?', key)?.value ?? ''),
+    setMeta(key: string, value: string) { run('insert or replace into meta (key, value) values (?,?)', key, value); },
 
     /** 待发给网站的：先记下，发成功才删 */
     queue(path: string, body: unknown) { run('insert into outbox (path, body) values (?,?)', path, JSON.stringify(body)); },

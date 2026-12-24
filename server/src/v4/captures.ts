@@ -1,11 +1,12 @@
 // v4.0 从飞书收录（PRD v4.0 第 5.6 节，issue #128）：Agent 写候选，收录人在「我的资源」里改好、确认，才写成资源草稿、收藏或问答。
+// 本人在对话里直接说「上传这个 Prompt」的不用再确认，直接上架（issue #166）。
 // 收录别人的内容不通知原作者（常浩 2026-12-22 定）；上架后署他的名字，他在「我的资源 → 署我名字的」里能看到、能撤下。
 // 收录人和原作者用飞书编号认，open_id、union_id 都行：同一个人在不同应用里 open_id 不同，Agent 和平台不是同一个应用时要给 union_id。
 import type http from 'node:http';
 import type pg from 'pg';
 import { send } from '../http.ts';
 import { allow, bad, type Body, bodyOf, text } from './input.ts';
-import { ApiError, favoriteIn, insertResource, isAuthor, tx } from './resources.ts';
+import { ApiError, changeStatusIn, favoriteIn, insertResource, isAuthor, tx } from './resources.ts';
 import type { Member } from './session.ts';
 
 const DESTINATIONS = ['favorite', 'share', 'faq', 'experience'] as const;
@@ -21,21 +22,29 @@ function destinationOf(body: Body): Destination {
 /** 通过密钥认出来的 Agent；tenant 是生成密钥的人所在企业，只能给同企业的人写 */
 export interface AgentKey { id: string; name: string; tenant: string }
 
-async function addCapture(pool: pg.Pool, key: AgentKey, b: Body) {
-  const destination = destinationOf(b);
-  const collector = text(b, 'collectorId', '收录人', 100, true);
-  const { rows: people } = await pool.query<{ id: string; is_admin: boolean }>(
-    'select id, is_admin from member where (open_id = $1 or union_id = $1) and tenant_key = $2 and disabled_at is null', [collector, key.tenant]);
-  if (!people[0]) throw new ApiError(404, '收录人还没登录过平台，请先让他用飞书登录一次');
+async function memberOf(pool: pg.Pool, key: AgentKey, feishuId: string, who: string): Promise<Member> {
+  const { rows } = await pool.query<Member>(
+    'select id, name, avatar_url as "avatarUrl", is_admin as "isAdmin" from member where (open_id = $1 or union_id = $1) and tenant_key = $2 and disabled_at is null', [feishuId, key.tenant]);
+  if (!rows[0]) throw new ApiError(404, `${who}还没登录过平台，请先让他用飞书登录一次`);
+  return rows[0];
+}
+function messageUrlOf(b: Body): string {
   const messageUrl = text(b, 'messageUrl', '原消息链接', 2000, true);
   if (!/^https?:\/\//.test(messageUrl)) throw bad('原消息链接要以 http:// 或 https:// 开头');
+  return messageUrl;
+}
+
+async function addCapture(pool: pg.Pool, key: AgentKey, b: Body) {
+  const destination = destinationOf(b);
+  const collector = await memberOf(pool, key, text(b, 'collectorId', '收录人', 100, true), '收录人');
+  const messageUrl = messageUrlOf(b);
   const target = text(b, 'resourceId', '资源编号', 36) || null;
   if (target) {
-    const seen = await pool.query('select 1 from resource where id = $1 and (status = $2 or owner_id = $3)', [target, 'published', people[0].id]);
+    const seen = await pool.query('select 1 from resource where id = $1 and (status = $2 or owner_id = $3)', [target, 'published', collector.id]);
     if (!seen.rowCount) throw new ApiError(404, '平台上没有这个资源，或收录人看不到');
   }
   const values = [
-    key.name, text(b, 'externalId', '编号', 200, true), key.id, text(b, 'model', '模型', 100), people[0].id, messageUrl,
+    key.name, text(b, 'externalId', '编号', 200, true), key.id, text(b, 'model', '模型', 100), collector.id, messageUrl,
     text(b, 'authorName', '原作者名字', 100, true), text(b, 'authorId', '原作者', 100, true), destination,
     text(b, 'title', '标题', 5000), text(b, 'summary', '一句话介绍', 300), text(b, 'content', '正文', 50000, !target), target,
   ];
@@ -54,11 +63,45 @@ async function addCapture(pool: pg.Pool, key: AgentKey, b: Body) {
   return { status: rows[0].created ? 201 : 200, body: { id: rows[0].id, path: '/v4/me?tab=captures' } };
 }
 
+/** 本人在飞书里说「上传这个 Prompt」：直接上架，规则和他在网站上传一样。同一条消息再来、或他已经上架了一模一样的，返回原来那个 */
+async function addPrompt(pool: pg.Pool, key: AgentKey, b: Body) {
+  const m = await memberOf(pool, key, text(b, 'authorId', '上传人', 100, true), '上传人');
+  const externalId = text(b, 'externalId', '编号', 200, true);
+  const model = text(b, 'model', '模型', 100);
+  const messageUrl = messageUrlOf(b);
+  const [title, summary, content] = [text(b, 'title', '标题', 100, true), text(b, 'summary', '一句话介绍', 300), text(b, 'content', '正文', 50000, true)];
+  const asked = Array.isArray(b.tags) ? b.tags.filter(t => typeof t === 'string') : [];
+  return tx(pool, async c => {
+    // 同一个人的上传排队做，免得重试撞在一起传出两份
+    await c.query('select pg_advisory_xact_lock(hashtext($1))', [`agent_prompt:${m.id}`]);
+    const { rows: old } = await c.query<{ id: string; title: string }>(
+      `select r.id, r.title from resource r where r.owner_id = $1 and (r.id = (select resource_id from capture where agent_name = $2 and external_id = $3 and collector_id = $1 and direct)
+          or (r.type = 'prompt' and r.status = 'published' and (select v.content from resource_version v where v.id = r.current_version_id) = $4)) limit 1`, [m.id, key.name, externalId, content]);
+    if (old[0]) return { status: 200, body: { ...old[0], path: `/v4/share/${old[0].id}`, existed: true } };
+    // 标签是 Agent 挑的，平台上没有的（可能刚改名）就不要，不为这个传不上去
+    const { rows: tags } = await c.query<{ name: string }>('select name from resource_tag where name = any ($1) order by array_position($1, name) limit 3', [asked]);
+    const id = await insertResource(c, m, 'prompt', { title, summary, tags: tags.map(t => t.name), original: false }, { content, exampleInput: '', exampleOutput: '', changelog: '', package: null });
+    const { rowCount } = await c.query(
+      `insert into capture (agent_name, external_id, key_id, model, collector_id, message_url, author_name, author_feishu_id, destination, title, summary, content, status, decided_at, resource_id, direct)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, 'share', $9, $10, $11, 'confirmed', now(), $12, true) on conflict do nothing`,
+      [key.name, externalId, key.id, model, m.id, messageUrl, m.name, text(b, 'authorId', '上传人', 100, true), title, summary, content, id]);
+    if (!rowCount) throw new ApiError(409, '这个编号已经用在别的内容上了');
+    await changeStatusIn(c, m, id, 'publish', `由${key.name}在飞书里代传`);
+    return { status: 201, body: { id, title, path: `/v4/share/${id}`, existed: false } };
+  });
+}
+
 /** 处理了返回 true；密钥已在 qa.ts 的 handleAgent 里认过 */
 export async function agentCaptures(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, key: AgentKey): Promise<boolean> {
-  if (url.pathname !== '/api/v4/agent/captures') return false;
+  if (url.pathname === '/api/v4/agent/tags') {
+    allow(req, 'GET');
+    send(res, 200, { tags: (await pool.query<{ name: string }>('select name from resource_tag order by sort, name')).rows.map(r => r.name) });
+    return true;
+  }
+  const add = { '/api/v4/agent/captures': addCapture, '/api/v4/agent/prompts': addPrompt }[url.pathname];
+  if (!add) return false;
   allow(req, 'POST');
-  const done = await addCapture(pool, key, await bodyOf(req));
+  const done = await add(pool, key, await bodyOf(req));
   send(res, done.status, done.body);
   return true;
 }
