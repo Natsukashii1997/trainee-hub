@@ -9,11 +9,11 @@ export type IssueStatus = '待确认' | '已确认' | '已关闭' | '已归并';
 type Row = Record<string, string | number | null>;
 
 export interface NewIssue { question: string; background: string; kind: string; checked: string[]; gap: string; ownerHint: string; chat: string; asker: string; messageId: string }
-export interface Waiting { messageId: string; at: string; question: string; chat: string; asker: string; unionId: string; model: string }
+export interface Waiting { id: string; at: string; question: string; chat: string; asker: string; unionId: string; model: string }
 export interface NewAnswer { externalId: string; question: string; answer: string; state: string; sources: { title: string; url: string }[]; chat: string; asker: string }
 
 const SCHEMA = `
-create table if not exists unanswered (message_id text primary key, at text not null, question text not null, chat text not null, asker text not null, union_id text not null, model text not null);
+create table if not exists pending (id text primary key, at text not null, question text not null, chat text not null, asker text not null, union_id text not null, model text not null);
 create table if not exists outbox (id integer primary key, path text not null, body text not null, tries integer not null default 0);
 create table if not exists qa (
   id integer primary key, external_id text not null unique, at text not null, question text not null, answer text not null, state text not null,
@@ -120,25 +120,27 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
     },
     /** 要记、但还没答完的；一天没等到答案就不要了 */
     expect(w: Waiting) {
-      run('insert or replace into unanswered (message_id, at, question, chat, asker, union_id, model) values (?,?,?,?,?,?,?)', w.messageId, w.at, w.question, w.chat, w.asker, w.unionId, w.model);
+      run('insert or replace into pending (id, at, question, chat, asker, union_id, model) values (?,?,?,?,?,?,?)', w.id, w.at, w.question, w.chat, w.asker, w.unionId, w.model);
     },
     unanswered(): Waiting[] {
-      run('delete from unanswered where at < ?', new Date(now().getTime() - 86_400_000).toISOString());
-      return all('select * from unanswered order by at').map(r => ({ messageId: String(r.message_id), at: String(r.at), question: String(r.question), chat: String(r.chat), asker: String(r.asker), unionId: String(r.union_id), model: String(r.model) }));
+      run('delete from pending where at < ?', new Date(now().getTime() - 86_400_000).toISOString());
+      return all('select * from pending order by at').map(r => ({ id: String(r.id), at: String(r.at), question: String(r.question), chat: String(r.chat), asker: String(r.asker), unionId: String(r.union_id), model: String(r.model) }));
     },
-    answered(messageId: string) { run('delete from unanswered where message_id = ?', messageId); },
-    feedback(chat: string, asker: string, useful: boolean) {
-      const last = one('select id, external_id, question from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
-      if (!last) throw new Error('没有找到最近记录的问答，没有记');
+    answered(id: string) { run('delete from pending where id = ?', id); },
+    /** said 是他最近收到的那条回复：和最近一条记录对不上，说明那一条没进记录，不把反馈算到更早的头上 */
+    feedback(chat: string, asker: string, useful: boolean, said: string) {
+      const last = one('select id, external_id, answer from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
+      if (!last || last.answer !== said) throw new Error('刚才那条回答没有进问答记录，这次反馈没有记');
       run('update qa set feedback = ? where id = ?', useful ? '有用' : '没用', Number(last.id));
       return last;
     },
 
     /** 待发给网站的：先记下，发成功才删 */
     queue(path: string, body: unknown) { run('insert into outbox (path, body) values (?,?)', path, JSON.stringify(body)); },
-    /** 被拒收 50 次的留着不再发，查原因用 */
-    outbox: () => all('select id, path, body from outbox where tries < 50 order by id limit 50').map(r => ({ id: Number(r.id), path: String(r.path), body: JSON.parse(String(r.body)) as Row })),
+    /** 内容被拒收 5 次的留着不再发，查原因用 */
+    outbox: () => all('select id, path, body from outbox where tries < 5 order by id limit 50').map(r => ({ id: Number(r.id), path: String(r.path), body: JSON.parse(String(r.body)) as Row })),
     sent(id: number) { run('delete from outbox where id = ?', id); },
+    backlog: () => ({ unsent: Number(one('select count(*) as n from outbox where tries < 5')?.n), refused: Number(one('select count(*) as n from outbox where tries >= 5')?.n) }),
     unsent(id: number) { run('update outbox set tries = tries + 1 where id = ?', id); },
 
     addImprovement(cause: string, suggestion: string, issueIds: number[]) {

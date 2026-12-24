@@ -1,6 +1,7 @@
 // 机械邪龙兽-Coach 的工具（MCP，stdio，一行一条 JSON-RPC），issue #160。接入说明：docs/机械邪龙兽接入.md。
 // 机器人的终端、写文件、联网都关掉了，它能碰到的东西只有这里列出来的。
 // 谁在问只看 CC Connect 给的会话标识，不看模型说的。负责人的工具只在他本人的私聊里出现，别人那里列不出来，硬调也会被拒。
+import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,6 +14,7 @@ import { type Caller, callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { createSource, type Index, loadIndex, outline, readDoc, search, type Source } from './kb.ts';
 import { flush, type Post, postTo } from './platform.ts';
 import { ccHistory, collect, type History } from './record.ts';
+import { redactor } from './redact.ts';
 import { beijing } from './render.ts';
 import { KINDS, openStore, type Store } from './store.ts';
 
@@ -78,26 +80,32 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
 
   /** 不等它发完，免得网站慢的时候拖住回答；一批发完再发下一批，先后不会乱 */
   let sending: Promise<unknown> = Promise.resolve();
-  function toPlatform(path: string, body: Record<string, unknown>) {
-    if (!platform) return;
-    store.queue(path, body);
-    sending = sending.then(() => flush(store, platform.post)).catch(() => {});
+  function send() {
+    if (platform) sending = sending.then(() => flush(store, platform.post)).catch(() => {});
+  }
+  function gather() {
+    if (history && collect(store, history, index, Boolean(platform))) send();
   }
 
-  /** 记这一轮：先认出是哪条消息问的，等答案发出去再抄。不等它，不耽误回答 */
+  /** 记这一轮：答案发出去以后再抄。不等它，不耽误回答 */
+  let turn = '';
   let watching = false;
+  let who = '';
   async function remember(question: string) {
-    if (!history) return;
+    if (!history || !caller.user) return;
     const at = new Date().toISOString();
-    const t = await im.trigger(caller);
-    store.expect({ messageId: t.messageId, at, question, chat: caller.chat, asker: caller.user, unionId: t.unionId, model });
+    who ||= await im.unionId(caller).catch(() => '');
+    // 上一问已经答完的先收掉；这时还在等答案的就是这一轮，几次检索只记一条
+    gather();
+    const waiting = () => store.unanswered().some(w => w.id === turn);
+    if (!waiting()) turn = `coach-${randomUUID()}`;
+    store.expect({ id: turn, at, question, chat: caller.chat, asker: caller.user, unionId: who, model });
     if (watching) return;
     watching = true;
     try {
-      for (let i = 0, left = 1; left && i < 600; i++) {
+      for (let i = 0; waiting() && i < 600; i++) {
         await sleep(wait);
-        sending = sending.then(async () => { left = await collect(store, history, index, platform?.post ?? null); }).catch(() => {});
-        await sending;
+        gather();
       }
     } finally {
       watching = false;
@@ -134,13 +142,16 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
       if (!question || !(KINDS as readonly string[]).includes(kind)) throw new Error('question、kind 没填对');
       const messageId = await im.trigger(caller).then(t => t.messageId, () => '');
       const got = store.addIssue({ question, background: str(a.background), kind, checked: strings(a.checked), gap: str(a.gap), ownerHint: str(a.ownerHint, 100), chat: messageId && caller.chat, asker: messageId && caller.user, messageId });
-      return { ...got, note: messageId ? '已登记，确认后能回到原消息补答' : '已登记，但没认出原消息，确认后不能自动补答' };
+      // 有没有别人问过、问的什么，只给负责人看
+      return { ...(isOwner ? got : { id: got.id, status: got.status, answer: got.answer }), note: messageId ? '已登记，确认后能回到原消息补答' : '已登记，但没认出原消息，确认后不能自动补答' };
     },
     my_issues: () => (caller.user ? store.mine(caller.user) : []),
     async record_feedback(a) {
       if (typeof a.useful !== 'boolean') throw new Error('useful 要是 true 或 false');
-      const last = store.feedback(caller.chat, caller.user, a.useful);
-      toPlatform('/qa/feedback', { externalId: last.external_id, feedback: a.useful ? 'useful' : 'useless' });
+      gather();
+      const last = store.feedback(caller.chat, caller.user, a.useful, history?.last(caller.chat, caller.user) ?? '');
+      if (platform) store.queue('/qa/feedback', { externalId: last.external_id, feedback: a.useful ? 'useful' : 'useless' });
+      send();
       return { ok: true };
     },
     issue_list: a => store.list(str(a.status)),
@@ -196,14 +207,11 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   };
 }
 
-/** 在标准输入输出上跑起来，一行一条 */
-export function serve(handle: Handle) {
-  // 登录账号的邮箱：执行端可能把它带进上下文，这里保证不会写进登记、问答和网站
-  const secrets = (JSON.parse(process.env.COACH_REDACT || '[]') as string[]).map(s => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
-
+/** 在标准输入输出上跑起来，一行一条。执行端可能把登录邮箱带进上下文，进来先用 clean 抹掉，不写进登记、问答和网站 */
+export function serve(handle: Handle, clean: (text: string) => string = s => s) {
   const send = (message: Obj) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   createInterface({ input: process.stdin }).on('line', async got => {
-    const line = secrets.reduce((s, re) => s.replace(re, '（已隐去）'), got);
+    const line = clean(got);
     if (!line.trim()) return;
     let msg: Obj;
     try {
@@ -229,5 +237,5 @@ if (import.meta.main) {
       post: postTo(config.platform),
     },
     model: process.env.COACH_MODEL ?? '', history: ccHistory(config),
-  }));
+  }), process.env.COACH_ACCOUNT ? await redactor(process.env.COACH_ACCOUNT) : undefined);
 }

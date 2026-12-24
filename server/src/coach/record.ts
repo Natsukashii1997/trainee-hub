@@ -5,17 +5,25 @@ import { dirname, join } from 'node:path';
 import { obj, str } from '../v4/feishuApp.ts';
 import type { CoachConfig } from './config.ts';
 import type { Doc, Index } from './kb.ts';
-import { flush, type Post } from './platform.ts';
 import type { Store } from './store.ts';
 
-/** 某人在某个会话里，某个时间之后机器人发出的第一条回复；还没有就是空 */
-export type History = (chat: string, asker: string, after: string) => string;
+export interface History {
+  /** at 这一刻正在答的那一问，最后发出去的原文；还没答完、或者被打断了就是空 */
+  answer(chat: string, asker: string, at: string): string;
+  /** 这个人在这个会话里最近收到的一条回复 */
+  last(chat: string, asker: string): string;
+}
+interface Entry { at: number; mine: boolean; text: string }
 
+/**
+ * CC Connect 1.5.5 的写法（core/engine.go）：轮到一条消息时先把提问存盘，再叫执行端；答完存回复。排队的消息轮到了才存。
+ * 所以「正在答的那一问」就是最后一条还没有回复的提问。主动推送的消息前面没有提问，不会被当成答案。
+ */
 export function ccHistory({ ccConfig, project }: Pick<CoachConfig, 'ccConfig' | 'project'>): History {
   const dir = join(dirname(ccConfig), 'sessions');
-  return (chat, asker, after) => {
+  function sessions(chat: string, asker: string): Entry[][] {
     const key = `feishu:${chat}:${asker}`;
-    const found: { at: number; text: string; mine: boolean }[] = [];
+    const out: Entry[][] = [];
     for (const file of readdirSync(dir).filter(f => f.startsWith(`${project}_`) && f.endsWith('.json'))) {
       let all;
       try {
@@ -24,18 +32,27 @@ export function ccHistory({ ccConfig, project }: Pick<CoachConfig, 'ccConfig' | 
         continue; // 正好写到一半，下次再读
       }
       const listed = obj(all.user_sessions)[key];
-      const ids = new Set([str(obj(all.active_session)[key]), ...(Array.isArray(listed) ? listed.map(str) : [])]);
-      for (const id of ids) {
+      for (const id of new Set([str(obj(all.active_session)[key]), ...(Array.isArray(listed) ? listed.map(str) : [])])) {
         const { history } = obj(obj(all.sessions)[id]);
-        for (const e of (Array.isArray(history) ? history : []).map(obj)) {
-          const at = Date.parse(str(e.timestamp));
-          if (at > Date.parse(after)) found.push({ at, text: str(e.content), mine: e.role === 'assistant' });
-        }
+        out.push((Array.isArray(history) ? history : []).map(obj).map(e => ({ at: Date.parse(str(e.timestamp)), mine: e.role === 'assistant', text: str(e.content).trim().slice(0, 20_000) })));
       }
     }
-    // 先冒出来的是下一个问题，说明这一问被打断了，不拿后面的答案顶替
-    const next = found.sort((a, b) => a.at - b.at)[0];
-    return next?.mine ? next.text.trim() : '';
+    return out;
+  }
+  const newest = (found: Entry[], text: (e: Entry) => string) => {
+    const e = found.sort((a, b) => b.at - a.at)[0];
+    return e ? text(e) : '';
+  };
+  return {
+    answer(chat, asker, at) {
+      const replies = new Map<Entry, string>();
+      for (const s of sessions(chat, asker)) {
+        const i = s.findLastIndex(e => e.at <= Date.parse(at));
+        if (i >= 0 && !s[i].mine) replies.set(s[i], s[i + 1]?.mine ? s[i + 1].text : '');
+      }
+      return newest([...replies.keys()], e => replies.get(e) ?? '');
+    },
+    last: (chat, asker) => newest(sessions(chat, asker).flat().filter(e => e.mine), e => e.text),
   };
 }
 
@@ -47,16 +64,17 @@ export function readAnswer(answer: string, docs: Doc[]) {
   return { sources, state: !sources.length ? '分析建议' : confirmed ? '已确认' : '待确认' };
 }
 
-/** 把已经答完的待收问答收进来，接了网站就一起发；返回还没答完的有几条 */
-export async function collect(store: Store, history: History, index: () => Index, post: Post | null): Promise<number> {
+/** 把已经答完的待收问答收进来，返回收了几条；接了网站就同时放进待发表，由调用的人去发 */
+export function collect(store: Store, history: History, index: () => Index, toSite: boolean): number {
+  let got = 0;
   for (const w of store.unanswered()) {
-    const answer = history(w.chat, w.asker, w.at).slice(0, 20_000);
+    const answer = history.answer(w.chat, w.asker, w.at);
     if (!answer) continue;
     const { sources, state } = readAnswer(answer, index().docs);
-    store.record({ externalId: w.messageId, question: w.question, answer, state, sources, chat: w.chat, asker: w.asker });
-    if (post) store.queue('/qa', { externalId: w.messageId, question: w.question, answer, sources, askerOpenId: w.unionId || w.asker, model: w.model, askedAt: w.at });
-    store.answered(w.messageId);
+    store.record({ externalId: w.id, question: w.question, answer, state, sources, chat: w.chat, asker: w.asker });
+    if (toSite) store.queue('/qa', { externalId: w.id, question: w.question, answer, sources, askerOpenId: w.unionId || w.asker, model: w.model, askedAt: w.at });
+    store.answered(w.id);
+    got++;
   }
-  if (post) await flush(store, post);
-  return store.unanswered().length;
+  return got;
 }

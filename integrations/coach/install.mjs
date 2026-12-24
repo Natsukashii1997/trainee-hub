@@ -21,6 +21,7 @@ if (!existsSync(join(home, 'config.json'))) {
   process.exit(1);
 }
 const { project, owner, ccConfig } = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+const ccLog = join(dirname(ccConfig), 'logs/cc-connect.log');
 const workspace = join(homedir(), '.cc-connect-workspaces', project);
 const codexHome = join(homedir(), '.cc-connect-codex-home', project);
 // 路径里不能有空格，CC Connect 会按空格拆命令
@@ -63,15 +64,14 @@ async function reload() {
 
 /** 重启 CC Connect，等每个项目都报「platform ready」 */
 async function restart(toml) {
-  const log = join(dirname(ccConfig), 'logs/cc-connect.log');
   const names = toml.split(/^\[\[projects\]\]$/m).slice(1).map(b => /^name = "(.+)"$/m.exec(b)?.[1]);
-  const from = statSync(log).size;
+  const from = statSync(ccLog).size;
   execFileSync('launchctl', ['kickstart', '-k', `${domain}/com.cc-connect.service`]);
   let missing = names;
   for (let i = 0; missing.length && i < 60; i++) {
     await sleep(1000);
-    const size = statSync(log).size;
-    const fresh = readFileSync(log).subarray(size < from ? 0 : from).toString();
+    const size = statSync(ccLog).size;
+    const fresh = readFileSync(ccLog).subarray(size < from ? 0 : from).toString();
     missing = names.filter(n => !new RegExp(`platform ready" project=${n} `).test(fresh));
   }
   return missing;
@@ -111,13 +111,17 @@ if (apply) {
 }
 
 if (engine) {
+  // 下面几步缺一样就没法确认切换成功，先查好再动配置
+  if (!existsSync(ccLog)) throw new Error(`找不到 CC Connect 的日志 ${ccLog}，没有切换`);
+  execFileSync('launchctl', ['print', `${domain}/com.cc-connect.service`], { stdio: 'ignore' });
+  const tried = toml => restart(toml).catch(e => [`重启出错（${e.message}）`]);
   const before = readFileSync(ccConfig, 'utf8');
   const after = rewriteProject(before, project, engine, { owner, workspace, codexHome, claudeCommand, claudeHome: join(homedir(), '.cc-connect-claude-home/feishu-claude-1') });
   if (put(ccConfig, after)) {
-    const missing = await restart(after);
+    const missing = await tried(after);
     if (missing.length) {
       writeFileSync(ccConfig, before, { mode: 0o600 });
-      const still = await restart(before);
+      const still = await tried(before);
       console.error(`切换失败，这些机器人没连上：${missing.join('、')}。已退回原配置${still.length ? `，但仍没连上：${still.join('、')}` : '，全部重新连上'}`);
       process.exit(1);
     }

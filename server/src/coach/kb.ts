@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type AppCredentials, createFeishuApp, obj, str } from '../v4/feishuApp.ts';
 import { createWikiClient, type WikiClient, type WikiNode } from '../v4/wiki.ts';
-import { renderBlocks, renderGrid, renderRecords, renderRows, sheetTokens } from './render.ts';
+import { beijing, renderBlocks, renderGrid, renderRecords, renderRows, sheetTokens } from './render.ts';
 
 type Obj = Record<string, unknown>;
 const arr = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : []);
@@ -13,16 +13,20 @@ const arr = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : []);
 export type Status = '已确认' | '待验证' | '草稿' | '已废止' | '未标注';
 export interface Doc {
   id: string; docToken: string; kind: string; title: string; path: string[]; url: string;
-  editedAt: string | null; revision: number; status: Status; body: string;
+  editedAt: string | null; revision: number; status: Status; body: string; sheets?: boolean;
 }
 export interface Index { spaceId: string; syncedAt: string; docs: Doc[]; failed: string[] }
 
 export interface Source {
   revision(docToken: string): Promise<number>;
-  docx(docToken: string): Promise<string>;
+  /** sheets：里面有没有嵌电子表格；partial：有表格这次没读到（不是权限问题） */
+  docx(docToken: string): Promise<{ body: string; sheets: boolean; partial: boolean }>;
   sheet(token: string): Promise<string>;
   bitable(token: string): Promise<string>;
 }
+
+/** 飞书明确说没有权限、找不到或已删除，不是一时读不到 */
+class Gone extends Error {}
 
 /** 电子表格每张最多收这么多行、整份最多这么多字，超出的只能打开原文看 */
 const MAX_ROWS = 300;
@@ -46,7 +50,8 @@ export function createSource(
         await sleep(1500 * 2 ** tried);
         continue;
       }
-      throw new Error(`飞书返回错误（${String(body.code ?? `HTTP ${status}`)}）`);
+      const message = `飞书返回错误（${String(body.code ?? `HTTP ${status}`)}）`;
+      throw status === 403 || status === 404 || body.code === 1770003 ? new Gone(message) : new Error(message);
     }
   }
   async function pages(path: string, size: number): Promise<Obj[]> {
@@ -73,14 +78,18 @@ export function createSource(
     async docx(token) {
       const blocks = await pages(`/docx/v1/documents/${enc(token)}/blocks`, 500);
       const sheets = new Map<string, string>();
-      for (const id of sheetTokens(blocks)) {
+      const embedded = sheetTokens(blocks);
+      let partial = false;
+      for (const id of embedded) {
         const cut = id.lastIndexOf('_');
         // 某一张读不到就留占位说明，不连累整篇
         try {
           sheets.set(id, renderGrid(await rowsOf(id.slice(0, cut), id.slice(cut + 1))));
-        } catch { /* 留占位 */ }
+        } catch (e) {
+          partial ||= !(e instanceof Gone);
+        }
       }
-      return renderBlocks(blocks, sheets);
+      return { body: renderBlocks(blocks, sheets), sheets: embedded.length > 0, partial };
     },
     async sheet(token) {
       const sheets = arr((await read(`/sheets/v3/spreadsheets/${enc(token)}/sheets/query`)).sheets).filter(s => s.hidden !== true && s.resource_type !== 'bitable');
@@ -127,7 +136,10 @@ export function saveIndex(home: string, index: Index) {
 
 export interface SyncOptions { spaceId: string; skip: string[]; exclude: string[]; wiki: WikiClient; source: Source; old: Index | null; now?: () => Date }
 
-/** 走一遍目录，没变的文档沿用旧正文。目录读不全就抛错，不拿半份覆盖旧索引；单篇读不到时留旧的，并记进 failed */
+/**
+ * 走一遍目录，没变的文档沿用旧正文。目录读不全就抛错，不拿半份覆盖旧索引。
+ * 单篇一时读不到留旧的，权限收回或已删除的清空正文，都记进 failed。嵌了电子表格的每次重取：只改表格，文档的版本号不一定变。
+ */
 export async function sync({ spaceId, skip, exclude, wiki, source, old, now = () => new Date() }: SyncOptions): Promise<Index> {
   const before = new Map((old?.spaceId === spaceId ? old.docs : []).map(d => [d.id, d]));
   const found: { node: WikiNode; path: string[] }[] = [];
@@ -146,15 +158,19 @@ export async function sync({ spaceId, skip, exclude, wiki, source, old, now = ()
     const base = { id: node.token, docToken: node.docToken, kind: node.kind, title: node.title, path, url: node.url, editedAt: node.editedAt?.toISOString() ?? null };
     try {
       const revision = node.kind === 'docx' ? await source.revision(node.docToken) : 0;
-      const same = node.kind === 'docx' && prev?.docToken === node.docToken && prev.revision === revision;
-      const body = same ? prev.body
-        : node.kind === 'docx' ? await source.docx(node.docToken)
-          : node.kind === 'sheet' ? await source.sheet(node.docToken)
-            : node.kind === 'bitable' ? await source.bitable(node.docToken) : '';
+      const same = node.kind === 'docx' && prev?.docToken === node.docToken && prev.revision === revision ? prev : null;
+      if (node.kind === 'docx') {
+        const got = same?.sheets === false ? { ...same, partial: false } : await source.docx(node.docToken);
+        const body = got.partial && same ? same.body : got.body;
+        docs.push({ ...base, revision, sheets: got.sheets, body, status: statusOf(body) });
+        continue;
+      }
+      const body = node.kind === 'sheet' ? await source.sheet(node.docToken) : node.kind === 'bitable' ? await source.bitable(node.docToken) : '';
       docs.push({ ...base, revision, body, status: statusOf(body) });
     } catch (e) {
       failed.push(`${node.title}：${(e as Error).message}`);
-      if (prev) docs.push({ ...prev, ...base });
+      if (e instanceof Gone) docs.push({ ...base, revision: 0, body: '', status: '未标注' });
+      else if (prev) docs.push({ ...prev, ...base });
     }
   }
   return { spaceId, syncedAt: now().toISOString(), docs, failed };
@@ -242,12 +258,14 @@ export async function readDoc(index: Index, source: Source, id: string, part = 1
   const d = index.docs.find(x => x.id === id);
   if (!d) throw new Error('知识库里没有这一篇，用 kb_search 返回的 id');
   let body = d.body;
-  let checked = d.kind === 'docx' ? '已核对，是飞书上的当前版本' : `索引时间 ${index.syncedAt}，之后的改动看不到`;
+  let checked = d.kind === 'docx' ? '已核对，是飞书上的当前版本' : `索引时间 ${beijing(index.syncedAt)}，之后的改动看不到`;
   if (d.kind === 'docx') {
     try {
-      if (await source.revision(d.docToken) !== d.revision) body = await source.docx(d.docToken);
-    } catch {
-      checked = `飞书暂时问不到，这是 ${index.syncedAt} 存下的`;
+      if (await source.revision(d.docToken) !== d.revision) ({ body } = await source.docx(d.docToken));
+      else if (d.sheets !== false) checked = `文字已核对，是飞书上的当前版本；里面的表格是 ${beijing(index.syncedAt)} 存下的`;
+    } catch (e) {
+      if (e instanceof Gone) throw new Error('这一篇的权限被收回或已经删除，不能再当依据');
+      checked = `飞书暂时问不到，这是 ${beijing(index.syncedAt)} 存下的`;
     }
   }
   const all = chunks(body);

@@ -1,6 +1,6 @@
 // 平台的 MCP（stdio，一行一条 JSON-RPC），给飞书机器人（机械邪龙兽）答疑、收录用（PRD v4.0 第 5.3、5.6、11 节，issue #130、#136）。接入说明：docs/机械邪龙兽接入.md。
 // 只做协议转换：权限、检查、存储都在平台的 /api/v4/agent/*。
-// 提问人、消息编号、模型只认 Hermes 插件写进参数里的 _caller（会覆盖模型自己填的）；没有就不写入，免得记到别人头上。
+// 提问人、消息编号、模型只认参数里的 _caller；没有就不写入，免得记到别人头上。_caller 要由调用它的程序写、盖掉模型填的（server/src/coach/mcp.ts 就是这么做的），所以不要把这个文件直接接给模型。
 // 收录时原消息是谁发的、在哪个群，由这里拿消息编号去问飞书，也不采用模型填的。
 import { createInterface } from 'node:readline';
 import { obj } from './feishuApp.ts';
@@ -67,7 +67,7 @@ export function createApi({ base, key, get = fetch }: Pick<McpOptions, 'base' | 
       throw new Error('连不上管培生平台');
     }
     const data = obj(await res.json().catch(() => null));
-    if (!res.ok) throw new Error(`管培生平台没接受（${res.status}）：${str(data.error) || '没有说明原因'}`);
+    if (!res.ok) throw Object.assign(new Error(`管培生平台没接受（${res.status}）：${str(data.error) || '没有说明原因'}`), { status: res.status });
     return data;
   }
   return { root, api };

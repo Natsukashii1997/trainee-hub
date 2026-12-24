@@ -45,7 +45,7 @@
   - `server/src/coach/`（新）：知识库同步和检索、问题登记、补答、按提问人身份给工具。
   - `integrations/coach/`（新）：角色、六份带教方法、两家执行端的隔离配置、安装和切换脚本、评测脚本。
   - 删掉没装过的 `integrations/hermes/`；`docs/亚古兽接入.md` 改写成 `docs/机械邪龙兽接入.md`；管理页「AI 接入」两行改成机械邪龙兽；`DECIDED`、`GLOSSARY`、`PRD-v4.0`、`Agent接口`、`AGENTS` 同步。
-- 测试：`npx vitest run` 373 条通过；`npm run test:server` `ℹ pass 409` / `ℹ fail 0`；`node --test tests/*.test.mjs` `ℹ pass 28` / `ℹ fail 0`；类型检查、`vite build`、通用规则检查通过。
+- 测试：`npx vitest run` 373 条通过；`npm run test:server` `ℹ pass 414` / `ℹ fail 0`；`node --test tests/*.test.mjs` `ℹ pass 28` / `ℹ fail 0`；类型检查、`vite build`、通用规则检查通过。
 - 验证：
   - 飞书真实链路：用 CC Connect 定时任务在常浩私聊里触发两问，17 秒和 19 秒回完，第二问登记成 1 号问题。回复是卡片，接口读不到正文，显示效果没有核对。不是真人发消息触发的。
   - 评测：`claude-opus-5-6`、high 跑 23 题，22 题通过，没过的一题是判分关键词太窄。之后改的登录邮箱抹除、北京时间没有重跑整套，只有单元测试；邮箱抹除另用真 Claude 试过一次。
