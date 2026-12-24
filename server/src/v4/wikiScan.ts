@@ -160,12 +160,42 @@ async function drop(c: pg.PoolClient, r: Row, moved: boolean) {
   }
 }
 
-/** 没读到的，分清是没开权限还是一时读不到 */
-function messageOf(failed: string[]): string {
-  const names = (list: string[]) => list.map(f => f.slice(0, f.lastIndexOf('：'))).join('、');
+/** 应用没权限看的子目录跳过，其余照常收；最外层就看不到的，说明没被加进这个知识库，整次不扫。closed 记下跳过了哪几个，sheets 记下哪些是电子表格 */
+function walker(wiki: WikiClient) {
+  const titles = new Map<string, string>();
+  const closed: string[] = [];
+  const sheets = new Set<string>();
+  const children = async (space: string, parent: string) => {
+    try {
+      const nodes = await wiki.children(space, parent);
+      for (const n of nodes) {
+        titles.set(n.token, n.title);
+        if (n.kind === 'sheet') sheets.add(n.title);
+      }
+      return nodes;
+    } catch (e) {
+      if (!(e instanceof WikiError && e.denied)) throw e;
+      if (!parent) throw new WikiError('飞书应用还没被加进这个知识库');
+      closed.push(titles.get(parent) || '未命名');
+      return [];
+    }
+  };
+  return { wiki: { ...wiki, children }, closed, sheets };
+}
+
+/** 没读到的，分清是哪一种，写明是哪几篇 */
+function messageOf(failed: string[], closed: string[], sheets: ReadonlySet<string>): string {
+  const nameOf = (f: string) => f.slice(0, f.lastIndexOf('：'));
+  const names = (list: string[]) => list.map(nameOf).join('、');
   const locked = failed.filter(f => f.includes('99991672'));
-  const rest = failed.filter(f => !f.includes('99991672'));
-  return [locked.length && `飞书应用没开读电子表格的权限，这 ${locked.length} 张没收：${names(locked)}`, rest.length && `${rest.length} 篇没读到，下次再试：${names(rest)}`].filter(Boolean).join('；').slice(0, 500);
+  const deleted = failed.filter(f => f.includes('1770003'));
+  const rest = failed.filter(f => !locked.includes(f) && !deleted.includes(f));
+  return [
+    locked.length && `飞书应用没开读${locked.every(f => sheets.has(nameOf(f))) ? '电子表格' : '文档或表格'}的权限，这 ${locked.length} 篇没收：${names(locked)}`,
+    closed.length && `应用没权限看这 ${closed.length} 个目录里面的，没收：${closed.join('、')}`,
+    deleted.length && `${deleted.length} 篇的原文档已经删除，没有收：${names(deleted)}`,
+    rest.length && `${rest.length} 篇没读到，下次再试：${names(rest)}`,
+  ].filter(Boolean).join('；').slice(0, 500).toWellFormed();
 }
 
 /** 最近一次该扫的时间 */
@@ -192,15 +222,14 @@ export function createWikiScan(pool: pg.Pool, from: ScanSource | null): WikiScan
       const { rows: [owner] } = await pool.query<{ id: string }>('select id from member where tenant_key = $1 and is_admin and disabled_at is null order by id limit 1', [tenantKey]);
       if (!owner) throw new WikiError('还没有管理者登录过，先登录一次再扫');
       const { rows: [last] } = await pool.query<{ seen: Index | null }>('select seen from wiki_scan');
-      const index = await sync({ spaceId, skip, exclude: [], wiki, source, old: last?.seen ?? null }).catch((e: unknown) => {
-        throw e instanceof WikiError && e.denied ? new WikiError('飞书应用没有权限读这个知识库，或里面有它看不到的目录') : e;
-      });
+      const seen = walker(wiki);
+      const index = await sync({ spaceId, skip, exclude: [], wiki: seen.wiki, source, old: last?.seen ?? null });
       await tx(pool, async c => {
         const { docs, changed } = await takeDocs(c, index, owner.id);
         await c.query(
           `insert into wiki_scan (finished_at, ok, message, docs, changed, seen) values (now(), true, $1, $2, $3, $4)
            on conflict (id) do update set finished_at = excluded.finished_at, ok = true, message = excluded.message, docs = excluded.docs, changed = excluded.changed, seen = excluded.seen`,
-          [messageOf(index.failed), docs, changed, jsonOf({ ...index, docs: index.docs.map(d => ({ ...d, title: clean(d.title), path: d.path.map(clean), body: clean(d.body) })) })]);
+          [messageOf(index.failed, seen.closed, seen.sheets), docs, changed, jsonOf({ ...index, docs: index.docs.map(d => ({ ...d, title: clean(d.title), path: d.path.map(clean), body: clean(d.body) })) })]);
       });
     } catch (e) {
       console.error(`飞书知识库没扫成：${(e as Error).message}`);

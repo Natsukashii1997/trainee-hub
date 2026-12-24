@@ -989,20 +989,21 @@ describe('知识库', () => {
   });
 
   const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, failed: 0, stuck: [], restUntil: null, problem: '', log: [], ...over });
-  const scan = (over: Partial<WikiScan> = {}): WikiScan => ({ configured: true, running: false, last: { finishedAt: at, ok: true, message: '飞书应用没开读电子表格的权限，这 1 张没收：通讯名录', docs: 146, changed: 3 }, ...over });
+  const scan = (over: Partial<WikiScan> = {}): WikiScan => ({ configured: true, running: false, last: { finishedAt: at, ok: true, message: '飞书应用没开读电子表格的权限，这 1 篇没收：通讯名录', docs: 146, changed: 3 }, ...over });
   const source = (over: Partial<WikiSource> = {}): WikiSource => ({ id: 's1', title: '产品SKU标准档案', url: 'https://x.feishu.cn/wiki/a', place: '04｜产品与服务体系', size: 12, editedAt: at, status: 'waiting', note: '', fromQa: false, pages: [], ...over });
 
-  test('更新记录：写明上次扫了多少、哪些没读到；能马上扫一遍；来源列出飞书文档和用在哪几页，没有手动加内容的地方', async () => {
+  test('更新记录：写明上次扫了多少、哪些没读到；能马上扫一遍，扫的时候按钮不能点，扫完自动更新；来源列出飞书文档和用在哪几页，没有手动加内容的地方', async () => {
     me = ZHOU;
     let running = false;
+    let ended: WikiScan['last'] = null;
     wiki(c => {
-      if (c.path === '/knowledge/scan') { running ||= c.method === 'POST'; return { status: c.method === 'POST' ? 202 : 200, body: scan({ running }) }; }
+      if (c.path === '/knowledge/scan') { running ||= c.method === 'POST'; return { status: c.method === 'POST' ? 202 : 200, body: scan({ running, ...(ended && { last: ended }) }) }; }
       if (c.path === '/knowledge/sources') return { body: { sources: [source(), source({ id: 's2', title: '怎样提问？', url: '', status: 'done', fromQa: true, pages: [{ id: 'p1', title: '怎样提问' }] })] } };
       return c.path === '/knowledge/auto' ? { body: auto({ waiting: 1 }) } : undefined;
     });
     open('/v4/knowledge/updates');
     expect(await screen.findByText('上次 12.20 10:00，看了 146 篇，3 篇有变化。')).toBeTruthy();
-    expect(screen.getByText('飞书应用没开读电子表格的权限，这 1 张没收：通讯名录')).toBeTruthy();
+    expect(screen.getByText('飞书应用没开读电子表格的权限，这 1 篇没收：通讯名录')).toBeTruthy();
     expect(screen.getByText('排队中，1 段内容等着整理。')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
     const list = within(screen.getByRole('region', { name: '来源' }));
@@ -1013,6 +1014,12 @@ describe('知识库', () => {
     click('现在扫一遍');
     expect(await screen.findByText('正在扫，要几分钟。')).toBeTruthy();
     expect(sent('POST', '/knowledge/scan').length).toBe(1);
+    expect((screen.getByRole('button', { name: '现在扫一遍' }) as HTMLButtonElement).disabled).toBe(true);
+    // 扫完不用刷新页面，自己更新
+    running = false;
+    ended = { finishedAt: '2026-12-24T07:00:00Z', ok: true, message: '', docs: 147, changed: 0 };
+    expect(await screen.findByText('上次 12.24 15:00，看了 147 篇，没有变化。')).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('button', { name: '现在扫一遍' }) as HTMLButtonElement).disabled).toBe(false));
   });
 
   test.each([

@@ -8,7 +8,7 @@ import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
 import type { Source } from '../coach/kb.ts';
-import type { WikiNode } from './wiki.ts';
+import { WikiError, type WikiNode } from './wiki.ts';
 import { createWikiScan, lastDue, split, type WikiScan } from './wikiScan.ts';
 import { createSession, SESSION_COOKIE, sha256hex, upsertMember } from './session.ts';
 
@@ -27,17 +27,26 @@ const BOT = `th_agent_${'b'.repeat(43)}`;
 type Obj = Record<string, any>;
 let scan: WikiScan;
 /** 飞书知识库的替身：目录和每篇的正文。reads 记读了哪几篇 */
-let tree: Record<string, WikiNode[]> = {};
-let bodies: Record<string, string> = {};
+let tree: Record<string, WikiNode[] | Error> = {};
+let bodies: Record<string, string | Error> = {};
 let reads: string[] = [];
 const body = async (token: string) => {
   reads.push(token);
-  if (bodies[token] === undefined) throw new Error('飞书返回错误（99991672）');
-  return bodies[token];
+  const got = bodies[token] ?? new Error('飞书返回错误（99991672）');
+  if (got instanceof Error) throw got;
+  return got;
 };
 const feishu: Source = {
   // 正文变了版本号就变
-  revision: async t => [...(bodies[t] ?? '')].reduce((n, ch) => (n * 31 + ch.codePointAt(0)!) % 1e9, 7), docx: async t => ({ body: await body(t), sheets: false, partial: false }), sheet: body, bitable: body,
+  revision: async t => [...String(bodies[t] ?? '')].reduce((n, ch) => (n * 31 + ch.codePointAt(0)!) % 1e9, 7), docx: async t => ({ body: await body(t), sheets: false, partial: false }), sheet: body, bitable: body,
+};
+/** walks 记扫了几遍目录 */
+let walks = 0;
+const children = async (_: string, parent: string) => {
+  if (!parent) walks++;
+  const got = tree[parent] ?? [];
+  if (got instanceof Error) throw got;
+  return got;
 };
 const node = (token: string, title: string, over: Partial<WikiNode> = {}): WikiNode => ({ token: `n_${token}`, docToken: token, kind: 'docx', title, url: `https://x.feishu.cn/wiki/${token}`, hasChild: false, editedAt: new Date('2026-12-01T02:00:00Z'), ...over });
 
@@ -54,7 +63,7 @@ before(async () => {
     cookies[who] = `${SESSION_COOKIE}=${encodeURIComponent(await createSession(pool, m.id))}`;
     if (isAdmin) await pool.query(`insert into agent_key (name, key_hash, created_by, purpose) values ('Mac', $1, $2, 'ai'), ('机器人', $3, $2, 'feishu')`, [sha256hex(KEY), m.id, sha256hex(BOT)]);
   }
-  scan = createWikiScan(pool, { wiki: { spaceName: async () => '手册', children: async (_, parent) => tree[parent] ?? [], text: async () => '' }, source: feishu, spaceId: 's', skip: ['n_skip'], tenantKey: 't' });
+  scan = createWikiScan(pool, { wiki: { spaceName: async () => '手册', children, text: async () => '' }, source: feishu, spaceId: 's', skip: ['n_skip'], tenantKey: 't' });
   server = createApp(pool, { feishu: { config: null }, wikiScan: scan });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -394,6 +403,8 @@ describe('自动整理', () => {
     const SKU = (price: number, more = '') => `## 产品SKU标准档案\n\n### 安心学\n**产品名称**：安心学\n**价格**：${price} 元\n**产品定义**：${'全学期的一对一辅导，先测评再签合同。'.repeat(70)}\n\n### 学考无忧\n**产品名称**：学考无忧\n**状态**：已废止\n**价格**：800 元\n**产品定义**：${'考前十五天的集中复习，保通过。'.repeat(80)}${more}`;
     const LONG = '这一篇讲清楚怎么请假、找谁批、要提前几天、临时有事怎么办，以及销假要做什么。'.repeat(3);
     const night = async () => { reads = []; await scan.scan(); };
+    const top = () => tree[''] as WikiNode[];
+    const last = async () => (await call('admin', '/knowledge/scan')).body.last as Obj;
     beforeEach(() => { tree = { '': [node('sku', '产品SKU标准档案', { kind: 'bitable', editedAt: new Date('2026-12-23T02:00:00Z') }), node('leave', '请假流程', { hasChild: true })], n_leave: [node('sick', '病假')] }; bodies = { sku: SKU(2000), leave: LONG, sick: `${LONG}病假要医院证明。` }; });
     const parts = async () => (await pool.query('select doc_id, part, status, content from wiki_source order by doc_id, part')).rows as Obj[];
     /** 把排着的活都做完，每份原料写一页，标题是段首的标题 */
@@ -481,14 +492,14 @@ describe('自动整理', () => {
       tree = { '': [node('odd', '怪文档')] };
       bodies.odd = [`# ${same}甲`, `# ${same}乙`, '# 甲', '# 甲', '# 甲 #2'].map(h => `${h}\n${text}`).join('') + '\u0000 正则写成 \\u0000 \ud83d';
       await night();
-      const last = async () => { const { ok, message, changed } = (await call('admin', '/knowledge/scan')).body.last; return [ok, message, changed]; };
-      assert.deepEqual([await last(), (await parts()).length], [[true, '', 1], 5]);
+      const seen = async () => { const { ok, message, changed } = await last(); return [ok, message, changed]; };
+      assert.deepEqual([await seen(), (await parts()).length], [[true, '', 1], 5]);
       await night();
-      assert.deepEqual(await last(), [true, '', 0]);
+      assert.deepEqual(await seen(), [true, '', 0]);
     });
 
     test('旧文档先整理、新文档后整理；新建页面不算变化', async () => {
-      tree[''].push(node('old', '更早的一篇', { editedAt: new Date('2025-01-01T00:00:00Z') }));
+      top().push(node('old', '更早的一篇', { editedAt: new Date('2025-01-01T00:00:00Z') }));
       bodies.old = `${LONG}旧的说法。`;
       await night();
       const task = (await next())!;
@@ -514,19 +525,20 @@ describe('自动整理', () => {
       await night();
       await done((await next())!, { pages: [], merges: [] });
       assert.deepEqual(await titles('bob'), ['学考无忧', '安心学', '病假', '请假流程']);
-      tree[''].push(node('brief', '临时的一篇'));
+      top().push(node('brief', '临时的一篇'));
       bodies.brief = LONG + LONG;
       await night();
-      tree[''].pop();
+      top().pop();
       await night();
       assert.ok(!(await parts()).some(p => p.doc_id === 'brief'));
     });
 
-    test('一下子少了一大半：当成权限出了问题，什么都不动，写明原因；应用看不到目录也一样', async () => {
-      tree[''] = Array.from({ length: 12 }, (_, i) => node(`d${i}`, `第 ${i} 篇`));
-      bodies = Object.fromEntries(tree[''].map((n, i) => [n.docToken, `${LONG}${i}`]));
+    test('一下子少了一大半：当成权限出了问题，什么都不动，写明原因', async () => {
+      const all = Array.from({ length: 12 }, (_, i) => node(`d${i}`, `第 ${i} 篇`));
+      tree[''] = all;
+      bodies = Object.fromEntries(all.map((n, i) => [n.docToken, `${LONG}${i}`]));
       await night();
-      tree[''] = tree[''].slice(0, 3);
+      tree[''] = all.slice(0, 3);
       await night();
       const { last } = (await call('admin', '/knowledge/scan')).body;
       assert.deepEqual([last.ok, last.message], [false, '这次有 9 篇以前收过的文档读不到了，超过一半，先不动知识库。请检查应用的权限和知识库编号']);
@@ -534,11 +546,11 @@ describe('自动整理', () => {
     });
 
     test('跳过的目录、已废止的、只有一句话的目录页不收；没权限读的表格写明是哪张；快捷方式只收一次', async () => {
-      tree[''].push(node('skip', '成员成长档案'), node('dead', '旧规则'), node('dir', '目录'), node('grid', '通讯名录', { kind: 'sheet' }), node('leave', '请假流程', { token: 'n_leave2' }));
+      top().push(node('skip', '成员成长档案'), node('dead', '旧规则'), node('dir', '目录'), node('grid', '通讯名录', { kind: 'sheet' }), node('leave', '请假流程', { token: 'n_leave2' }));
       Object.assign(bodies, { skip: LONG, dead: `状态：已废止\n${LONG}`, dir: '# 目录\n第一次来，先看「请假流程」。\n## 第一章' });
       await night();
       assert.deepEqual([...new Set((await parts()).map(p => p.doc_id))], ['leave', 'sick', 'sku']);
-      assert.deepEqual([(await call('admin', '/knowledge/scan')).body.last.message, reads.includes('skip')], ['飞书应用没开读电子表格的权限，这 1 张没收：通讯名录', false]);
+      assert.deepEqual([(await call('admin', '/knowledge/scan')).body.last.message, reads.includes('skip')], ['飞书应用没开读电子表格的权限，这 1 篇没收：通讯名录', false]);
     });
 
     test('整理到一半飞书又改了：这次的结果不用，拿新的再来', async () => {
@@ -552,12 +564,85 @@ describe('自动整理', () => {
       assert.ok((await next())!.prompt.includes('新加一句。'));
     });
 
+    test('应用被移出知识库、飞书出错：上次的内容和页面都不动，写明原因', async () => {
+      await night();
+      await digest();
+      const had = [await parts(), await titles('bob')];
+      for (const [error, message] of [[new WikiError('没有权限', { denied: true }), '飞书应用还没被加进这个知识库'], [new WikiError('飞书返回错误（131007）'), '飞书返回错误（131007）'], [new Error('连不上'), '扫描出错，原因在后端日志里']] as const) {
+        tree[''] = error;
+        await night();
+        const { ok, message: got } = await last();
+        assert.deepEqual([ok, got], [false, message]);
+        assert.deepEqual([await parts(), await titles('bob')], had);
+      }
+      assert.equal(await next(), null);
+    });
+
+    test('应用没权限看的子目录跳过，写明是哪个，其余照常收；以前收过、现在看不到的，页面撤下', async () => {
+      await night();
+      await digest();
+      tree.n_leave = new WikiError('没有权限', { denied: true });
+      top().push(node('new', '新加的一篇'));
+      bodies.new = `${LONG}新加的。`;
+      await night();
+      const { ok, message } = await last();
+      assert.deepEqual([ok, message], [true, '应用没权限看这 1 个目录里面的，没收：请假流程']);
+      const waiting = (await parts()).filter(p => p.status === 'waiting');
+      assert.deepEqual(waiting.map(p => [p.doc_id, p.content.includes('不能再当依据')]), [['new', false], ['sick', true]]);
+      for (let t = await next(); t; t = await next()) await done(t, { pages: [], merges: [] });
+      assert.ok(!(await titles('bob')).includes('病假'));
+    });
+
+    test('原文档已删的快捷方式、一时读不到的、没开权限的文档，分开写明是哪几篇；一时读不到的保留上次的内容', async () => {
+      await night();
+      top().push(node('gone', '别处文档的快捷方式'), node('lock', '没开权限的文档'));
+      bodies = { ...bodies, sku: new Error('飞书返回错误（HTTP 500）'), gone: new Error('飞书返回错误（1770003）') };
+      const had = await parts();
+      await night();
+      const { ok, message } = await last();
+      assert.deepEqual([ok, message], [true, '飞书应用没开读文档或表格的权限，这 1 篇没收：没开权限的文档；1 篇的原文档已经删除，没有收：别处文档的快捷方式；1 篇没读到，下次再试：产品SKU标准档案']);
+      assert.deepEqual(await parts(), had);
+    });
+
     test('管理者能马上扫；没配飞书时说明白', async () => {
       const got = await call('admin', '/knowledge/scan', 'POST');
       assert.deepEqual([got.status, got.body.running], [202, true]);
       await scan.scan();
-      const { running, last } = (await call('admin', '/knowledge/scan')).body;
-      assert.deepEqual([running, last.ok, last.docs, last.changed], [false, true, 3, 3]);
+      const { running } = (await call('admin', '/knowledge/scan')).body;
+      const { ok, docs, changed } = await last();
+      assert.deepEqual([running, ok, docs, changed], [false, true, 3, 3]);
+
+      const bare = createApp(pool, { feishu: { config: null } });
+      await new Promise<void>(resolve => bare.listen(0, '127.0.0.1', resolve));
+      const at = `http://127.0.0.1:${(bare.address() as AddressInfo).port}/api/v4/knowledge/scan`;
+      const none = await fetch(at, { method: 'POST', headers: { cookie: cookies.admin, 'content-type': 'application/json' }, body: '{}' });
+      assert.deepEqual([none.status, ((await none.json()) as Obj).error], [409, '服务端没配飞书应用或知识库编号，不能扫描']);
+      assert.equal(((await (await fetch(at, { headers: { cookie: cookies.admin } })).json()) as Obj).configured, false);
+      await new Promise(resolve => bare.close(resolve));
+    });
+
+    test('同时触发只扫一遍；启动时：没扫过、过了 22 点还没扫、失败满 1 小时的才扫', async () => {
+      walks = 0;
+      await Promise.all([scan.scan(), scan.scan()]);
+      assert.equal(walks, 1);
+      /** 启动一次定时，看它扫不扫。查一眼库就能决定，等 150 毫秒足够 */
+      const starts = async () => {
+        walks = 0;
+        const stop = scan.schedule();
+        await new Promise(resolve => setTimeout(resolve, 150));
+        stop();
+        if (scan.running) await scan.scan();
+        return walks > 0;
+      };
+      const set = (ok: boolean, at: number) => pool.query('update wiki_scan set ok = $1, finished_at = $2', [ok, new Date(at)]);
+      const due = lastDue(Date.now());
+      const got: boolean[] = [await starts()];
+      await set(true, due + 1000); got.push(await starts());
+      await set(true, due - 1000); got.push(await starts());
+      await set(false, Date.now() - 50 * 60_000); got.push(await starts());
+      await set(false, Date.now() - 61 * 60_000); got.push(await starts());
+      await pool.query('delete from wiki_scan'); got.push(await starts());
+      assert.deepEqual(got, [false, false, true, false, true, true]);
     });
   });
 
