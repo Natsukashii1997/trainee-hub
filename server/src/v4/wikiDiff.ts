@@ -87,6 +87,18 @@ export const backedBy = (page: string, from: Finder) => new Set(clausesOf(page).
 /** 这次新写上的话 */
 export const freshIn = (was: string, now: string) => { const had = new Set(clausesOf(was).map(c => c.text)); return clausesOf(now).filter(c => !had.has(c.text)).map(c => c.text).join('\n'); };
 
+/** 这句话还在：原样是某一页里的一句，或者在新写的话里有一半以上像（改了数字、换了说法）。旁边别的条目写得像、前面多了别的名字的都不算 */
+export function stays(pages: string[], fresh: string[]): (line: string) => boolean {
+  const keyOf = (own: ReadonlySet<string>) => [...own].join('\n');
+  const same = new Set(pages.flatMap(clausesOf).map(c => keyOf(c.units)));
+  const near = finder(fresh);
+  return line => { const own = units(line); return same.has(keyOf(own)) || near(own).score >= 0.5; };
+}
+/** 这几句真的写在这批文字里，允许漏掉几个字 */
+export const quotes = (text: string, from: Finder) => { const all = clausesOf(text); return all.length > 0 && all.every(c => from(c.units).score >= 0.8); };
+/** 这一页写上了这几句里的哪怕一句 */
+export const tells = (text: string, from: Finder) => clausesOf(text).some(c => from(c.units).score >= 0.5);
+
 /** 这一页里在 known 找不到出处的话，别的原文里哪一节最像。比 known 里的都像、又有三成以上像就算：换过说法的也要找得到。每句只取最像的一节。
  *  像不等于讲的是同一个东西（每门课都有「费用」），path 是它在哪几级标题下，要一起给 AI 看；said 是这一页里像它的那几句 */
 export function elsewhere<T extends { content: string }>(page: string, known: Finder, others: readonly T[]): { from: T; path: string; lines: string[]; said: string[] }[] {

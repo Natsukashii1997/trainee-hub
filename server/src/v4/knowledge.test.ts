@@ -664,6 +664,13 @@ describe('自动整理', () => {
         const old = (await read(mate)).content;
         await done(await again(), { pages: [write({ pageId: id, title: '退款和报名', content: `${body}请假见 [[请假]]。` }), write({ pageId: mate, title: '请假', content: `${old}${leave(2)}` })], merges: [], drops: [] });
         assert.deepEqual([(await read(id)).content, (await read(mate)).content], [`${body}请假见 [[请假]]。`, `${old}${leave(2)}`]);
+        // 并页时丢了、只剩旁边写得很像的另一条：都不收
+        await pool.query('update wiki_page set content = $2 where id = $1', [id, `${body}${leave(2)}夏令营请假要提前 5 天跟班主任说。`]);
+        await pool.query('update wiki_page set content = $2 where id = $1', [mate, old]);
+        await done(await again(), { pages: [write({ pageId: mate, title: '请假', content: `${old}${body}` })], merges: [{ from: id, into: mate, why: '重复' }], drops: [] });
+        assert.equal((await read(id)).status, 'published');
+        await done(await again(), { pages: [write({ pageId: id, title: '退款和报名', content: `${body}一期最多请 3 次。夏令营请假要提前 5 天跟班主任说。` })], merges: [], drops: [] });
+        assert.ok((await read(id)).content.includes(leave(2)));
         // 别处也没有了：可以去掉
         await pool.query('delete from wiki_source where id = $1', [m]);
         await pool.query('update wiki_page set content = $2 where id = $1', [id, `${body}${leave(2)}`]);
@@ -695,6 +702,55 @@ describe('自动整理', () => {
         const { prompt } = (await next())!;
         assert.match(prompt, /原文依据里讲到的，一律以原文依据为准，别处的写得再新也不用/);
         assert.match(prompt, /<别处的原文-\w+>\n标题：课程总表\n所在目录：[^\n]*\n所在章节：课程总表 › 海豚课程 › 费用\n/);
+      });
+
+      test('原文自己改写了的旧说法，别处还写着也要能换：写明被原文哪一句取代才收，编的、照别处抄的、没写上的都不收', async () => {
+        const [was, by] = ['退款先找班主任填申请表。', '退款统一由财务部在线上办理。'];
+        const id = await put('怎么退款', `${rule(30)}${was}${other}`);
+        await put('夏令营', `夏令营的${was}`, 1);
+        await pool.query(`update wiki_source set content = content || E'\\n' || $1 where doc_id = 't'`, [by]);
+        await addDoc('m', '夏令营手册', `# 夏令营手册\n## 退款\n${was}\n转营收两百元手续费。`);
+        const fixed = `${rule(15)}${by}${other}`;
+        const out = (replaced: Obj[], content = fixed) => ({ pages: [write({ pageId: id, title: '怎么退款', content, change: '改成财务部线上办理' })], merges: [], drops: [], replaced });
+        const again = async () => { assert.equal(await next(), null); await pool.query(`update wiki_page set check_at = now(), check_score = least(check_score, 8), checked_at = now() - interval '1 hour'`); await rested(); return (await next())!; };
+        let task = (await next())!;
+        assert.match(task.prompt, /<要留着的句子-\w+>\n退款先找班主任填申请表\n/);
+        assert.doesNotMatch(task.prompt, /上一次没收下的原因/);
+        for (const [replaced, content] of [[[]], [[{ was, by: '退款改由校长亲自办理。' }]], [[{ was, by: '转营收两百元手续费。' }], `${fixed}转营收两百元手续费。`], [[{ was, by }], `${rule(15)}${other}`], [[{ was: rule(30), by }]],
+          [[{ was, by: `${by}还要校长亲自签字。` }]], [[{ was, by: '退款改由校长亲自办理。' }], `${rule(15)}退款改由校长亲自办理。${other}`]] as [Obj[], string?][]) {
+          await done(task, out(replaced, content));
+          assert.equal((await read(id)).content, `${rule(30)}${was}${other}`);
+          task = await again();
+        }
+        assert.match(task.prompt, /<上一次没收下的原因-\w+>\nClaude 返回的内容不合格式：去掉了别处还有的内容，又没写明被原文的哪一句取代：退款先找班主任填申请表\n/);
+        await done(task, out([{ was, by }]));
+        assert.equal((await read(id)).content, fixed);
+      });
+
+      test('同一页一直没收下：三次就停，写明少了哪句，不挡别的页面', async () => {
+        const id = await put('怎么退款', `${rule(15)}${other}${ticket}`, 9);
+        await put('报名', other);
+        await addDoc('m', '课程手册', ticket);
+        for (let i = 0; i < 3; i++) {
+          const task = (await next())!;
+          assert.ok(task.prompt.includes(ticket.slice(0, 12)));
+          await done(task, { pages: [write({ pageId: id, title: '怎么退款', content: `${rule(15)}${other}` })], merges: [], drops: [], replaced: [] });
+          if (i < 2) { assert.equal(await next(), null); await pool.query('update wiki_page set check_at = now() where id = $1', [id]); }
+          await rested();
+          await pool.query(`update wiki_page set checked_at = checked_at - interval '1 hour'`);
+        }
+        const other2 = (await next())!;
+        assert.ok(!other2.prompt.includes('<要留着的句子-'));
+        const { stuck } = await auto();
+        assert.deepEqual(stuck.map((p: Obj) => p.title), ['怎么退款']);
+        assert.match(stuck[0].note, /去掉了别处还有的内容.*用优惠券付的部分不退现金/);
+      });
+
+      test('那一节放不下、AI 说整页撤：别处还有像的，不撤', async () => {
+        const id = await put('优惠券', ticket);
+        await addDoc('m', '课程手册', `# 优惠券\n${ticket}\n${'这一行只是为了把这一节撑长。\n'.repeat(700)}`);
+        await done((await next())!, { pages: [], merges: [], drops: [{ pageId: id, why: '没有了' }], replaced: [] });
+        assert.equal((await read(id)).status, 'published');
       });
 
       test('自查把内容挪到另一页：出处跟过去，没挪的不带；变化记的是写它的那份原文的日期', async () => {
