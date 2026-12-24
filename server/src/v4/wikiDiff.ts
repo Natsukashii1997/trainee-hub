@@ -87,8 +87,9 @@ export const backedBy = (page: string, from: Finder) => new Set(clausesOf(page).
 /** 这次新写上的话 */
 export const freshIn = (was: string, now: string) => { const had = new Set(clausesOf(was).map(c => c.text)); return clausesOf(now).filter(c => !had.has(c.text)).map(c => c.text).join('\n'); };
 
-/** 这一页里在 known 找不到出处的话，别的原文里哪一节最像。比 known 里的都像、又有三成以上像就算：换过说法的也要找得到。每句只取最像的一节 */
-export function elsewhere<T extends { content: string }>(page: string, known: Finder, others: readonly T[]): { from: T; lines: string[] }[] {
+/** 这一页里在 known 找不到出处的话，别的原文里哪一节最像。比 known 里的都像、又有三成以上像就算：换过说法的也要找得到。每句只取最像的一节。
+ *  像不等于讲的是同一个东西（每门课都有「费用」），path 是它在哪几级标题下，要一起给 AI 看 */
+export function elsewhere<T extends { content: string }>(page: string, known: Finder, others: readonly T[]): { from: T; path: string; lines: string[] }[] {
   const lost = clausesOf(page).map(c => ({ own: c.units, score: known(c.units).score, at: null as { from: T; path: string } | null })).filter(c => c.score < 0.5);
   for (const c of lost) c.score = Math.max(c.score, 0.3 - Number.EPSILON);
   if (!lost.length) return [];
@@ -103,7 +104,7 @@ export function elsewhere<T extends { content: string }>(page: string, known: Fi
   }
   const found = new Map<string, { from: T; path: string }>();
   for (const { at } of lost) if (at) found.set(`${others.indexOf(at.from)}\n${at.path}`, at);
-  return [...found.values()].map(({ from, path }) => ({ from, lines: marksOf(from.content).filter(m => m[0] === path).map(m => m[1]) }));
+  return [...found.values()].map(({ from, path }) => ({ from, path, lines: marksOf(from.content).filter(m => m[0] === path).map(m => m[1]) }));
 }
 
 const mentions = (have: ReadonlySet<string>, name: string) => {
