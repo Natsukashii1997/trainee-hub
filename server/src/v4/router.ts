@@ -10,7 +10,7 @@ import { DEMO_MEMBERS, demoSession } from './demoLogin.ts';
 import { imageHeaders } from './exampleImage.ts';
 import { handleResources } from './resourceRoutes.ts';
 import { authorizeUrl, type FeishuClient, type FeishuConfig, FeishuError, newPkce, NO_ACCESS } from './feishu.ts';
-import { handleKnowledge, type Knowledge } from './knowledge.ts';
+import { handleKnowledge } from './knowledge.ts';
 import type { News } from './news.ts';
 import type { Projects } from './projects.ts';
 import { handleAgent, handleQa, recordOpen } from './qa.ts';
@@ -26,7 +26,6 @@ export interface V4Deps {
   config: FeishuConfig | null;
   news: News;
   projects: Projects;
-  knowledge: Knowledge;
   /** 发起登录、登录回调的限流：不登录就能调，每次都要写库 */
   loginLimit: (source: string) => boolean;
   /** 演示模式：开了才有测试身份登录 */
@@ -155,7 +154,7 @@ export async function handleV4(pool: pg.Pool, req: http.IncomingMessage, res: ht
   }
   if (await handleAi(pool, req, res, url, member)) return;
   if (await handleTags(pool, req, res, url, member)) return;
-  if (await handleKnowledge(pool, req, res, url, member, deps.knowledge)) return;
+  if (await handleKnowledge(pool, req, res, url, member)) return;
   if (await handleCaptures(pool, req, res, url, member)) return;
   if (await handleQa(pool, req, res, url, member)) return;
   if (await handleResources(pool, req, res, url, member)) return;

@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { type Capture, fileNameOf, type KnowledgeCard, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
+import { type Capture, fileNameOf, type KnowledgeCard, type KnowledgePage, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
@@ -43,7 +43,6 @@ function backend({ method, path, body }: Call): Reply {
   if (route === '/ai/tasks') return { status: 503, body: { error: 'AI 助手不在线。可以先自己填' } };
   if (route === '/tags') return { body: { tags: ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发'] } };
   if (route === '/admin/tags') return { body: { tags: [] } };
-  if (route === '/admin/knowledge') return { body: { configured: false, running: false, cards: 0, last: null } };
   if (route === '/resources') {
     const made = make({ ...(body as object), id: 'r9', status: 'draft', publishedAt: null, isOwner: true, canManage: true });
     store.push(made);
@@ -124,7 +123,7 @@ describe('登录', () => {
     me = null;
     sessionStorage.setItem('v4.return', '/v4/discover');
     open('/v4/login?login_error=wrong_tenant');
-    expect((await screen.findByRole('alert')).textContent).toBe('只有本公司的飞书成员能登录。');
+    expect((await screen.findByRole('alert')).textContent).toBe('这个飞书账号不在允许登录的范围里。');
     expect(where()).toBe('/v4?login_error=wrong_tenant');
     expect(sessionStorage.getItem('v4.return')).toBe('/v4/discover');
   });
@@ -588,7 +587,7 @@ describe('填表、帮到我了、Skill 自动读信息（issue #116）', () => 
     fireEvent.change(await screen.findByLabelText('心得（可不填）'), { target: { value: ' 省了半天 ' } });
     click('保存心得');
     expect(await screen.findByText('省了半天')).toBeTruthy();
-    expect(screen.getByText('本周帮助了 1 位同事，其中 1 位留了心得，累计 1 位。')).toBeTruthy();
+    expect(screen.getByText('本周帮助了 1 位朋友，其中 1 位留了心得，累计 1 位。')).toBeTruthy();
     click('帮到我了');
     await waitFor(() => expect(screen.queryByLabelText('心得（可不填）')).toBeNull());
     other.unmount();
@@ -791,9 +790,9 @@ describe('问答、搜索、管理（issue #119）', () => {
   test('搜索分三组；一组没有也说明', async () => {
     override = c => (c.path.startsWith('/search') ? { body: { knowledge: [], knowledgeTotal: 0, tools: [make()], toolTotal: 8, qa: [], qaTotal: 0 } } : undefined);
     open('/v4/search?q=周报');
-    expect(within(await screen.findByRole('region', { name: '团队工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
+    expect(within(await screen.findByRole('region', { name: '工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '历史问答' })).getByText('没有相关的问答。')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: '企业知识' })).getByText('没有相关的文档。')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: '知识库' })).getByText('没有相关的页面。')).toBeTruthy();
   });
 
   test('管理页：普通成员进不去；密钥只显示一次', async () => {
@@ -840,7 +839,7 @@ describe('我的资源', () => {
     open('/v4/me');
     const card = (await screen.findByRole('link', { name: '周报助手' })).closest('article')!;
     expect(within(card).getByText('草稿')).toBeTruthy();
-    expect(screen.getByText('你分享的资源本周帮助了 2 位同事，其中 1 位留了心得')).toBeTruthy();
+    expect(screen.getByText('你分享的资源本周帮助了 2 位朋友，其中 1 位留了心得')).toBeTruthy();
   });
 });
 
@@ -948,51 +947,80 @@ describe('翻页、标签管理、GitHub 项目（issue #123）', () => {
   });
 });
 
-describe('知识库（issue #127）', () => {
-  const card: KnowledgeCard = { id: 'n1', space: '员工手册', title: '请假流程', url: 'https://x.feishu.cn/wiki/n1', summary: '提前一天提交审批', topic: '入职', editedAt: '2026-12-20T02:00:00Z' };
-  const spaces = [{ id: 's1', name: '员工手册', count: 3, topics: [{ name: '入职', count: 2 }] }, { id: 's2', name: '产品资料', count: 1, topics: [] }];
-  const asked = () => decodeURIComponent(calls.filter(c => c.path.startsWith('/knowledge') && c.path !== '/knowledge/spaces').at(-1)!.path);
+describe('知识库', () => {
+  const at = '2026-12-20T02:00:00Z';
+  const card: KnowledgeCard = { id: 'p1', title: '怎样提问', summary: '先说目标', topic: '方法', status: 'published', updatedAt: at };
+  const page: KnowledgePage = {
+    ...card, version: 3, ai: null, links: { 给材料: 'p2' }, sources: [{ title: '公开文章', url: 'https://example.com/a' }],
+    content: '## 做法\n先说**目标**，见 [[给材料]] 和 [[没有的页]]。\n\n- 第一条\n- 第二条\n\n<img src=x onerror=alert(1)> [坏链接](javascript:alert(1)) [好链接](https://example.com/b)',
+  };
+  const asked = () => decodeURIComponent(calls.filter(c => c.path.startsWith('/knowledge') && c.path !== '/knowledge/topics').at(-1)!.path);
+  const wiki = (more: (c: Call) => Reply | undefined = () => undefined) => {
+    override = c => more(c) ?? (c.path === '/knowledge/topics' ? { body: { topics: [{ name: '方法', count: 1 }] } }
+      : c.path === '/knowledge/pages/p1' ? { body: { page } }
+        : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
+  };
 
-  test('按空间、主题、关键词看；点卡片去飞书；换空间时清掉主题', async () => {
-    override = c => (c.path === '/knowledge/spaces' ? { body: { spaces } } : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
+  test('按主题和关键词看，点开是站内的页面；普通成员没有加原料和草稿', async () => {
+    wiki();
     open('/v4/knowledge');
-    const link = await screen.findByRole('link', { name: '请假流程' });
-    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://x.feishu.cn/wiki/n1', '_blank']);
-    expect(screen.queryByLabelText('主题')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: '员工手册' }));
-    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '入职' } });
-    type('搜索知识库', ' 请假 ');
+    expect((await screen.findByRole('link', { name: '怎样提问' })).getAttribute('href')).toBe('/v4/knowledge/p1');
+    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '方法' } });
+    type('搜索知识库', ' 目标 ');
     fireEvent.submit(screen.getByRole('search'));
-    await waitFor(() => expect(asked()).toBe('/knowledge?q=请假&space=s1&topic=入职'));
-    click('产品资料');
-    await waitFor(() => expect(asked()).toBe('/knowledge?q=请假&space=s2'));
+    await waitFor(() => expect(asked()).toBe('/knowledge?q=目标&topic=方法'));
+    expect(screen.queryByRole('link', { name: '加原料' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '草稿' })).toBeNull();
   });
 
-  test('只有一个空间：不用选空间，直接按主题看', async () => {
-    override = c => (c.path === '/knowledge/spaces' ? { body: { spaces: spaces.slice(0, 1) } } : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
-    open('/v4/knowledge');
-    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '入职' } });
-    await waitFor(() => expect(asked()).toBe('/knowledge?topic=入职'));
-    expect(screen.queryByRole('button', { name: '全部空间' })).toBeNull();
+  test('页面：标题互链、列表照样显示；没有的页只留文字；夹带的标签和脚本链接不生效', async () => {
+    wiki();
+    const { container } = open('/v4/knowledge/p1');
+    expect((await screen.findByRole('link', { name: '给材料' })).getAttribute('href')).toBe('/v4/knowledge/p2');
+    expect(screen.queryByRole('link', { name: '没有的页' })).toBeNull();
+    expect(container.querySelectorAll('.v4-md li').length).toBe(2);
+    expect(container.querySelector('.v4-md img')).toBeNull();
+    expect(screen.queryByRole('link', { name: '坏链接' })).toBeNull();
+    expect(screen.getByRole('link', { name: '好链接' }).getAttribute('href')).toBe('https://example.com/b');
+    expect(screen.getByRole('link', { name: '公开文章' }).getAttribute('href')).toBe('https://example.com/a');
+    expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
   });
 
-  test('管理页：说清为什么没有文档；同步时按钮不能点，跑完自动更新', async () => {
+  test('加原料：AI 给建议，点了发布才存，带着版本号、原料和任务编号', async () => {
     me = ZHOU;
-    const last = { finishedAt: '2026-12-21T02:30:00Z', ok: false, message: '飞书应用还没被加进这个知识库' };
-    let state = { configured: true, running: false, cards: 0, last };
-    override = c => {
-      if (c.path === '/admin/usage') return { body: { members: 1, weeks: [] } };
-      if (c.path === '/admin/agent-keys') return { body: { keys: [] } };
-      if (c.path === '/admin/knowledge/sync') state = { ...state, running: true };
-      return c.path.startsWith('/admin/knowledge') ? { body: state } : undefined;
-    };
-    open('/v4/admin');
-    expect(await screen.findByText('飞书应用还没被加进这个知识库')).toBeTruthy();
-    click('立即同步');
-    expect(await screen.findByText('正在同步…')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '立即同步' }).hasAttribute('disabled')).toBe(true);
-    state = { configured: true, running: false, cards: 12, last: { ...last, ok: true, message: '' } };
-    expect(await screen.findByText(/同步完成，现有 12 篇/)).toBeTruthy();
+    const source = { id: 's1', title: '提问笔记', url: '', size: 12, createdAt: at, pages: 0 };
+    let sources: unknown[] = [];
+    const suggestion = { pageId: 'p1', title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', why: '补了一条' };
+    wiki(c => {
+      if (c.path === '/ai') return { body: { features: { wiki: { executor: 'claude', problem: '' } } } };
+      if (c.path === '/knowledge/sources' && c.method === 'POST') { sources = [source]; return { status: 201, body: { id: 's1' } }; }
+      if (c.path === '/knowledge/sources') return { body: { sources } };
+      if (c.path === '/ai/tasks') return { status: 201, body: { id: 't1' } };
+      if (c.path === '/ai/tasks/t1') return { body: { task: { id: 't1', status: 'done', error: '', result: { pages: [suggestion] }, trace: { executor: 'claude', model: 'm', at, wanted: 'claude', handover: '' } } } };
+      return undefined;
+    });
+    open('/v4/knowledge/add');
+    await screen.findByRole('heading', { name: '加原料' });
+    type('标题', '提问笔记');
+    type('原文', '提问要先说目标');
+    click('存为原料');
+    fireEvent.click(await screen.findByRole('button', { name: '让 AI 整理成页面' }));
+    const box = await screen.findByRole('region', { name: '怎样提问' });
+    expect(within(box).getByText('更新后的正文')).toBeTruthy();
+    expect(await within(box).findByText('现在的内容')).toBeTruthy();
+    expect(within(box).queryByRole('button', { name: '存草稿' })).toBeNull(); // 已发布的页面不给退成草稿
+    expect(sent('PUT', '/knowledge/pages/p1')).toEqual([]);
+    fireEvent.click(within(box).getByRole('button', { name: '发布' }));
+    await waitFor(() => expect(sent('PUT', '/knowledge/pages/p1').map(c => c.body)).toEqual([
+      { title: '怎样提问', topic: '方法', summary: '先说目标', content: '更新后的正文', publish: true, version: 3, sourceIds: ['s1'], aiTaskId: 't1' }]));
+    expect(sent('POST', '/ai/tasks')[0].body).toEqual({ feature: 'wiki', sourceId: 's1' });
+  });
+
+  test('普通成员打开写入的地址，只看到说明', async () => {
+    wiki();
+    open('/v4/knowledge/add');
+    expect(await screen.findByText('只有管理者能改知识库。')).toBeTruthy();
+    expect(sent('GET', '/knowledge/sources')).toEqual([]);
   });
 });
 

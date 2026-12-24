@@ -1,239 +1,190 @@
-// v4.0 知识库卡片（PRD v4.0 第 4.3、5.3 节，issue #127）：从飞书知识库同步，成员浏览和搜索，点开跳飞书。
-// 收哪些：只收配置里指定的一个空间（常浩 2026-12-22 定）。配置里点名跳过的目录、应用没有权限的子树不收。
-// 快捷方式和普通文档一样收；原文档已经删了的不收，点开是死链。
-// 只存标题、一句摘要、链接、空间、主题，正文读完就丢。同步中途失败保留上次的卡片，应用被移出空间时全删。
+// v4.0 知识库：平台自己存的 Wiki（取代原来的飞书知识库映射）。
+// 三层：原料（原文照存，只有管理者看得到）→ 页面（AI 按原料提建议，管理者确认后才存、才发布）→ 页面之间用 [[标题]] 互相链接。
+// 每存一次留一版。AI 只提建议，不直接写页面（ai.ts 的 wiki 功能）。
 import type http from 'node:http';
 import type pg from 'pg';
 import { send } from '../http.ts';
+import { allow, bad, type Body, bodyOf, needAdmin, text } from './input.ts';
 import { hasWords, offsetOf, wordsOf } from './paging.ts';
-import { ApiError, tx } from './resources.ts';
+import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
-import { type WikiClient, WikiError, type WikiNode } from './wiki.ts';
 
-const SUMMARY_MAX = 100;
 const LIMIT = 48;
-const EVERY_MS = 6 * 3600_000;
-const RETRY_MS = 3600_000;
+export const MAX_CONTENT = 40000;
+const MAX_SOURCES = 20;
 
-/** 图片和附件在纯文本里只剩文件名，单独占一行 */
-const FILE_NAME = /\.(jpe?g|png|gif|webp|svg|mp4|mov|pdf|pptx?|docx?|xlsx?|zip)$/i;
+/* ---------- 页面 ---------- */
 
-/** 一句摘要：正文里第一段像样的话（不是标题、文件名，不是一两个字的小标题），太长就截断 */
-export function summaryOf(text: string, title: string): string {
-  const lines = text.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l && l !== title && !FILE_NAME.test(l));
-  const line = lines.find(l => l.length >= 10) ?? lines[0] ?? '';
-  return line.length > SUMMARY_MAX ? `${line.slice(0, SUMMARY_MAX - 1)}…` : line;
-}
+type Status = 'draft' | 'published';
+type CardRow = { id: string; title: string; summary: string; topic: string; status: Status; updated_at: Date };
+const toCard = (r: CardRow) => ({ id: r.id, title: r.title, summary: r.summary, topic: r.topic, status: r.status, updatedAt: r.updated_at });
 
-/** 从哪同步：一个空间，以及其中不收的目录（节点编号，连同下级） */
-export interface WikiSource { wiki: WikiClient; spaceId: string; skip: ReadonlySet<string> }
-
-type Card = WikiNode & { topic: string };
-
-/** 一层层往下走；主题是上级节点的标题 */
-async function walk({ wiki, spaceId, skip }: WikiSource): Promise<Card[]> {
-  const cards: Card[] = [];
-  const seen = new Set<string>();
-  const queue = [{ token: '', title: '' }];
-  for (let at = queue.shift(); at; at = queue.shift()) {
-    let nodes: WikiNode[];
-    try {
-      nodes = await wiki.children(spaceId, at.token);
-    } catch (e) {
-      if (at.token && e instanceof WikiError && e.denied) continue;
-      throw e;
-    }
-    for (const n of nodes) {
-      if (skip.has(n.token) || seen.has(n.token)) continue;
-      seen.add(n.token);
-      if (n.title) cards.push({ ...n, topic: at.title });
-      if (n.hasChild) queue.push({ token: n.token, title: n.title });
-    }
-  }
-  return cards;
-}
-
-/** 同步一遍，返回要告诉管理者的话（没有就是空） */
-async function syncAll(pool: pg.Pool, source: WikiSource): Promise<string> {
-  const { wiki, spaceId } = source;
-  // 换了空间，旧空间的卡片先删
-  await pool.query('delete from knowledge_card where space_id <> $1', [spaceId]);
-  let name: string;
-  let cards: Card[];
-  try {
-    name = await wiki.spaceName(spaceId);
-    cards = await walk(source);
-  } catch (e) {
-    if (!(e instanceof WikiError && e.denied)) throw e;
-    await pool.query('delete from knowledge_card');
-    throw new WikiError('飞书应用还没被加进这个知识库');
-  }
-  const { rows } = await pool.query<{ node_token: string; summary: string; summary_of: Date | null }>('select node_token, summary, summary_of from knowledge_card');
-  const old = new Map(rows.map(r => [r.node_token, r]));
-  let canRead = true;
-  let unread = 0;
-  const gone: string[] = [];
-  const ready: (Card & { summary: string; summaryOf: Date | null })[] = [];
-  for (const c of cards) {
-    // 只有新版文档能读文字；没改过的不重读
-    const readable = c.kind === 'docx' && c.docToken && c.editedAt;
-    const had = readable ? old.get(c.token) : undefined;
-    const row = { ...c, summary: had?.summary ?? '', summaryOf: had?.summary_of ?? null };
-    if (readable && row.summaryOf?.getTime() !== readable.getTime()) {
-      if (canRead) {
-        try {
-          row.summary = summaryOf(await wiki.text(c.docToken), c.title);
-          row.summaryOf = readable;
-        } catch (e) {
-          if (!(e instanceof WikiError)) throw e;
-          if (e.gone) {
-            gone.push(c.title);
-            continue;
-          }
-          if (e.noScope) canRead = false;
-          // 应用已经读不了的文档，旧摘要也不留
-          if (e.denied) Object.assign(row, { summary: '', summaryOf: null });
-        }
-      }
-      if (row.summaryOf?.getTime() !== readable.getTime()) unread++;
-    }
-    ready.push(row);
-  }
-  await tx(pool, async c => {
-    await c.query('delete from knowledge_card');
-    for (const r of ready) {
-      await c.query(
-        `insert into knowledge_card (node_token, space_id, space_name, title, url, summary, topic, kind, edited_at, summary_of)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [r.token, spaceId, name.slice(0, 200), r.title.slice(0, 500), r.url, r.summary, r.topic.slice(0, 500), r.kind, r.editedAt, r.summaryOf],
-      );
-    }
-  });
-  return [
-    !canRead ? '飞书应用没开读文档的权限，卡片暂时没有摘要' : unread ? `${unread} 篇文档没读到摘要，下次再试` : '',
-    gone.length ? `${gone.length} 篇的原文档已经删除，没有收：${gone.join('、')}` : '',
-  ].filter(Boolean).join('；').slice(0, 500);
-}
-
-export interface Knowledge {
-  /** 配了飞书应用和知识库编号才能同步 */
-  readonly configured: boolean;
-  readonly running: boolean;
-  /** 同步一遍；正在跑就等那一次 */
-  sync(): Promise<void>;
-  /** 定时跑：成功后每 6 小时一次，失败后隔 1 小时。返回停止的办法 */
-  schedule(): () => void;
-}
-
-export function createKnowledge(pool: pg.Pool, source: WikiSource | null): Knowledge {
-  let job: Promise<void> | null = null;
-
-  async function run() {
-    let ok = false;
-    let message: string;
-    try {
-      message = await syncAll(pool, source!);
-      ok = true;
-    } catch (e) {
-      message = e instanceof WikiError ? e.message : '同步出错，原因在后端日志里';
-      console.error(`知识库没同步成功：${(e as Error).message}`);
-    }
-    await pool.query(
-      `insert into knowledge_sync (finished_at, ok, message) values (now(), $1, $2)
-       on conflict (id) do update set finished_at = excluded.finished_at, ok = excluded.ok, message = excluded.message`,
-      [ok, message],
-    );
-  }
-
-  const self: Knowledge = {
-    configured: source !== null,
-    get running() { return job !== null; },
-    sync() {
-      if (!source) return Promise.resolve();
-      job ??= run().finally(() => { job = null; });
-      return job;
-    },
-    schedule() {
-      const tick = async () => {
-        const { rows } = await pool.query<{ finished_at: Date; ok: boolean }>('select finished_at, ok from knowledge_sync');
-        if (!rows[0] || Date.now() - rows[0].finished_at.getTime() >= (rows[0].ok ? EVERY_MS : RETRY_MS)) await self.sync();
-      };
-      const safely = () => void tick().catch(e => console.error(`知识库定时同步出错：${(e as Error).message}`));
-      if (!source) return () => {};
-      safely();
-      const timer = setInterval(safely, 10 * 60_000);
-      return () => clearInterval(timer);
-    },
-  };
-  return self;
-}
-
-/* ---------- 成员看 ---------- */
-
-type CardRow = { node_token: string; space_id: string; space_name: string; title: string; url: string; summary: string; topic: string; edited_at: Date | null };
-
-export async function listKnowledge(pool: pg.Pool, f: { words?: string[]; space?: string; topic?: string; limit: number; offset?: number }) {
-  const from = `from knowledge_card k
-      where ($1::text is null or k.space_id = $1) and ($2::text is null or k.topic = $2)
-        and ${hasWords('$3', `concat_ws(' ', k.title, k.summary, k.topic, k.space_name)`)}`;
-  const params = [f.space ?? null, f.topic ?? null, f.words ?? []];
+export async function listKnowledge(pool: pg.Pool, f: { words?: string[]; topic?: string; status?: Status; limit: number; offset?: number }) {
+  const from = `from wiki_page k where k.status = $1 and ($2::text is null or k.topic = $2) and ${hasWords('$3', `concat_ws(' ', k.title, k.summary, k.topic, k.content)`)}`;
+  const params = [f.status ?? 'published', f.topic ?? null, f.words ?? []];
   const [page, all] = await Promise.all([
     pool.query<CardRow>(
-      `select k.node_token, k.space_id, k.space_name, k.title, k.url, k.summary, k.topic, k.edited_at
-         ${from} order by ${hasWords('$3', 'k.title')} desc, k.edited_at desc nulls last, k.node_token limit $4 offset $5`,
-      [...params, f.limit, f.offset ?? 0],
-    ),
+      `select k.id, k.title, k.summary, k.topic, k.status, k.updated_at ${from}
+        order by ${hasWords('$3', 'k.title')} desc, k.updated_at desc, k.id limit $4 offset $5`,
+      [...params, f.limit, f.offset ?? 0]),
     pool.query<{ n: number }>(`select count(*)::int as n ${from}`, params),
   ]);
+  return { cards: page.rows.map(toCard), total: all.rows[0].n };
+}
+
+const topicsOf = async (pool: pg.Pool) =>
+  (await pool.query<{ name: string; count: number }>(
+    `select topic as name, count(*)::int as count from wiki_page where status = 'published' and topic <> '' group by topic order by topic`)).rows;
+
+/** 正文里 [[标题]] 指向哪些页面；看不到的草稿不给链接 */
+async function linksOf(pool: pg.Pool, content: string, isAdmin: boolean): Promise<Record<string, string>> {
+  const names = [...new Set([...content.matchAll(/\[\[([^[\]\n]{1,100})\]\]/g)].map(m => m[1].trim()))];
+  if (!names.length) return {};
+  const { rows } = await pool.query<{ name: string; id: string }>(
+    `select n.name, p.id from unnest($1::text[]) as n (name) join wiki_page p on lower(p.title) = lower(n.name) where $2 or p.status = 'published'`, [names, isAdmin]);
+  return Object.fromEntries(rows.map(r => [r.name, r.id]));
+}
+
+async function readPage(pool: pg.Pool, m: Member, id: string) {
+  const { rows } = await pool.query<CardRow & { content: string; version: number; trace: unknown }>(
+    `select k.id, k.title, k.summary, k.topic, k.status, k.updated_at, k.content, k.version,
+            (select ${TRACE} from wiki_page_version v join ai_task t on t.id = v.ai_task_id where v.page_id = k.id and v.version = k.version) as trace
+       from wiki_page k where k.id = $1 and ($2 or k.status = 'published')`, [id, m.isAdmin]);
+  const page = rows[0];
+  if (!page) throw new ApiError(404, '没有这一页');
+  // 成员只看得到有公开地址的来源；原料的标题和原文只给管理者
+  const sources = (await pool.query<{ id: string; title: string; url: string }>(
+    `select s.id, s.title, s.url from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1 and ($2 or s.url <> '') order by s.created_at, s.id`, [id, m.isAdmin])).rows;
   return {
-    cards: page.rows.map(r => ({ id: r.node_token, space: r.space_name, title: r.title, url: r.url, summary: r.summary, topic: r.topic, editedAt: r.edited_at })),
-    total: all.rows[0].n,
+    ...toCard(page), content: page.content, version: page.version, ai: page.trace ?? null, links: await linksOf(pool, page.content, m.isAdmin),
+    sources: m.isAdmin ? sources : sources.map(({ title, url }) => ({ title, url })),
   };
 }
 
-/** 有哪些空间、每个空间有哪些主题，各有几篇 */
-async function spacesOf(pool: pg.Pool) {
-  const { rows } = await pool.query<{ space_id: string; space_name: string; topic: string; n: number }>(
-    'select space_id, max(space_name) as space_name, topic, count(*)::int as n from knowledge_card group by space_id, topic order by max(space_name), space_id, topic');
-  const spaces: { id: string; name: string; count: number; topics: { name: string; count: number }[] }[] = [];
-  for (const r of rows) {
-    let s = spaces.at(-1);
-    if (s?.id !== r.space_id) spaces.push((s = { id: r.space_id, name: r.space_name, count: 0, topics: [] }));
-    s!.count += r.n;
-    if (r.topic) s!.topics.push({ name: r.topic, count: r.n });
+const idsOf = (raw: unknown): string[] => {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_SOURCES || raw.some(x => typeof x !== 'string')) throw bad(`来源要是编号列表，最多 ${MAX_SOURCES} 个`);
+  return [...new Set(raw as string[])];
+};
+
+/** 新建或更新一页；更新时要带读到的版本号，中间被改过就不覆盖 */
+async function savePage(pool: pg.Pool, m: Member, b: Body, id: string | null): Promise<string> {
+  const title = text(b, 'title', '标题', 100, true);
+  if (/[[\]\n]/.test(title)) throw bad('标题里不能有方括号或换行');
+  const values = [title, text(b, 'topic', '主题', 30), text(b, 'summary', '摘要', 200), text(b, 'content', '正文', MAX_CONTENT, true)];
+  const sources = idsOf(b.sourceIds);
+  const task = text(b, 'aiTaskId', 'AI 建议的编号', 36) || null;
+  if (typeof b.publish !== 'boolean') throw bad('要写明存成草稿还是发布');
+  const status: Status = b.publish ? 'published' : 'draft';
+  try {
+    return await tx(pool, async c => {
+      if (task) {
+        const { rowCount } = await c.query(`select 1 from ai_task where id = $1 and member_id = $2 and status = 'done' and feature = 'wiki'`, [task, m.id]);
+        if (!rowCount) throw bad('AI 建议的编号不对，请重新生成一次');
+      }
+      const { rows } = id
+        ? await c.query<{ id: string; version: number }>(
+          `update wiki_page set title = $1, topic = $2, summary = $3, content = $4, status = $5, version = version + 1, updated_at = now() where id = $6 and version = $7 returning id, version`,
+          [...values, status, id, typeof b.version === 'number' ? b.version : 0])
+        : await c.query<{ id: string; version: number }>('insert into wiki_page (title, topic, summary, content, status) values ($1, $2, $3, $4, $5) returning id, version', [...values, status]);
+      if (!rows[0]) {
+        const { rowCount } = await c.query('select 1 from wiki_page where id = $1', [id]);
+        throw rowCount ? new ApiError(409, '这一页刚被改过，请重新打开再改') : new ApiError(404, '没有这一页');
+      }
+      const saved = rows[0];
+      await c.query('insert into wiki_page_version (page_id, version, title, topic, summary, content, ai_task_id, saved_by) values ($1, $2, $3, $4, $5, $6, $7, $8)', [saved.id, saved.version, ...values, task, m.id]);
+      // 来源只加不减：旧结论的出处不能因为补了新原料就丢
+      const added = await c.query('insert into wiki_page_source (page_id, source_id) select $1, s.id from wiki_source s where s.id = any($2) on conflict do nothing returning source_id', [saved.id, sources]);
+      if (added.rowCount !== sources.length) {
+        const known = await c.query('select 1 from wiki_source where id = any($1)', [sources]);
+        if (known.rowCount !== sources.length) throw bad('有的来源不存在');
+      }
+      return saved.id;
+    });
+  } catch (e) {
+    if ((e as { constraint?: string }).constraint === 'wiki_page_title_idx') throw new ApiError(409, '已经有同名的页面，换个标题或更新那一页');
+    throw e;
   }
-  return spaces;
 }
 
-async function stateOf(pool: pg.Pool, k: Knowledge) {
-  const { rows } = await pool.query('select finished_at as "finishedAt", ok, message from knowledge_sync');
-  const cards = await pool.query<{ n: number }>('select count(*)::int as n from knowledge_card');
-  return { configured: k.configured, running: k.running, cards: cards.rows[0].n, last: rows[0] ?? null };
+/* ---------- 原料 ---------- */
+
+async function addSource(pool: pg.Pool, m: Member, b: Body): Promise<string> {
+  const url = text(b, 'url', '原文地址', 2000);
+  if (url && !/^https?:\/\//.test(url)) throw bad('原文地址要以 http:// 或 https:// 开头');
+  const { rows } = await pool.query<{ id: string }>('insert into wiki_source (title, url, content, added_by) values ($1, $2, $3, $4) returning id',
+    [text(b, 'title', '标题', 200, true), url, text(b, 'content', '原文', MAX_CONTENT, true), m.id]);
+  return rows[0].id;
 }
+
+const listSources = async (pool: pg.Pool) =>
+  (await pool.query(
+    `select s.id, s.title, s.url, length(s.content) as size, s.created_at as "createdAt",
+            (select count(*)::int from wiki_page_source ps where ps.source_id = s.id) as pages
+       from wiki_source s order by s.created_at desc, s.id limit 100`)).rows;
+
+/* ---------- 给 AI 的材料 ---------- */
+
+const FULL_PAGES = 5;
+const FULL_CHARS = 30000;
+const pairs = (s: string) => {
+  const t = s.toLowerCase().replace(/\s+/g, '');
+  return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)));
+};
+
+/** 原料全文、最相关的几页全文、其余页面的标题。只有给了全文的页面才允许 AI 建议更新，免得没看过就覆盖 */
+export async function wikiInput(pool: pg.Pool, m: Member, b: Body): Promise<Body> {
+  needAdmin(m);
+  const { rows: [source] } = await pool.query<{ title: string; content: string }>('select title, content from wiki_source where id = $1', [text(b, 'sourceId', '原料编号', 36, true)]);
+  if (!source) throw new ApiError(404, '没有这份原料');
+  const { rows: pages } = await pool.query<{ id: string; title: string; topic: string; summary: string; content: string }>('select id, title, topic, summary, content from wiki_page order by updated_at desc limit 500');
+  const about = pairs(`${source.title}${source.content}`);
+  const near = pages
+    .map(p => { const own = [...pairs(p.title + p.topic + p.summary)]; return { p, score: own.filter(x => about.has(x)).length / (own.length || 1) }; })
+    .filter(x => x.score > 0).sort((a, z) => z.score - a.score);
+  const full: typeof pages = [];
+  let left = FULL_CHARS;
+  for (const { p } of near) {
+    if (full.length === FULL_PAGES) break;
+    if (p.content.length > left) continue;
+    full.push(p);
+    left -= p.content.length;
+  }
+  return { title: source.title, content: source.content, pages: full, titles: pages.map(p => p.title) };
+}
+
+/* ---------- 路由 ---------- */
 
 /** 处理了返回 true；调用前已确认登录 */
-export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, member: Member, k: Knowledge): Promise<boolean> {
+export async function handleKnowledge(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, member: Member): Promise<boolean> {
   const { pathname } = url;
-  const allow = (method: string) => { if ((req.method ?? 'GET') !== method) throw new ApiError(405, `只支持 ${method}`); };
+  const page = pathname.match(/^\/api\/v4\/knowledge\/pages\/([0-9a-f-]{36})$/);
   try {
     if (pathname === '/api/v4/knowledge') {
-      allow('GET');
-      const p = url.searchParams;
-      send(res, 200, await listKnowledge(pool, { words: wordsOf(url), space: p.get('space') || undefined, topic: p.get('topic') || undefined, limit: LIMIT, offset: offsetOf(url) }));
-    } else if (pathname === '/api/v4/knowledge/spaces') {
-      allow('GET');
-      send(res, 200, { spaces: await spacesOf(pool) });
-    } else if (pathname === '/api/v4/admin/knowledge' || pathname === '/api/v4/admin/knowledge/sync') {
-      if (!member.isAdmin) throw new ApiError(403, '只有管理者能用');
-      if (pathname.endsWith('/sync')) {
-        allow('POST');
-        if (!k.configured) throw new ApiError(409, '服务端没配飞书应用或知识库编号，不能同步');
-        // 大的知识库要跑几分钟，不让页面等着
-        void k.sync().catch(e => console.error(`知识库同步出错：${(e as Error).message}`));
-        send(res, 202, await stateOf(pool, k));
-      } else {
-        allow('GET');
-        send(res, 200, await stateOf(pool, k));
+      allow(req, 'GET');
+      const status = url.searchParams.get('status') ?? 'published';
+      if (status !== 'published' && status !== 'draft') throw bad('状态只能是 published 或 draft');
+      if (status === 'draft') needAdmin(member);
+      send(res, 200, await listKnowledge(pool, { words: wordsOf(url), topic: url.searchParams.get('topic') || undefined, status, limit: LIMIT, offset: offsetOf(url) }));
+    } else if (pathname === '/api/v4/knowledge/topics') {
+      allow(req, 'GET');
+      send(res, 200, { topics: await topicsOf(pool) });
+    } else if (pathname === '/api/v4/knowledge/pages') {
+      allow(req, 'POST');
+      needAdmin(member);
+      send(res, 201, { page: await readPage(pool, member, await savePage(pool, member, await bodyOf(req), null)) });
+    } else if (page) {
+      if (req.method === 'PUT') {
+        needAdmin(member);
+        await savePage(pool, member, await bodyOf(req), page[1]);
+      } else allow(req, 'GET');
+      send(res, 200, { page: await readPage(pool, member, page[1]) });
+    } else if (pathname === '/api/v4/knowledge/sources') {
+      needAdmin(member);
+      if (req.method === 'POST') send(res, 201, { id: await addSource(pool, member, await bodyOf(req)) });
+      else {
+        allow(req, 'GET');
+        send(res, 200, { sources: await listSources(pool) });
       }
     } else return false;
   } catch (e) {

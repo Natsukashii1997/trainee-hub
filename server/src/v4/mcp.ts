@@ -13,7 +13,7 @@ const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const TOOLS = [
   {
     name: 'search',
-    description: '搜管培生平台：企业知识（飞书知识库文档）、团队工具（Prompt、Skill）、历史问答。回答公司业务、流程、工具类问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。摘要只有一句，要引用具体内容先打开原文读。',
+    description: '搜平台：知识库页面、工具（Prompt、Skill）、历史问答。回答公司业务、流程、工具类问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。摘要只有一句，要引用具体内容先打开原文读。',
     inputSchema: { type: 'object', properties: { query: { type: 'string', description: '关键词，如「补考 退费」' } }, required: ['query'] },
   },
   {
@@ -90,8 +90,8 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
   const run: Record<string, (args: Obj) => Promise<unknown>> = {
     async search(args) {
       const found = await api('GET', `/search?${new URLSearchParams({ q: str(args.query) })}`);
-      const tools = (Array.isArray(found.tools) ? found.tools : []).map(obj).map(({ path, ...t }) => ({ ...t, url: root + str(path) }));
-      return { ...found, tools };
+      const linked = (list: unknown) => (Array.isArray(list) ? list : []).map(obj).map(({ path, ...t }) => ({ ...t, url: root + str(path) }));
+      return { ...found, knowledge: linked(found.knowledge), tools: linked(found.tools) };
     },
     async record_answer(args) {
       const c = callerOf(args);

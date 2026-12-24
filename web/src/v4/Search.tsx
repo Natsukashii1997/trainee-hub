@@ -1,4 +1,4 @@
-// v4 全局搜索结果（PRD v4.0 第 5.5 节）：企业知识、历史问答、团队工具三组。
+// v4 全局搜索结果（PRD v4.0 第 5.5 节）：知识库、历史问答、工具三组。
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { searchAll } from './api';
@@ -26,16 +26,16 @@ export default function Search() {
         <Loaded load={load}>
           {({ knowledge, knowledgeTotal, tools, toolTotal, qa, qaTotal }) => (
             <div aria-busy={load.loading}>
-              <section className="v4-section" aria-label="企业知识">
-                <div className="v4-section-head"><h2 className="v4-h2">企业知识</h2>{more('/v4/knowledge', knowledge.length, knowledgeTotal)}</div>
-                {knowledge.length ? <KnowledgeGrid cards={knowledge} /> : <p className="v4-hint">没有相关的文档。</p>}
+              <section className="v4-section" aria-label="知识库">
+                <div className="v4-section-head"><h2 className="v4-h2">知识库</h2>{more('/v4/knowledge', knowledge.length, knowledgeTotal)}</div>
+                {knowledge.length ? <KnowledgeGrid cards={knowledge} /> : <p className="v4-hint">没有相关的页面。</p>}
               </section>
               <section className="v4-section" aria-label="历史问答">
                 <div className="v4-section-head"><h2 className="v4-h2">历史问答</h2>{more('/v4/knowledge/qa', qa.length, qaTotal)}</div>
                 {qa.length ? <QaList entries={qa} /> : <p className="v4-hint">没有相关的问答。</p>}
               </section>
-              <section className="v4-section" aria-label="团队工具">
-                <div className="v4-section-head"><h2 className="v4-h2">团队工具</h2>{more('/v4/share', tools.length, toolTotal)}</div>
+              <section className="v4-section" aria-label="工具">
+                <div className="v4-section-head"><h2 className="v4-h2">工具</h2>{more('/v4/share', tools.length, toolTotal)}</div>
                 {tools.length ? (
                   <div className="v4-grid">
                     {tools.map(r => (

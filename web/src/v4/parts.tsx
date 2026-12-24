@@ -46,7 +46,7 @@ export function More({ shown, total, busy, onMore }: { shown: number; total: num
   return <div className="v4-more"><button type="button" className="v4-btn-s" disabled={busy} onClick={onMore}>加载更多（还有 {total - shown} 条）</button></div>;
 }
 
-export const helpText = (week: Help['week']) => `本周帮助了 ${week.people} 位同事${week.noted ? `，其中 ${week.noted} 位留了心得` : ''}`;
+export const helpText = (week: Help['week']) => `本周帮助了 ${week.people} 位朋友${week.noted ? `，其中 ${week.noted} 位留了心得` : ''}`;
 
 export const TypeBadge = ({ type }: { type: ResourceType }) => <span className="v4-badge">{TYPE_TEXT[type]}</span>;
 export const StatusBadge = ({ status }: { status: ResourceStatus }) => <span className={`v4-badge ${status}`}>{STATUS_TEXT[status]}</span>;

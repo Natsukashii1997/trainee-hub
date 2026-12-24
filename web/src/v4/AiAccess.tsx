@@ -9,6 +9,7 @@ const FEATURES: Record<AiFeature, { name: string; reads: string; writes: string 
   skill_info: { name: 'Skill 使用说明和标签', reads: '上传包里的 SKILL.md、文件列表、脚本依赖', writes: '「发新版本」表单，作者确认后保存' },
   prompt_vars: { name: 'Prompt 变量建议', reads: 'Prompt 正文', writes: '「发新版本」表单，作者确认后保存' },
   classify: { name: '用途标签归类', reads: '上传时填的标题、介绍、正文；Skill 读 SKILL.md、文件列表或 GitHub 仓库名', writes: '上传表单，作者看过再发布' },
+  wiki: { name: '知识库整理', reads: '管理者加的一份原料、最相关的几页正文、全部页面标题', writes: '「加原料」页的建议，管理者确认后才存' },
 };
 
 export default function AiAccess() {
@@ -65,13 +66,13 @@ export default function AiAccess() {
                     </tr>
                   );
                 })}
-                <tr><td>飞书答疑</td><td>仅支持亚古兽</td><td>—</td><td>Hermes 派单</td><td>企业知识、团队工具、问答记录</td><td>问答记录</td></tr>
+                <tr><td>飞书答疑</td><td>仅支持亚古兽</td><td>—</td><td>Hermes 派单</td><td>知识库、工具、问答记录</td><td>问答记录</td></tr>
                 <tr><td>飞书收录内容提取</td><td>仅支持亚古兽</td><td>—</td><td>Hermes 派单</td><td>被回复的飞书消息</td><td>待确认的收录，收录人确认后保存</td></tr>
               </tbody>
             </table>
-            <p className="v4-hint">飞书这两项由企业 Agent 负责，用哪家模型在亚古兽那边切换。</p>
+            <p className="v4-hint">飞书这两项由飞书里的 Agent 负责，用哪家模型在亚古兽那边切换。</p>
             <h3 className="v4-h3">对外开放</h3>
-            <p>拿到下面「Agent 密钥」的程序能搜全员可见的内容，能写问答和收录候选，能领取上面三项 AI 任务。停用密钥就关闭。</p>
+            <p>拿到下面「Agent 密钥」的程序能搜全员可见的内容，能写问答和收录候选，能领取上面四项 AI 任务。停用密钥就关闭。</p>
             <h3 className="v4-h3">数据对象</h3>
             <p>AI News 来自 AIHOT，GitHub 项目简介来自 GitHub Tidings、大多由 AI 写，平台只展示。</p>
           </>

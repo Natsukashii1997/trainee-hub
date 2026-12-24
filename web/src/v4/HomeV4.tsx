@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Marquee } from './Marquee';
 import { PixelField } from './PixelField';
 import { SearchPrompt } from './SearchPrompt';
+import { ICP_NUMBER, ICP_URL } from './site';
 import { TopNav } from './TopNav';
 import './v4.css';
 
@@ -46,10 +47,11 @@ export default function HomeV4({ account, onGo }: { account?: ReactNode; onGo?: 
         <span className="v4-space v4-space-mid" aria-hidden="true" />
       </div>
       <section className="v4-strip">
-        <p className="v4-strip-label">团队正在用的 Prompt 和 Skill</p>
+        <p className="v4-strip-label">大家正在用的 Prompt 和 Skill</p>
         <Marquee />
       </section>
       <span className="v4-space v4-space-bottom" aria-hidden="true" />
+      <a className="v4-icp" href={ICP_URL} target="_blank" rel="noreferrer">{ICP_NUMBER}</a>
     </div>
   );
 }

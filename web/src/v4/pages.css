@@ -837,3 +837,27 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 @media (prefers-reduced-motion: reduce) {
   .v4-flow-card, .v4-flow-body, .v4-flow-top, .v4-flow-wing, .v4-flow-dot, .v4-seg-thumb, .v4-mini-thumb, .v4-rank-line, .v4-rank-bar-fill { animation: none; transition: none; }
 }
+
+/* 知识库：正文、来源、AI 建议 */
+.v4-md { margin-top: 24px; max-width: 760px; font-size: 16px; line-height: 28px; color: var(--v4-fg); overflow-wrap: anywhere; }
+.v4-md > * + * { margin-top: 14px; }
+.v4-md h2 { margin-top: 32px; font-size: 20px; line-height: 28px; font-weight: 500; color: var(--v4-title); }
+.v4-md h3 { margin-top: 24px; font-size: 17px; line-height: 26px; font-weight: 500; color: var(--v4-title); }
+.v4-md > :first-child { margin-top: 0; }
+.v4-md p, .v4-md blockquote { white-space: pre-line; }
+.v4-md ul, .v4-sources { padding-left: 22px; list-style: disc; }
+.v4-md ol { padding-left: 24px; list-style: decimal; }
+.v4-md li + li, .v4-sources li + li { margin-top: 6px; }
+.v4-md strong { font-weight: 600; }
+.v4-md blockquote { margin-left: 0; margin-right: 0; padding: 10px 16px; border-radius: 10px; background: var(--v4-hover); color: var(--v4-fg-2); }
+.v4-md code { padding: 1px 6px; border-radius: 6px; background: var(--v4-hover); font-family: var(--v4-mono); font-size: 14px; }
+.v4-md pre { padding: 14px 16px; border-radius: 12px; background: var(--v4-hover); overflow-x: auto; }
+.v4-md pre code { padding: 0; background: none; line-height: 22px; }
+.v4-sources { margin-top: 8px; font-size: 15px; }
+.v4-source-list { margin-top: 12px; }
+.v4-source-list > li { padding: 16px 0; border-top: 1px solid var(--v4-line); }
+.v4-suggestion + .v4-suggestion { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--v4-line); }
+.v4-suggestion > .v4-row { margin-top: 16px; }
+.v4-suggestion summary { margin-top: 16px; cursor: pointer; color: var(--v4-blue); }
+/* 建议摆在浅蓝底的 AI 框里，代码和引用换成页面底色才看得出来 */
+.v4-suggestion .v4-md code, .v4-suggestion .v4-md pre, .v4-suggestion .v4-md blockquote { background: var(--v4-bg); }

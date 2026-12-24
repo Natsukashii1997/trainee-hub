@@ -62,10 +62,10 @@ const report = (codex = true, claude = false, over: Obj = {}) =>
 const PROMPT = { feature: 'prompt_vars', content: '分析 2026 年第三季度的经营，写给{{读者}}。' };
 const VARS = { variables: [{ text: '2026 年第三季度', name: '时间', multiline: false, required: true }] };
 
-test('没人改过时，默认执行方是 Claude，三个功能都跟随默认', async () => {
+test('没人改过时，默认执行方是 Claude，四个功能都跟随默认', async () => {
   const { body } = await call('admin', '/admin/ai');
   assert.equal(body.byDefault, 'claude');
-  assert.deepEqual(body.features.map((f: Obj) => f.id).sort(), ['classify', 'prompt_vars', 'skill_info']);
+  assert.deepEqual(body.features.map((f: Obj) => f.id).sort(), ['classify', 'prompt_vars', 'skill_info', 'wiki']);
   assert.ok(body.features.every((f: Obj) => f.executor === null && f.backup === null));
 });
 
