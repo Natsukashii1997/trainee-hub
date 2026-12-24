@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 export const SEARCH_HINT = '搜索 Prompt、Skill 或知识';
 /** 框里逐字打出来的提示：长度接近原站那句指令，框不显得空 */
-export const SEARCH_TYPED = '搜索团队的 Prompt、Skill 和知识，试试「周报」';
+export const SEARCH_TYPED = '搜索 Prompt、Skill 和知识，试试「周报」';
 /** 第一个字出现的时间和每个字的间隔（毫秒），照原站 0.5s 起、每字 42ms */
 const START_MS = 500;
 const CHAR_MS = 42;

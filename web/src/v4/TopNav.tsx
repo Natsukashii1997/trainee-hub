@@ -3,6 +3,7 @@
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { SITE_NAME } from './site';
 
 interface MenuItem { title: string; desc: string; to: string; icon: ReactNode }
 interface NavItem { label: string; to: string; menu?: MenuItem[] }
@@ -19,12 +20,12 @@ export const NAV: NavItem[] = [
     label: '分享', to: '/v4/share', menu: [
       { title: 'Prompt', desc: '复制就能用，也能填表生成。', to: '/v4/share?type=prompt', icon: ico('M5 7h14M5 12h9M5 17h6') },
       { title: 'Skill', desc: '下载即用的工作流程包。', to: '/v4/share?type=skill', icon: ico('M4 8l8-4 8 4-8 4-8-4zM4 8v8l8 4 8-4V8') },
-      { title: '上传资源', desc: '把好用的东西分享给全组。', to: '/v4/share/new', icon: ico('M12 16V5M7 10l5-5 5 5M5 19h14') },
+      { title: '上传资源', desc: '把好用的东西分享出来。', to: '/v4/share/new', icon: ico('M12 16V5M7 10l5-5 5 5M5 19h14') },
     ],
   },
   {
     label: '知识', to: '/v4/knowledge', menu: [
-      { title: '知识库', desc: '飞书知识库里的文档索引。', to: '/v4/knowledge', icon: ico('M5 4h10l4 4v12H5zM14 4v5h5') },
+      { title: '知识库', desc: '整理过、互相链接的笔记。', to: '/v4/knowledge', icon: ico('M5 4h10l4 4v12H5zM14 4v5h5') },
       { title: '问答记录', desc: '大家问过、答过的问题。', to: '/v4/knowledge/qa', icon: ico('M5 5h14v10H9l-4 4z') },
     ],
   },
@@ -73,7 +74,7 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
 
   return (
     <header className="v4-header">
-      <Link to="/v4" className="v4-logo" aria-label="TraineeOS 首页" />
+      <Link to="/v4" className="v4-logo" aria-label={`${SITE_NAME} 首页`} />
       <nav
         className="v4-nav"
         ref={navRef}

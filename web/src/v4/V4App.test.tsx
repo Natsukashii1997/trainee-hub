@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { type Capture, fileNameOf, type KnowledgeCard, packageProblem, type QaEntry, type ResourceDetail, type TagRow } from './api';
+import { type Capture, fileNameOf, type KnowledgeCard, type KnowledgePage, packageProblem, type QaEntry, type ResourceDetail, type TagRow, type WikiAuto, type WikiScan, type WikiSource } from './api';
 import { makeZip } from './skillFile';
 import V4App from './V4App';
 
@@ -43,7 +43,6 @@ function backend({ method, path, body }: Call): Reply {
   if (route === '/ai/tasks') return { status: 503, body: { error: 'AI 助手不在线。可以先自己填' } };
   if (route === '/tags') return { body: { tags: ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发'] } };
   if (route === '/admin/tags') return { body: { tags: [] } };
-  if (route === '/admin/knowledge') return { body: { configured: false, running: false, cards: 0, last: null } };
   if (route === '/resources') {
     const made = make({ ...(body as object), id: 'r9', status: 'draft', publishedAt: null, isOwner: true, canManage: true });
     store.push(made);
@@ -124,7 +123,7 @@ describe('登录', () => {
     me = null;
     sessionStorage.setItem('v4.return', '/v4/discover');
     open('/v4/login?login_error=wrong_tenant');
-    expect((await screen.findByRole('alert')).textContent).toBe('只有本公司的飞书成员能登录。');
+    expect((await screen.findByRole('alert')).textContent).toBe('这个飞书账号不在允许登录的范围里。');
     expect(where()).toBe('/v4?login_error=wrong_tenant');
     expect(sessionStorage.getItem('v4.return')).toBe('/v4/discover');
   });
@@ -588,7 +587,7 @@ describe('填表、帮到我了、Skill 自动读信息（issue #116）', () => 
     fireEvent.change(await screen.findByLabelText('心得（可不填）'), { target: { value: ' 省了半天 ' } });
     click('保存心得');
     expect(await screen.findByText('省了半天')).toBeTruthy();
-    expect(screen.getByText('本周帮助了 1 位同事，其中 1 位留了心得，累计 1 位。')).toBeTruthy();
+    expect(screen.getByText('本周帮助了 1 位朋友，其中 1 位留了心得，累计 1 位。')).toBeTruthy();
     click('帮到我了');
     await waitFor(() => expect(screen.queryByLabelText('心得（可不填）')).toBeNull());
     other.unmount();
@@ -791,9 +790,9 @@ describe('问答、搜索、管理（issue #119）', () => {
   test('搜索分三组；一组没有也说明', async () => {
     override = c => (c.path.startsWith('/search') ? { body: { knowledge: [], knowledgeTotal: 0, tools: [make()], toolTotal: 8, qa: [], qaTotal: 0 } } : undefined);
     open('/v4/search?q=周报');
-    expect(within(await screen.findByRole('region', { name: '团队工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
+    expect(within(await screen.findByRole('region', { name: '工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '历史问答' })).getByText('没有相关的问答。')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: '企业知识' })).getByText('没有相关的文档。')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: '知识库' })).getByText('没有相关的页面。')).toBeTruthy();
   });
 
   test('管理页：普通成员进不去；密钥只显示一次', async () => {
@@ -840,7 +839,7 @@ describe('我的资源', () => {
     open('/v4/me');
     const card = (await screen.findByRole('link', { name: '周报助手' })).closest('article')!;
     expect(within(card).getByText('草稿')).toBeTruthy();
-    expect(screen.getByText('你分享的资源本周帮助了 2 位同事，其中 1 位留了心得')).toBeTruthy();
+    expect(screen.getByText('你分享的资源本周帮助了 2 位朋友，其中 1 位留了心得')).toBeTruthy();
   });
 });
 
@@ -948,51 +947,184 @@ describe('翻页、标签管理、GitHub 项目（issue #123）', () => {
   });
 });
 
-describe('知识库（issue #127）', () => {
-  const card: KnowledgeCard = { id: 'n1', space: '员工手册', title: '请假流程', url: 'https://x.feishu.cn/wiki/n1', summary: '提前一天提交审批', topic: '入职', editedAt: '2026-12-20T02:00:00Z' };
-  const spaces = [{ id: 's1', name: '员工手册', count: 3, topics: [{ name: '入职', count: 2 }] }, { id: 's2', name: '产品资料', count: 1, topics: [] }];
-  const asked = () => decodeURIComponent(calls.filter(c => c.path.startsWith('/knowledge') && c.path !== '/knowledge/spaces').at(-1)!.path);
+describe('知识库', () => {
+  const at = '2026-12-20T02:00:00Z';
+  const card: KnowledgeCard = { id: 'p1', title: '怎样提问', summary: '先说目标', topic: '方法', status: 'published', updatedAt: at };
+  const page: KnowledgePage = {
+    ...card, version: 3, ai: null, links: { 给材料: 'p2' }, sources: [{ title: '公开文章', url: 'https://example.com/a' }], changes: [{ on: '2026-12-20', text: '价格从 2000 元改成 1000 元' }], merged: [],
+    content: '## 做法\n先说**目标**，见 [[给材料]] 和 [[没有的页]]。\n\n- 第一条\n- 第二条\n\n<img src=x onerror=alert(1)> [坏链接](javascript:alert(1)) [好链接](https://example.com/b)',
+  };
+  const asked = () => decodeURIComponent(calls.filter(c => c.path.startsWith('/knowledge') && c.path !== '/knowledge/topics').at(-1)!.path);
+  const wiki = (more: (c: Call) => Reply | undefined = () => undefined) => {
+    override = c => more(c) ?? (c.path === '/knowledge/topics' ? { body: { topics: [{ name: '方法', count: 1 }] } }
+      : c.path === '/knowledge/pages/p1' ? { body: { page } }
+        : c.path === '/knowledge/scan' ? { body: scan() }
+        : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
+  };
 
-  test('按空间、主题、关键词看；点卡片去飞书；换空间时清掉主题', async () => {
-    override = c => (c.path === '/knowledge/spaces' ? { body: { spaces } } : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
+  test('按主题和关键词看，点开是站内的页面；普通成员没有更新记录和草稿', async () => {
+    wiki();
     open('/v4/knowledge');
-    const link = await screen.findByRole('link', { name: '请假流程' });
-    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://x.feishu.cn/wiki/n1', '_blank']);
-    expect(screen.queryByLabelText('主题')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: '员工手册' }));
-    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '入职' } });
-    type('搜索知识库', ' 请假 ');
+    expect((await screen.findByRole('link', { name: '怎样提问' })).getAttribute('href')).toBe('/v4/knowledge/p1');
+    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '方法' } });
+    type('搜索知识库', ' 目标 ');
     fireEvent.submit(screen.getByRole('search'));
-    await waitFor(() => expect(asked()).toBe('/knowledge?q=请假&space=s1&topic=入职'));
-    click('产品资料');
-    await waitFor(() => expect(asked()).toBe('/knowledge?q=请假&space=s2'));
+    await waitFor(() => expect(asked()).toBe('/knowledge?q=目标&topic=方法'));
+    expect(screen.queryByRole('link', { name: '更新记录' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '草稿' })).toBeNull();
   });
 
-  test('只有一个空间：不用选空间，直接按主题看', async () => {
-    override = c => (c.path === '/knowledge/spaces' ? { body: { spaces: spaces.slice(0, 1) } } : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
-    open('/v4/knowledge');
-    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '入职' } });
-    await waitFor(() => expect(asked()).toBe('/knowledge?topic=入职'));
-    expect(screen.queryByRole('button', { name: '全部空间' })).toBeNull();
+  test('页面：标题互链、列表照样显示；没有的页只留文字；夹带的标签和脚本链接不生效', async () => {
+    wiki();
+    const { container } = open('/v4/knowledge/p1');
+    expect((await screen.findByRole('link', { name: '给材料' })).getAttribute('href')).toBe('/v4/knowledge/p2');
+    expect(screen.queryByRole('link', { name: '没有的页' })).toBeNull();
+    expect(container.querySelectorAll('.v4-md li').length).toBe(2);
+    expect(container.querySelector('.v4-md img')).toBeNull();
+    expect(screen.queryByRole('link', { name: '坏链接' })).toBeNull();
+    expect(screen.getByRole('link', { name: '好链接' }).getAttribute('href')).toBe('https://example.com/b');
+    expect(within(screen.getByRole('region', { name: '最近变化' })).getByText('2026.12.20 周日 价格从 2000 元改成 1000 元')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '公开文章' }).getAttribute('href')).toBe('https://example.com/a');
+    expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
   });
 
-  test('管理页：说清为什么没有文档；同步时按钮不能点，跑完自动更新', async () => {
+  const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, failed: 0, stuck: [], restUntil: null, problem: '', log: [], ...over });
+  const scan = (over: Partial<WikiScan> = {}): WikiScan => ({ configured: true, running: false, last: { finishedAt: at, ok: true, message: '飞书应用没开读电子表格的权限，这 1 篇没收：通讯名录', docs: 146, changed: 3 }, ...over });
+  const source = (over: Partial<WikiSource> = {}): WikiSource => ({ id: 's1', title: '产品SKU标准档案', url: 'https://x.feishu.cn/wiki/a', place: '04｜产品与服务体系', size: 12, editedAt: at, status: 'waiting', note: '', fromQa: false, pages: [], ...over });
+
+  test('更新记录：写明上次扫了多少、哪些没读到；能马上扫一遍，扫的时候按钮不能点，扫完自动更新；来源列出飞书文档和用在哪几页，没有手动加内容的地方', async () => {
     me = ZHOU;
-    const last = { finishedAt: '2026-12-21T02:30:00Z', ok: false, message: '飞书应用还没被加进这个知识库' };
-    let state = { configured: true, running: false, cards: 0, last };
-    override = c => {
-      if (c.path === '/admin/usage') return { body: { members: 1, weeks: [] } };
-      if (c.path === '/admin/agent-keys') return { body: { keys: [] } };
-      if (c.path === '/admin/knowledge/sync') state = { ...state, running: true };
-      return c.path.startsWith('/admin/knowledge') ? { body: state } : undefined;
-    };
-    open('/v4/admin');
-    expect(await screen.findByText('飞书应用还没被加进这个知识库')).toBeTruthy();
-    click('立即同步');
-    expect(await screen.findByText('正在同步…')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '立即同步' }).hasAttribute('disabled')).toBe(true);
-    state = { configured: true, running: false, cards: 12, last: { ...last, ok: true, message: '' } };
-    expect(await screen.findByText(/同步完成，现有 12 篇/)).toBeTruthy();
+    let running = false;
+    let ended: WikiScan['last'] = null;
+    wiki(c => {
+      if (c.path === '/knowledge/scan') { running ||= c.method === 'POST'; return { status: c.method === 'POST' ? 202 : 200, body: scan({ running, ...(ended && { last: ended }) }) }; }
+      if (c.path === '/knowledge/sources') return { body: { sources: [source(), source({ id: 's2', title: '怎样提问？', url: '', status: 'done', fromQa: true, pages: [{ id: 'p1', title: '怎样提问' }] })] } };
+      return c.path === '/knowledge/auto' ? { body: auto({ waiting: 1 }) } : undefined;
+    });
+    open('/v4/knowledge/updates');
+    expect(await screen.findByText('上次 12.20 10:00，看了 146 篇，3 篇有变化。')).toBeTruthy();
+    expect(screen.getByText('飞书应用没开读电子表格的权限，这 1 篇没收：通讯名录')).toBeTruthy();
+    expect(screen.getByText('排队中，1 段内容等着整理。')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    const list = within(screen.getByRole('region', { name: '来源' }));
+    expect(list.getByRole('link', { name: '产品SKU标准档案' }).getAttribute('href')).toBe('https://x.feishu.cn/wiki/a');
+    expect(list.getByText('排队中 · 04｜产品与服务体系 · 12.20 10:00 修改 · 12 字')).toBeTruthy();
+    expect(list.getByText(/^已整理 · 来自问答记录 · /)).toBeTruthy();
+    expect(list.getByRole('link', { name: '怎样提问' }).getAttribute('href')).toBe('/v4/knowledge/p1');
+    click('现在扫一遍');
+    expect(await screen.findByText('正在扫，要几分钟。')).toBeTruthy();
+    expect(sent('POST', '/knowledge/scan').length).toBe(1);
+    expect((screen.getByRole('button', { name: '现在扫一遍' }) as HTMLButtonElement).disabled).toBe(true);
+    // 扫完不用刷新页面，自己更新。页面 5 秒看一次，多等一会儿
+    running = false;
+    ended = { finishedAt: '2026-12-24T07:00:00Z', ok: true, message: '', docs: 147, changed: 0 };
+    expect(await screen.findByText('上次 12.24 15:00，看了 147 篇，没有变化。', {}, { timeout: 15_000 })).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('button', { name: '现在扫一遍' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  test.each([
+    [{ configured: false, last: null }, '服务端没配飞书应用或知识库编号，扫不了。'],
+    [{ last: null }, '还没扫过。'],
+    [{ last: { finishedAt: at, ok: false, message: '飞书应用没有权限读这个知识库', docs: 0, changed: 0 } }, '上次 12.20 10:00 没扫成：飞书应用没有权限读这个知识库。一小时后再试。'],
+    [{ last: { finishedAt: at, ok: true, message: '', docs: 146, changed: 0 } }, '上次 12.20 10:00，看了 146 篇，没有变化。'],
+  ])('扫描的几种情况都说明白 %#', async (over, words) => {
+    me = ZHOU;
+    wiki(c => (c.path === '/knowledge/scan' ? { body: scan(over) } : c.path === '/knowledge/sources' ? { body: { sources: [] } } : c.path === '/knowledge/auto' ? { body: auto() } : undefined));
+    open('/v4/knowledge/updates');
+    expect(await screen.findByText(words)).toBeTruthy();
+  });
+
+  test('自动整理：看得到 AI 改了什么、为什么；能退回上一版、暂停；没整理成的能再试', async () => {
+    me = ZHOU;
+    let paused = false;
+    wiki(c => {
+      if (c.path === '/knowledge/sources') return { body: { sources: [source({ status: 'failed', note: '额度用完了' })] } };
+      if (c.path === '/knowledge/auto') {
+        if (c.method === 'PUT') paused = c.body.paused === true;
+        return { body: auto({ paused, toCheck: 2, failed: 1, stuck: [{ id: 'p5', title: '太长的一页', note: 'Claude 返回的内容不合格式' }], problem: 'AI 助手不在线', log: [
+          { pageId: 'p1', version: 3, title: '怎样提问', action: 'edit', why: '补了一条', at, by: null, canUndo: true, into: null },
+          { pageId: 'p9', version: 2, title: '如何提问', action: 'merge', why: '讲的是同一件事', at, by: null, canUndo: false, into: '怎样提问' }] }) };
+      }
+      return c.method === 'POST' ? { body: { ok: true, versions: [] } } : undefined;
+    });
+    open('/v4/knowledge/updates');
+    expect(await screen.findByText('AI 助手不在线，恢复后会接着做：2 页等着自查。1 段内容没整理成，在下面点「再试一次」。')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toContain('返回的内容不合格式');
+    expect(screen.getByText(/^AI · .* · 补了一条$/)).toBeTruthy();
+    expect(screen.getByText(/并进「怎样提问」/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '退回「如何提问」的上一版' })).toBeNull();
+    click('退回「怎样提问」的上一版');
+    await waitFor(() => expect(sent('POST', '/knowledge/pages/p1/versions').map(c => c.body)).toEqual([{ version: 2, current: 3 }]));
+    expect(screen.getByText('额度用完了')).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('button', { name: '再试一次「产品SKU标准档案」' }) as HTMLButtonElement).disabled).toBe(false));
+    click('再试一次「产品SKU标准档案」');
+    await waitFor(() => expect(sent('POST', '/knowledge/sources/s1/retry').length).toBe(1));
+    await waitFor(() => expect((screen.getByRole('button', { name: '暂停' }) as HTMLButtonElement).disabled).toBe(false));
+    click('暂停');
+    expect(await screen.findByText(/^已暂停，2 页等着自查。/)).toBeTruthy();
+    expect(sent('PUT', '/knowledge/auto').map(c => c.body)).toEqual([{ paused: true }]);
+    expect(screen.getByRole('button', { name: '继续' })).toBeTruthy();
+  });
+
+  test('歇着的时候写明歇到几点', async () => {
+    me = ZHOU;
+    wiki(c => (c.path === '/knowledge/sources' ? { body: { sources: [source()] } } : c.path === '/knowledge/auto' ? { body: auto({ waiting: 1, restUntil: '2026-12-24T07:30:00Z' }) } : undefined));
+    open('/v4/knowledge/updates');
+    expect(await screen.findByText('连着三次没做成，歇到 12.24 15:30 再接着做：1 段内容等着整理。')).toBeTruthy();
+  });
+
+  test('历史版本只给管理者，能恢复；并掉的页面自动转到留下的那一页', async () => {
+    wiki(c => (c.path === '/knowledge/pages/old' ? { body: { page } }
+      : c.path === '/knowledge/pages/p1/versions' ? { body: { versions: [{ version: 3, title: '怎样提问', action: 'edit', why: '', at, by: null, current: true }, { version: 2, title: '怎样提问', action: 'create', why: '', at, by: '周宁', current: false }] } } : undefined));
+    open('/v4/knowledge/old');
+    await waitFor(() => expect(where()).toBe('/v4/knowledge/p1'));
+    await screen.findByRole('heading', { name: '怎样提问' });
+    expect(screen.queryByRole('button', { name: '历史版本' })).toBeNull();
+    cleanup();
+    me = ZHOU;
+    open('/v4/knowledge/p1');
+    fireEvent.click(await screen.findByRole('button', { name: '历史版本' }));
+    fireEvent.click(await screen.findByRole('button', { name: '恢复到第 2 版' }));
+    expect(screen.queryByRole('button', { name: '恢复到第 3 版' })).toBeNull();
+    await waitFor(() => expect(sent('POST', '/knowledge/pages/p1/versions').map(c => c.body)).toEqual([{ version: 2, current: 3 }]));
+  });
+
+  test('并进来的页面：管理者能在留下的那一页把它恢复成单独一页', async () => {
+    me = ZHOU;
+    wiki(c => (c.path === '/knowledge/pages/p1' ? { body: { page: { ...page, merged: [{ id: 'p9', title: '如何提问', version: 2 }] } } } : c.method === 'POST' ? { body: { versions: [] } } : undefined));
+    open('/v4/knowledge/p1');
+    fireEvent.click(await screen.findByRole('button', { name: '恢复成单独一页「如何提问」' }));
+    await waitFor(() => expect(sent('POST', '/knowledge/pages/p9/versions').map(c => c.body)).toEqual([{ version: 2, current: 2 }]));
+  });
+
+  test('编辑：输入框里回车不会发布；点了按钮才存，带着版本号', async () => {
+    me = ZHOU;
+    wiki();
+    open('/v4/knowledge/p1/edit');
+    fireEvent.submit((await screen.findByLabelText('标题')).closest('form')!);
+    expect(sent('PUT', '/knowledge/pages/p1')).toEqual([]);
+    type('标题', '新标题');
+    click('撤回成草稿');
+    await waitFor(() => expect(sent('PUT', '/knowledge/pages/p1').map(c => c.body)).toEqual([
+      { title: '新标题', topic: '方法', summary: '先说目标', content: page.content, publish: false, version: 3 }]));
+    await waitFor(() => expect(where()).toBe('/v4/knowledge/p1'));
+  });
+
+  test('自己写一页：不经过 AI 也能新建', async () => {
+    me = ZHOU;
+    wiki(c => (c.path === '/knowledge/pages' ? { status: 201, body: { page } } : undefined));
+    open('/v4/knowledge/new');
+    fireEvent.change(await screen.findByLabelText('标题'), { target: { value: '手写的' } });
+    type(/^正文/, '内容');
+    click('发布');
+    await waitFor(() => expect(sent('POST', '/knowledge/pages').map(c => c.body)).toEqual([{ title: '手写的', topic: '', summary: '', content: '内容', publish: true }]));
+  });
+
+  test('普通成员打开写入的地址，只看到说明', async () => {
+    wiki();
+    open('/v4/knowledge/updates');
+    expect(await screen.findByText('只有管理者能改知识库。')).toBeTruthy();
+    expect(sent('GET', '/knowledge/sources')).toEqual([]);
   });
 });
 

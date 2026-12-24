@@ -12,7 +12,7 @@ const REASONS: Record<string, string> = {
   bad_state: '登录链接过期了，或不是在这个浏览器里发起的，请重新登录。',
   no_access: '飞书应用没对你开放，请联系管理员。',
   feishu_failed: '飞书那边没有返回登录信息，请稍后再试。',
-  wrong_tenant: '只有本公司的飞书成员能登录。',
+  wrong_tenant: '这个飞书账号不在允许登录的范围里。',
   disabled: '你的账号已停用，请联系管理员。',
 };
 

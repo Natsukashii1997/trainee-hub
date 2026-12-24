@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import HomeV4 from './HomeV4';
+import { ICP_NUMBER } from './site';
 import { createDustField, DUST_INTENSITY, MAX_PARTICLES, pushDustPointer, resetDustPointer, stepDust } from './cursorDust';
 import { barsOf, CELL, createField, GROUPS, litShare, seeded, step, tierFor, TIERS } from './pixelSim';
 
@@ -41,7 +42,10 @@ describe('v4 首页', () => {
     expect(screen.getByRole('link', { name: '逛逛分享' }).getAttribute('href')).toBe('/v4/share');
     expect(screen.getByRole('link', { name: '上传一个' }).getAttribute('href')).toBe('/v4/share/new');
     expect(screen.getByRole('search').querySelector('input')).toBe(screen.getByLabelText('搜索 Prompt、Skill 或知识'));
-    expect(screen.getByText('团队正在用的 Prompt 和 Skill')).toBeTruthy();
+    expect(screen.getByText('大家正在用的 Prompt 和 Skill')).toBeTruthy();
+    // 备案要求：首页底部放备案号，链到工信部
+    const icp = screen.getByRole('link', { name: ICP_NUMBER });
+    expect([ICP_NUMBER, icp.getAttribute('href')]).toEqual(['苏ICP备2026107202号-1', 'https://beian.miit.gov.cn/']);
   });
 
   test('滚动带的内容复制了一份接在后面，复制的那份读屏和键盘都跳过', () => {

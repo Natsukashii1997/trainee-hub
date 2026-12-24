@@ -98,14 +98,14 @@ describe('工具', () => {
     }
     assert.equal((await use(mcp, 'record_feedback', { useful: true, _caller: caller('om_9') })).text, '找不到他最近记录的问答，没有记');
     assert.deepEqual(await use(mcp, 'record_answer', { question: '问', _caller: caller('om_stale') }), { error: true, text: '处理的时候这里又来了新消息' });
-    assert.equal((await use(mcp, 'record_answer', { question: ' ', _caller: caller('om_9') })).text, '管培生平台没接受（400）：提问不能为空');
+    assert.equal((await use(mcp, 'record_answer', { question: ' ', _caller: caller('om_9') })).text, '平台没接受（400）：提问不能为空');
     assert.match((await use(createMcp({ base, key: 'x', im }), 'search', { query: '退费' })).text, /401/);
-    assert.equal((await use(createMcp({ base: 'http://127.0.0.1:1', key, im }), 'search', { query: '退费' })).text, '连不上管培生平台');
+    assert.equal((await use(createMcp({ base: 'http://127.0.0.1:1', key, im }), 'search', { query: '退费' })).text, '连不上平台');
     assert.deepEqual(await rows(), before);
   });
 
   test('搜索：三组都有，工具给完整网址；没上架的搜不到，连生成密钥的人自己的草稿也搜不到', async () => {
-    await pool.query(`insert into knowledge_card (node_token, space_id, space_name, title, url, summary, topic, kind) values ('n1', 's', '知识库', '补考护航指南', 'https://x.feishu.cn/wiki/n1', '面向补考学生', '产品', 'docx')`);
+    await pool.query(`insert into wiki_page (id, title, topic, summary, content, status) values ('p1', '补考指南', '产品', '面向补考学生', '正文', 'published'), ('p2', '补考草稿页', '产品', '', '正文', 'draft')`);
     const make = (title: string) => createResource(pool, admin, 'prompt', { title, summary: '写补考提醒', tags: [], original: false }, { content: '正文', exampleInput: '', exampleOutput: '样例', changelog: '', package: null });
     const shown = await make('补考提醒话术');
     await changeStatus(pool, admin, shown.id, 'publish');
@@ -113,7 +113,7 @@ describe('工具', () => {
     const mcp = createMcp({ base, key, im });
     await use(mcp, 'record_answer', { question: '补考怎么报名？', answer: '找班主任', _caller: caller('om_5') });
     const found = JSON.parse((await use(mcp, 'search', { query: '补考' })).text);
-    assert.deepEqual(found.knowledge, [{ title: '补考护航指南', summary: '面向补考学生', topic: '产品', url: 'https://x.feishu.cn/wiki/n1' }]);
+    assert.deepEqual(found.knowledge, [{ title: '补考指南', summary: '面向补考学生', topic: '产品', content: '正文', url: `${base}/v4/knowledge/p1` }]);
     assert.deepEqual(found.tools, [{ type: 'prompt', title: '补考提醒话术', summary: '写补考提醒', author: '管理者', url: `${base}/v4/share/${shown.id}` }]);
     assert.deepEqual([found.qa.length, found.qa[0].answer, found.toolTotal], [1, '找班主任', 1]);
     assert.ok(!JSON.stringify(found).includes('on_xu'));

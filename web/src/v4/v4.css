@@ -48,7 +48,7 @@
 /* ---------- 一屏布局：上下留白按窗口高度伸缩 ----------
    固定部分（顶栏、主视觉、搜索框、滚动带）共 459px；四段留白按原站 145 : 86 : 86 : 84 分剩下的高度，
    前三段到原站数值就不再变大。900 高时各元素位置和原站去掉通告条后一致，再矮就等比收紧，始终不用往下滑。 */
-.v4-screen { height: 100vh; min-height: 600px; display: flex; flex-direction: column; overflow: hidden; }
+.v4-screen { position: relative; height: 100vh; min-height: 600px; display: flex; flex-direction: column; overflow: hidden; }
 .v4-stage { position: relative; flex: 317 1 auto; max-height: 684px; display: flex; flex-direction: column; isolation: isolate; }
 .v4-space { display: block; flex-basis: 0; }
 .v4-space-top { flex-grow: 145; max-height: 145px; }
@@ -176,3 +176,7 @@
   .v4-btn:active { scale: 1; }
   .v4-dust { display: none; }
 }
+
+/* 首页底部中间的备案号：贴在底部留白里，不占位置，上面的元素不挪 */
+.v4-icp { position: absolute; bottom: 8px; left: 50%; translate: -50% 0; font-size: 12px; line-height: 16px; color: var(--v4-muted); white-space: nowrap; }
+.v4-icp:hover { color: var(--v4-blue); }

@@ -157,7 +157,7 @@ export const fetchResources = (filter: { type: string; tag: string; q: string; f
   json<{ resources: ResourceSummary[]; total: number; favorites: number }>(`/resources${query({ ...filter, offset })}`).then(r => ({ rows: r.resources, total: r.total, favorites: r.favorites }));
 /** 用途标签（PRD v4.0 第 2、6 节），管理者在管理页改 */
 export const fetchTags = () => json<{ tags: string[] }>('/tags').then(r => r.tags);
-/** 我上传的，外加它们本周帮到几位同事 */
+/** 我上传的，外加它们本周帮到几位朋友 */
 export const fetchMine = () => json<{ resources: ResourceSummary[]; helped: Help['week'] }>('/resources/mine');
 /** 别人从飞书收录、署我名字的 */
 export const fetchAuthored = () => list('/me/authored');
@@ -203,23 +203,54 @@ export interface QaEntry {
 export const fetchQa = (q: string, filter: string, offset: number): Promise<Page<QaEntry>> =>
   json<{ entries: QaEntry[]; total: number }>(`/qa${query({ q, filter, offset })}`).then(r => ({ rows: r.entries, total: r.total }));
 export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
-/** 飞书知识库里一篇文档的卡片，正文在飞书 */
-export interface KnowledgeCard { id: string; space: string; title: string; url: string; summary: string; topic: string; editedAt: string | null }
-export interface KnowledgeSpace { id: string; name: string; count: number; topics: { name: string; count: number }[] }
-export const fetchKnowledge = (filter: { q: string; space: string; topic: string }, offset: number): Promise<Page<KnowledgeCard>> =>
-  json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
-export const fetchKnowledgeSpaces = () => json<{ spaces: KnowledgeSpace[] }>('/knowledge/spaces').then(r => r.spaces);
-/** last：最近一次同步的结果 */
-export interface KnowledgeState {
-  configured: boolean; running: boolean; cards: number;
-  last: { finishedAt: string; ok: boolean; message: string } | null;
+/** 知识库的一页（列表里的样子） */
+export interface KnowledgeCard { id: string; title: string; summary: string; topic: string; status: 'draft' | 'published'; updatedAt: string }
+export interface KnowledgePage extends KnowledgeCard {
+  content: string; version: number; ai: AiTrace | null;
+  /** 正文里的 [[标题]] 对应哪一页 */
+  links: Record<string, string>;
+  /** 编号只给管理者 */
+  sources: { id?: string; title: string; url: string }[];
+  /** 依据变了、页面跟着改了什么，最新的在前；on 是依据改动的日期 */
+  changes: { on: string; text: string }[];
+  /** 并进这一页的页面，只给管理者 */
+  merged: { id: string; title: string; version: number }[];
 }
-export const fetchKnowledgeState = () => json<KnowledgeState>('/admin/knowledge');
-export const syncKnowledge = () => json<KnowledgeState>('/admin/knowledge/sync', 'POST', {});
+export interface PageInput { title: string; topic: string; summary: string; content: string; publish: boolean; version?: number }
+export interface WikiSource {
+  id: string; title: string; url: string; /** 在飞书知识库的哪个目录下 */ place: string; size: number; /** 飞书里最后修改的时间；问答是收进来的时间 */ editedAt: string;
+  /** 自动整理到哪一步；note 写没做成的原因或没写进去的说明 */
+  status: 'waiting' | 'running' | 'done' | 'failed'; note: string;
+  /** 从问答记录来的 */
+  fromQa: boolean;
+  pages: { id: string; title: string }[];
+}
+export type WikiAction = 'create' | 'edit' | 'merge' | 'restore';
+/** by 为空是 AI 存的 */
+export interface WikiVersion { version: number; title: string; action: WikiAction; why: string; at: string; by: string | null }
+/** 自动整理的进度；problem 不为空是 AI 现在用不了；log 是最近 20 次变动，into 是并进了哪一页 */
+export interface WikiAuto { paused: boolean; waiting: number; running: boolean; toCheck: number; failed: number; problem: string; /** 自查没做成的页面 */ stuck: { id: string; title: string; note: string }[]; /** 连着三次没做成，歇到什么时候 */ restUntil: string | null; log: (WikiVersion & { pageId: string; canUndo: boolean; into: string | null })[] }
+export const fetchKnowledge = (filter: { q: string; topic: string; status: string }, offset: number): Promise<Page<KnowledgeCard>> =>
+  json<{ cards: KnowledgeCard[]; total: number }>(`/knowledge${query({ ...filter, offset })}`).then(r => ({ rows: r.cards, total: r.total }));
+export const fetchTopics = () => json<{ topics: { name: string; count: number }[] }>('/knowledge/topics').then(r => r.topics);
+export const fetchKnowledgePage = (id: string) => json<{ page: KnowledgePage }>(`/knowledge/pages/${id}`).then(r => r.page);
+export const savePage = (id: string | null, input: PageInput) =>
+  json<{ page: KnowledgePage }>(id ? `/knowledge/pages/${id}` : '/knowledge/pages', id ? 'PUT' : 'POST', input).then(r => r.page);
+export const fetchWikiSources = () => json<{ sources: WikiSource[] }>('/knowledge/sources').then(r => r.sources);
+/** 每晚扫飞书知识库：last 是上次的结果，message 写哪些没读到或为什么没扫成 */
+export interface WikiScan { configured: boolean; running: boolean; last: { finishedAt: string; ok: boolean; message: string; docs: number; changed: number } | null }
+export const fetchWikiScan = () => json<WikiScan>('/knowledge/scan');
+export const startWikiScan = () => json<WikiScan>('/knowledge/scan', 'POST', {});
+export const retryWikiSource = (id: string) => json<{ ok: true }>(`/knowledge/sources/${id}/retry`, 'POST', {});
+export const fetchWikiAuto = () => json<WikiAuto>('/knowledge/auto');
+export const pauseWiki = (paused: boolean) => json<WikiAuto>('/knowledge/auto', 'PUT', { paused });
+export const fetchVersions = (id: string) => json<{ versions: (WikiVersion & { current: boolean })[] }>(`/knowledge/pages/${id}/versions`).then(r => r.versions);
+/** current 是页面上看到的现在这一版，中间又被改过就不恢复 */
+export const restoreVersion = (id: string, version: number, current: number) => json<{ versions: unknown[] }>(`/knowledge/pages/${id}/versions`, 'POST', { version, current });
 export const searchAll = (q: string) => json<{ knowledge: KnowledgeCard[]; knowledgeTotal: number; tools: ResourceSummary[]; toolTotal: number; qa: QaEntry[]; qaTotal: number }>(`/search?${new URLSearchParams({ q })}`);
 
 export type Destination = 'favorite' | 'share' | 'faq' | 'experience';
-export const DESTINATION_TEXT: Record<Destination, string> = { favorite: '收藏到我的工具箱', share: '提交为团队分享', faq: '收为常见问题', experience: '标记为有价值的经验' };
+export const DESTINATION_TEXT: Record<Destination, string> = { favorite: '收藏到我的工具箱', share: '提交为公开分享', faq: '收为常见问题', experience: '标记为有价值的经验' };
 /** 待确认的飞书收录；target：说的就是平台上这个资源 */
 export interface Capture {
   id: string; agent: string; model: string; messageUrl: string; authorName: string; destination: Destination; title: string; summary: string; content: string;
@@ -247,7 +278,7 @@ export const createAgentKey = (name: string, purpose: KeyPurpose) => json<{ toke
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
 
 export type Executor = 'claude' | 'codex';
-export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify';
+export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify' | 'wiki';
 export const EXECUTOR_TEXT: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
 /** AI 产出的留痕：wanted 是原定执行方，转交给备用时 handover 写原因 */
 export interface AiTrace { executor: Executor; model: string; at: string; wanted: Executor; handover: string }

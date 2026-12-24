@@ -46,10 +46,10 @@ async function searchForAgent(pool: pg.Pool, url: URL, owner: string) {
   if (!words.length) throw bad('搜索词不能为空');
   const me: Member = { id: owner, name: '', avatarUrl: null, isAdmin: false };
   const [knowledge, tools, qa] = await Promise.all([
-    listKnowledge(pool, { words, limit: 8 }), listPublished(pool, me, { words, limit: 5 }), listQa(pool, { words, limit: 5 }),
+    listKnowledge(pool, { words, limit: 8, excerpt: 2000 }), listPublished(pool, me, { words, limit: 5 }), listQa(pool, { words, limit: 5 }),
   ]);
   return {
-    knowledge: knowledge.cards.map(k => ({ title: k.title, summary: k.summary, topic: k.topic, url: k.url })), knowledgeTotal: knowledge.total,
+    knowledge: knowledge.cards.map(k => ({ title: k.title, summary: k.summary, topic: k.topic, content: k.content, path: `/v4/knowledge/${k.id}` })), knowledgeTotal: knowledge.total,
     tools: tools.resources.map(r => ({ type: r.type, title: r.title, summary: r.summary, author: r.authorName, path: `/v4/share/${r.id}` })), toolTotal: tools.total,
     qa: qa.entries.map(e => ({ question: e.question, answer: e.answer.slice(0, 1000), resolution: e.resolution?.text ?? '', feedback: e.feedback, sources: e.sources, askedAt: e.askedAt })), qaTotal: qa.total,
   };

@@ -13,7 +13,7 @@ const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 export const TOOLS = [
   {
     name: 'search',
-    description: '搜管培生平台：企业知识（飞书知识库文档）、团队工具（Prompt、Skill）、历史问答。回答公司业务、流程、工具类问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。摘要只有一句，要引用具体内容先打开原文读。',
+    description: '搜平台：知识库页面、工具（Prompt、Skill）、历史问答。回答问题前先搜。所有词都要命中，所以用 1–3 个关键词、空格分开，不要整句；没结果就换词或减词再搜。知识库页面给标题、摘要和正文开头（最多 2000 字，字段 content），按正文答并附上网址；正文没写到的不要编。',
     inputSchema: { type: 'object', properties: { query: { type: 'string', description: '关键词，如「补考 退费」' } }, required: ['query'] },
   },
   {
@@ -64,10 +64,10 @@ export function createApi({ base, key, get = fetch }: Pick<McpOptions, 'base' | 
         method, headers: { authorization: `Bearer ${key}`, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15_000),
       });
     } catch {
-      throw new Error('连不上管培生平台');
+      throw new Error('连不上平台');
     }
     const data = obj(await res.json().catch(() => null));
-    if (!res.ok) throw Object.assign(new Error(`管培生平台没接受（${res.status}）：${str(data.error) || '没有说明原因'}`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(`平台没接受（${res.status}）：${str(data.error) || '没有说明原因'}`), { status: res.status });
     return data;
   }
   return { root, api };
@@ -90,8 +90,8 @@ export function createMcp({ base, key, get, now = () => new Date(), im }: McpOpt
   const run: Record<string, (args: Obj) => Promise<unknown>> = {
     async search(args) {
       const found = await api('GET', `/search?${new URLSearchParams({ q: str(args.query) })}`);
-      const tools = (Array.isArray(found.tools) ? found.tools : []).map(obj).map(({ path, ...t }) => ({ ...t, url: root + str(path) }));
-      return { ...found, tools };
+      const linked = (list: unknown) => (Array.isArray(list) ? list : []).map(obj).map(({ path, ...t }) => ({ ...t, url: root + str(path) }));
+      return { ...found, knowledge: linked(found.knowledge), tools: linked(found.tools) };
     },
     async record_answer(args) {
       const c = callerOf(args);
