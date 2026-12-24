@@ -2,7 +2,7 @@
 import { credentialsOf, loadConfig } from './config.ts';
 import { createCoachIm } from './im.ts';
 import { type Index, loadIndex, openKb, saveIndex, sync } from './kb.ts';
-import { flush, postTo, remind } from './platform.ts';
+import { catchUp, postTo } from './platform.ts';
 import { ccHistory, collect } from './record.ts';
 import { openStore } from './store.ts';
 
@@ -16,15 +16,13 @@ try {
 const started = Date.now();
 const log = (more: object) => console.log(JSON.stringify({ at: new Date().toISOString(), ...more }));
 
-// 进程中途退出没收到的问答、没发给网站的，在这里补上。放在前面：知识库更新失败也不耽误它
+// 放在前面：知识库更新失败也不耽误问答补进网站
 const store = openStore(home);
-if (old) collect(store, ccHistory(config), () => old, Boolean(config.platform));
-if (config.platform) {
-  await flush(store, postTo(config.platform));
-  const im = createCoachIm(credentialsOf(config), () => '');
-  await remind(store, (text, key) => im.send(config.ownerChat, text, key)).catch((e: Error) => log({ remind: e.message }));
-  log(store.backlog());
-}
+const im = createCoachIm(credentialsOf(config), () => ({ ids: [], text: '' }));
+log(await catchUp({
+  store, collect: () => { if (old) collect(store, ccHistory(config), () => old, Boolean(config.platform)); },
+  post: config.platform && postTo(config.platform), tell: (text, key) => im.send(config.ownerChat, text, key),
+}));
 
 const index = await sync({ ...config, ...openKb(credentialsOf(config)), old });
 saveIndex(home, index);

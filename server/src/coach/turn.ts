@@ -1,51 +1,36 @@
-// 这一轮是哪条飞书消息触发的（issue #160 的后续）。CC Connect 只告诉执行端是哪个会话、谁在问，不给消息编号，
-// 但它的日志（INFO 级）每收到一条消息都写编号，排队和轮到时也各写一行，顺着走一遍就知道正在答的是哪条。
-// 按编号认，话题里的消息也认得准；只查「他最近发的一条」会漏掉话题里的，认到别的消息上。
+// 这一轮是哪条飞书消息触发的（issue #164）。CC Connect 只告诉执行端是哪个会话、谁在问，不给消息编号；
+// 但它的日志（INFO 级）每收到一条都写编号，话题里的也写。这里挑出可能的几条，再由 im.ts 取回来和这一问的原文比对，对得上才认。
+// 只看先后不够：答题时又来的消息、命令、撤回的、排队的都会混进来。
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CoachConfig } from './config.ts';
-import type { Caller } from './im.ts';
+import type { Asked, Caller } from './im.ts';
 import type { History } from './record.ts';
 
 /** 日志只看最后这么多，够装下几千条消息 */
 const TAIL = 1_000_000;
+/** CC Connect 最多排 5 条，再宽一点；等得再久也不过几分钟 */
+const MOST = 10;
+const WAIT = 600_000;
 
-/** 按 CC Connect 1.5.5 的写法（core/engine.go）：正忙时来的消息排队，先来先答；remaining_queue 是取走一条之后还剩几条 */
-export function currentMessage(log: string, key: string): { id: string; at: number } {
-  let now = { id: '', at: NaN };
-  let before = now;
-  let queue: string[] = [];
-  for (const line of log.split('\n')) {
-    const [, time, event] = /^time=(\S+) level=INFO msg="([^"]*)"/.exec(line) ?? [];
-    const field = (name: string) => new RegExp(` ${name}=(\\S+)`).exec(line)?.[1] ?? '';
-    if (!event || field('session') !== key) continue;
-    if (event === 'message received') {
-      before = now;
-      now = { id: field('msg_id'), at: Date.parse(time) };
-    } else if (event === 'message queued for busy session') {
-      queue.push(now.id);
-      now = before;
-    } else if (event === 'processing queued message') {
-      // 排太久被丢掉的在队头，按剩余条数对齐
-      const left = field('remaining_queue');
-      if (left) queue = queue.slice(-(Number(left) + 1));
-      now = { id: queue.shift() ?? '', at: Date.parse(time) };
-    }
-  }
-  return now;
-}
-
-/** 正在答的那条消息的编号；认不准就是空。定时任务触发的没有飞书消息，靠和会话记录里这一问的开始时间对一下认出来 */
-export function ccTurn({ ccConfig }: Pick<CoachConfig, 'ccConfig'>, history: History) {
+/** 这一问开始之前收到的、可能就是它的几条，新的在前 */
+export function ccTurn({ ccConfig }: Pick<CoachConfig, 'ccConfig'>, history: History): (caller: Caller) => Asked {
   const file = join(dirname(ccConfig), 'logs/cc-connect.log');
-  return ({ chat, user }: Caller): string => {
+  return ({ chat, user }) => {
+    const q = history.asking(chat, user);
+    if (!q) return { ids: [], text: '' };
     const fd = openSync(file, 'r');
     try {
       const { size } = fstatSync(fd);
       const tail = Buffer.alloc(Math.min(size, TAIL));
       readSync(fd, tail, 0, tail.length, size - tail.length);
-      const { id, at } = currentMessage(tail.toString(), `feishu:${chat}:${user}`);
-      return Math.abs(history.asking(chat, user) - at) < 60_000 ? id : '';
+      const ids: string[] = [];
+      // 编号和会话写在用户名前面，用户名里带什么都冒充不了
+      for (const [, time, id, session] of tail.toString().matchAll(/^time=(\S+) level=INFO msg="message received" platform=\S+ msg_id=(\S+) session=(\S+) /gm)) {
+        const early = q.at - Date.parse(time);
+        if (session === `feishu:${chat}:${user}` && early > -1000 && early < WAIT) ids.unshift(id);
+      }
+      return { ids: ids.slice(0, MOST), text: q.text };
     } finally {
       closeSync(fd);
     }

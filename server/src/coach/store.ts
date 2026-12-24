@@ -15,7 +15,7 @@ export interface NewAnswer { externalId: string; question: string; answer: strin
 const SCHEMA = `
 create table if not exists pending (id text primary key, at text not null, question text not null, chat text not null, asker text not null, union_id text not null, model text not null);
 create table if not exists notices (key text primary key, at text not null);
-create table if not exists outbox (id integer primary key, path text not null, body text not null, tries integer not null default 0);
+create table if not exists outbox (id integer primary key, path text not null, body text not null);
 create table if not exists qa (
   id integer primary key, external_id text not null unique, at text not null, question text not null, answer text not null, state text not null,
   sources text not null default '[]', feedback text, chat text not null, asker text not null);
@@ -138,22 +138,15 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
 
     /** 待发给网站的：先记下，发成功才删 */
     queue(path: string, body: unknown) { run('insert into outbox (path, body) values (?,?)', path, JSON.stringify(body)); },
-    /** 内容被拒收 5 次的留着不再发，查原因用 */
-    outbox: () => all('select id, path, body from outbox where tries < 5 order by id limit 50').map(r => ({ id: Number(r.id), path: String(r.path), body: JSON.parse(String(r.body)) as Row })),
+    outbox: () => all('select id, path, body from outbox order by id').map(r => ({ id: Number(r.id), path: String(r.path), body: JSON.parse(String(r.body)) as Row })),
     sent(id: number) { run('delete from outbox where id = ?', id); },
-    backlog: () => ({ unsent: Number(one('select count(*) as n from outbox where tries < 5')?.n), refused: Number(one('select count(*) as n from outbox where tries >= 5')?.n) }),
-    /** 写不进网站的：还在等的有几条、最早一条是什么时候答的，网站不收的是哪几问 */
-    trouble() {
-      const joined = "from outbox o left join qa q on q.external_id = json_extract(o.body, '$.externalId')";
-      const waiting = one(`select count(*) as n, min(q.at) as since ${joined} where o.tries < 5`);
-      return {
-        unsent: Number(waiting?.n), since: String(waiting?.since ?? ''),
-        refused: all(`select distinct json_extract(o.body, '$.externalId') as id, q.question ${joined} where o.tries >= 5`).map(r => ({ externalId: String(r.id), question: String(r.question ?? '') })),
-      };
+    /** 还有几条没发，最早一条是什么时候答的 */
+    backlog() {
+      const r = one("select count(*) as n, min(q.at) as since from outbox o left join qa q on q.external_id = json_extract(o.body, '$.externalId')");
+      return { unsent: Number(r?.n), since: String(r?.since ?? '') };
     },
     noticed: (key: string) => Boolean(one('select 1 from notices where key = ?', key)),
     notice(key: string) { run('insert or ignore into notices (key, at) values (?,?)', key, at()); },
-    unsent(id: number) { run('update outbox set tries = tries + 1 where id = ?', id); },
 
     addImprovement(cause: string, suggestion: string, issueIds: number[]) {
       return Number(run('insert into improvements (at, cause, suggestion, issue_ids) values (?,?,?,?)', at(), cause, suggestion, JSON.stringify(issueIds)).lastInsertRowid);

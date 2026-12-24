@@ -1,4 +1,4 @@
-// 问答和反馈写到网站（issue #160）。先进本机的待发表再发，网站连不上时不丢，下次记问答或定时更新时补发。
+// 问答和反馈写到网站（issue #160、#164）。每条都要写进去：先进本机的待发表再发，没发成就留着，一直补到成功为止。
 // 网站按编号去重，重复发只会更新同一条。
 import { createApi } from '../v4/mcp.ts';
 import { beijing } from './render.ts';
@@ -11,48 +11,48 @@ export const postTo = ({ url, key }: { url: string; key: string }): Post => {
   return (path, body) => api('POST', path, body);
 };
 
-/** 内容有问题，再发一次也不会收的 */
-const REFUSED = [400, 404, 409, 413, 422];
-
-/**
- * 按先后发。连不上、密钥停用就停下，恢复后从这一条接着发。
- * 内容被拒收的记一次失败；网站对某一条报 5xx，先跳过它发后面的：后面有发成功的，说明网站是好的、是这一条有问题，也记一次失败；
- * 后面的也都报错，就是网站坏了，不记。前面那条没发出去的，同一问的反馈跟着等。
- */
-export async function flush(store: Store, post: Post): Promise<void> {
+/** 按先后发，返回最后一次没发成的原因。连不上、密钥停用时后面的也不用试；只是某一条没发成就先跳过，不挡后面的，同一问的反馈跟着它等 */
+export async function flush(store: Store, post: Post): Promise<string> {
   const held = new Set<unknown>();
-  const broken: number[] = [];
-  let sent = false;
+  let why = '';
   for (const m of store.outbox()) {
     if (held.has(m.body.externalId)) continue;
     try {
       await post(m.path, m.body);
       store.sent(m.id);
-      sent = true;
     } catch (e) {
-      const { status = 0 } = e as { status?: number };
-      if (REFUSED.includes(status)) store.unsent(m.id);
-      else if (status >= 500) broken.push(m.id);
-      else break;
+      const { message, status = 0 } = e as Error & { status?: number };
+      why = message;
+      if ([0, 401, 403, 429].includes(status)) break;
       held.add(m.body.externalId);
     }
   }
-  if (sent) for (const id of broken) store.unsent(id);
+  return why;
 }
 
-/** 写不进网站时提醒负责人：拖过一天的每天说一次，网站不收的每条说一次。发成功才算提醒过 */
-export async function remind(store: Store, tell: (text: string, key: string) => Promise<void>, now = new Date()): Promise<void> {
-  const { unsent, since, refused } = store.trouble();
-  const notices = refused.map(r => ({
-    key: `refused:${r.externalId}`,
-    text: `网站一直不收这条问答（或它的反馈），已经不再自动重发，也没有挡住后面的：「${r.question}」。内容还在这台电脑上，需要查一下原因。`,
-  }));
-  if (since && now.getTime() - Date.parse(since) > 86_400_000) {
-    notices.push({ key: `unsent:${beijing(now.toISOString()).slice(0, 10)}`, text: `有 ${unsent} 条问答没写进网站，最早的一条已经超过一天。可能是网站连不上、密钥停用或网站出错。内容都在这台电脑上，没有丢，恢复后会自动补上。` });
+export interface CatchUp { store: Store; collect: () => void; post: Post | null; tell: (text: string, key: string) => Promise<void>; now?: Date }
+/**
+ * 定时跑：先收下进程中途退出没收到的问答，再补发；最早一条拖过一天的，每天提醒负责人一次，发成功才算提醒过。
+ * 哪一步出错都只写进返回的日志，不耽误后面的事。
+ */
+export async function catchUp({ store, collect, post, tell, now = new Date() }: CatchUp): Promise<Record<string, unknown>> {
+  const log: Record<string, unknown> = {};
+  try {
+    collect();
+  } catch (e) {
+    log.collect = (e as Error).message;
   }
-  for (const { key, text } of notices) {
-    if (store.noticed(key)) continue;
-    await tell(text, key);
-    store.notice(key);
+  if (!post) return log;
+  const why = await flush(store, post);
+  const { unsent, since } = store.backlog();
+  Object.assign(log, { unsent, ...(why && { why }) });
+  const today = `unsent:${beijing(now.toISOString()).slice(0, 10)}`;
+  if (!since || now.getTime() - Date.parse(since) < 86_400_000 || store.noticed(today)) return log;
+  try {
+    await tell(`有 ${unsent} 条问答还没写进网站，最早的一条已经超过一天。原因：${why || '没有返回原因'}。内容都在这台电脑上，没有丢，会一直自动补到写进去为止。`, today);
+    store.notice(today);
+  } catch (e) {
+    log.tell = (e as Error).message;
   }
+  return log;
 }
