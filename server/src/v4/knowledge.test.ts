@@ -541,6 +541,97 @@ describe('自动整理', () => {
     const only = (doc: string, title: string, over: Partial<WikiNode> = {}) => { tree = { '': [node(doc, title, over)] }; };
     const idle = async () => { for (let t = await next(); t; t = await next()) await done(t, { pages: [], merges: [] }); };
 
+    test('没改过的表每晚扫，段数不变、不再叫 AI；以前切碎的并回去，整理过的不重来，没整理的只补没看过的', async () => {
+      only('t', '赔付表', { kind: 'bitable' });
+      const row = (i: number) => `### 适用对象\n所有在读学生\n**编号**：${i}\n**赔付**：第 ${i} 档照合同办理`;
+      bodies.t = Array.from({ length: 90 }, (_, i) => row(i)).join('\n\n');
+      await night();
+      const first = await parts();
+      assert.ok(first.length > 2);
+      await idle();
+      const whole = (await parts()).map(p => p.content).sort();
+      await night();
+      assert.deepEqual([(await parts()).map(p => p.content).sort(), await next()], [whole, null]);
+
+      // 当作以前切碎了：每条记录一段，只有最后一条还没整理；有一页出自第一条
+      const [{ added_by }] = (await pool.query('select added_by from wiki_source limit 1')).rows;
+      await pool.query('delete from wiki_source');
+      for (const [i, p] of split(bodies.t, 1).entries()) {
+        await pool.query(`insert into wiki_source (title, place, part, content, edited_at, doc_id, added_by, before, status) values ('赔付表', '', $1, $2, now(), 't', $3, $4, $5)`, [p.key, p.text, added_by, i === 89 ? '' : p.text, i === 89 ? 'waiting' : 'done']);
+      }
+      const { id } = (await pool.query(`insert into wiki_page (title, content, status, version, checked_version, checked_at) values ('第零档', '第 0 档照合同办理', 'published', 1, 1, now()) returning id`)).rows[0];
+      await pool.query(`insert into wiki_page_source (page_id, source_id) select $1, id from wiki_source where part = '适用对象'`, [id]);
+      await night();
+      const now = await parts();
+      assert.deepEqual(now.map(p => p.content).sort(), whole);
+      assert.deepEqual(now.filter(p => p.status === 'waiting').map(p => p.content.includes('**编号**：89')), [true]);
+      const { rows: linked } = await pool.query('select s.content from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1', [id]);
+      assert.deepEqual(linked.map(r => r.content.includes('**编号**：0\n')), [true]);
+      const task = (await next())!;
+      assert.match(task.prompt, /\*\*编号\*\*：89/);
+      await done(task, { pages: [], merges: [] });
+      await night();
+      assert.equal(await next(), null);
+    });
+
+    test('作废的段不再占着切口：后来写了标题和第一行都一样的一小节，跟着前面那段走', async () => {
+      only('t', '手册', { kind: 'bitable' });
+      const head = '### 报名\n先交身份证明，再到前台填表。';
+      bodies.t = `${head}\n### 规则\n先交表再审核\n${'审核要三个工作日，期间不能改。\n'.repeat(80)}`;
+      await night();
+      assert.equal((await parts()).length, 2);
+      await idle();
+      const { id } = (await pool.query(`insert into wiki_page (title, content, status, checked_version) values ('审核', '审核要三个工作日，期间不能改。', 'published', 1) returning id`)).rows[0];
+      await pool.query(`insert into wiki_page_source (page_id, source_id) select $1, id from wiki_source where part = '规则'`, [id]);
+      bodies.t = `${head}\n${'报名照旧办理。\n'.repeat(20)}`;
+      await night();
+      assert.equal((await parts()).filter(p => p.part.startsWith('已作废')).length, 1);
+      bodies.t += '### 规则\n先交表再审核\n改成线上交。';
+      await night();
+      assert.deepEqual((await parts()).filter(p => !p.part.startsWith('已作废')).map(p => p.part), ['报名']);
+    });
+
+    for (const start of [101, 333]) test(`随便改多少晚、原来切得多碎：同样的内容再扫一遍，库里一点不变，没少的不标作废（${start}）`, async () => {
+      let seed = start;
+      let n = 0;
+      const r = (max: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % max;
+      const names = ['适用对象', '规则', '赔付', '说明'];
+      const rule = () => (r(3) ? `第 ${++n} 条按 ${r(1e6)} 号规定办。` : '照合同办理。');
+      const sec = () => `${'#'.repeat(1 + r(3))} ${names[r(4)]}\n${r(3) ? '所有在读学生' : `第 ${r(9)} 类`}\n${Array.from({ length: r(12) }, rule).join('\n')}`;
+      const all = ['a', 'b'].map(k => ({ k, list: Array.from({ length: 110 }, sec) }));
+      const snap = async () => (await pool.query('select id, doc_id, status, part, content, before, pending from wiki_source order by id')).rows as Obj[];
+      tree = { '': [node('a', '文档'), node('b', '表格', { kind: 'bitable' })] };
+      const put = () => { for (const { k, list } of all) bodies[k] = list.join('\n'); };
+      put();
+      await night();
+      const [{ added_by }] = (await pool.query('select added_by from wiki_source limit 1')).rows;
+      for (let i = 0; i < 8; i++) {
+        const { list } = all[r(2)];
+        const at = r(list.length);
+        [() => list.splice(at, 0, sec()), () => list.splice(at, 1 + r(8)), () => { list[at] = sec(); }, () => list.unshift(...list.splice(at, 1)), () => { list[at] += `\n${rule()}`; }][r(5)]();
+        put();
+        if (i % 2) {
+          // 当作原来就切得很碎，一半整理过，有页面用过
+          const { k } = all[r(2)];
+          await pool.query('delete from wiki_page_source');
+          await pool.query('delete from wiki_source where doc_id = $1', [k]);
+          for (const [j, x] of split(bodies[k] as string, [1, 150, 400][r(3)]).entries()) {
+            await pool.query(`insert into wiki_source (title, part, content, edited_at, doc_id, added_by, before, status) values ('旧', $1, $2, now(), $3, $4, $5, $6)`, [x.key, x.text, k, added_by, j % 2 ? '' : x.text, j % 2 ? 'waiting' : 'done']);
+          }
+          await pool.query(`insert into wiki_page (title, content, status) values ($1, '正文', 'published')`, [`页${i}`]);
+          await pool.query(`insert into wiki_page_source (page_id, source_id) select p.id, s.id from wiki_page p, (select id from wiki_source where status = 'done' and doc_id = $2 limit 1) s where p.title = $1`, [`页${i}`, k]);
+        }
+        await night();
+        const one = await snap();
+        for (const x of one.filter(y => y.part.startsWith('已作废') && !(y.pending.removed ?? []).length)) {
+          const rules = (x.content as string).split('\n').filter(l => l.startsWith('第 '));
+          assert.ok(!rules.length || !rules.every(l => (bodies[x.doc_id] as string).includes(l)), `第 ${i} 晚：一条没少却标了作废`);
+        }
+        await night();
+        assert.deepEqual([(await last()).changed, await snap()], [0, one], `第 ${i} 晚`);
+      }
+    });
+
     test('几条记录在同一段里，删掉其中一条、AI 又没改：讲它的页面撤下，别的不动；写回来的，同名新页面顶上', async () => {
       only('t', '产品表', { kind: 'bitable' });
       const all = [rec('甲产品', 1000), rec('乙产品', 2000), rec('丙产品', 3000)];
@@ -1492,6 +1583,37 @@ describe('切段和时间', () => {
     assert.deepEqual(split('## 甲\n一\n## 甲\n二', 1).map(p => p.key), ['甲', '甲 #2']);
     const flat = split('长'.repeat(30000), 6000);
     assert.deepEqual([flat.length, flat.map(p => p.text).join('').length], [3, 30000]);
+  });
+
+  test('标题和第一行都一样的小节再多，没改过的内容切出来一模一样；前面插一节，最多多切一段', () => {
+    const one = (i: number) => `### 适用对象\n所有在读学生\n第 ${i} 条单独的规定，照这一条办理。\n`;
+    const doc = (from: number) => `# 手册\n${Array.from({ length: 60 - from }, (_, i) => one(i + from)).join('')}`;
+    const first = split(doc(0), 300);
+    assert.ok(first.length > 5 && first.length < 20);
+    assert.deepEqual(split(doc(0), 300, first), first);
+    const more = split(doc(-1), 300, first);
+    assert.ok(more.length <= first.length + 1);
+    assert.deepEqual(more.slice(-first.length + 1).map(p => p.text), first.slice(1).map(p => p.text));
+  });
+
+  test('改了第一行、前面插进一节同名的，照旧从原来那一节切', () => {
+    const fill = (n: string, k = 6) => `${n}照旧办理。\n`.repeat(k);
+    const first = split(`## 报名\n${fill('报名')}## 规则\n先交表再审核\n${fill('规则')}`, 60);
+    assert.deepEqual(first.map(p => p.key), ['报名', '规则']);
+    // 报名短了，从头切会和规则并成一段
+    const edited = `## 报名\n报名照旧办理。\n## 规则\n先审核再交表\n规则照旧办理。`;
+    assert.equal(split(edited, 60).length, 1);
+    assert.deepEqual(split(edited, 60, first).map(p => p.key), ['报名', '规则']);
+    const pushed = `## 报名\n报名照旧办理。\n## 规则\n新加的一节\n## 规则\n先交表再审核\n规则改过了。`;
+    assert.deepEqual(split(pushed, 60, first).map(p => p.key), ['报名', '规则 #2']);
+  });
+
+  test('以前切得太碎的，从头切一遍；正常多出一两段的照旧', () => {
+    const doc = Array.from({ length: 60 }, (_, i) => `### 第 ${i} 节\n${'规定照旧。'.repeat(4)}\n`).join('');
+    const whole = split(doc, 300);
+    assert.deepEqual(split(doc, 300, split(doc, 1)), whole);
+    const known = [...whole, split(doc, 1)[1]];
+    assert.equal(split(doc, 300, known).length, whole.length + 1);
   });
 
   test('每晚 22 点（北京时间）扫一次', () => {

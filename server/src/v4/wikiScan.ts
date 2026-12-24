@@ -67,16 +67,42 @@ function sectionsOf(body: string): Section[] {
 
 /** 一段开头的两行（标题和正文第一行）。重名的标题前面插进一节，编号会错开，靠它认出还是原来那一段 */
 const headOf = (text: string) => linesOf(withoutPlace(text)).slice(0, 2).join('\n');
-/** 小节拼到差不多长再切。known 是上次的各段：照旧从那里切，前面加了字不会让后面几段跟着变 */
-export function split(body: string, size: number, known: readonly Part[] = []): Part[] {
-  const cuts = new Set(known.flatMap(p => [p.key, headOf(p.text)]));
+/** 上次的各段，这次分别从哪一节开始。一段只认一节：标题和第一行都一样的小节可能有很多，全认上就越切越碎。先认整节没变的，再认段首两行，最后只认标题 */
+function cutsOf(sections: Section[], known: readonly Part[]): Set<Section> {
+  const cuts = new Set<Section>();
+  const byKey = new Map(sections.map(s => [s.key, s]));
+  const byHead = Map.groupBy(sections, s => headOf(s.text));
+  const left = new Set(known);
+  const take = (find: (p: Part) => Section | undefined) => {
+    for (const p of left) {
+      const s = find(p);
+      if (s && !cuts.has(s)) { cuts.add(s); left.delete(p); }
+    }
+  };
+  const whole = (p: Part, s: Section) => `${p.text}\n`.startsWith(`${(s.at + s.text).trim()}\n`);
+  const alike = (p: Part) => (byHead.get(headOf(p.text)) ?? []).filter(s => !cuts.has(s));
+  take(p => { const s = byKey.get(p.key); return s && whole(p, s) ? s : undefined; });
+  take(p => alike(p).find(s => whole(p, s)));
+  take(p => alike(p).find(s => s.key === p.key));
+  take(p => { const same = alike(p); return same.length === 1 ? same[0] : undefined; });
+  take(p => byKey.get(p.key));
+  return cuts;
+}
+function join(sections: Section[], size: number, cuts: ReadonlySet<Section>): Part[] {
   const parts: Part[] = [];
-  for (const s of sectionsOf(body)) {
+  for (const s of sections) {
     const last = parts.at(-1);
-    if (last && !cuts.has(s.key) && !cuts.has(headOf(s.text)) && last.text.length + s.text.length <= size) last.text += s.text;
+    if (last && !cuts.has(s) && last.text.length + s.text.length <= size) last.text += s.text;
     else parts.push({ key: s.key, text: s.at + s.text });
   }
   return parts.map(p => ({ ...p, text: p.text.trim() }));
+}
+/** 小节拼到差不多长再切。known 是上次的各段：照旧从那里切，前面加了字不会让后面几段跟着变。比从头切碎了一截的，就从头切 */
+export function split(body: string, size: number, known: readonly Part[] = []): Part[] {
+  const sections = sectionsOf(body);
+  const plain = join(sections, size, new Set());
+  const parts = known.length ? join(sections, size, cutsOf(sections, known)) : plain;
+  return parts.length > plain.length * 1.25 + 1 ? plain : parts;
 }
 
 /** 旧的这一段是不是还在新的里面：只看它独有的行，表格里各条记录写得很像，不能算数。没有独有的行，就要整段都在 */
@@ -108,7 +134,9 @@ interface Plan {
 function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
   if (!doc) return { docId, doc, had, parts: [], gone: had, removed: new Map(had.filter(r => !isGone(r)).map(r => [r, marksOf(r.content)])) };
   const old = new Set(had);
-  const pieces = split(clean(doc.body), doc.kind === 'bitable' ? RECORD_SIZE : PART_SIZE, had.map(r => ({ key: r.part, text: r.content })));
+  const live = had.filter(r => !isGone(r));
+  // 作废的段不当切口，不然同样的内容再扫一次又从那里切开；整篇放回来的，照撤下前那样切
+  const pieces = split(clean(doc.body), doc.kind === 'bitable' ? RECORD_SIZE : PART_SIZE, (live.length ? live : had).map(r => ({ key: r.part, text: textOf(r) })));
   const stays = new Map(had.map(r => [r, survives(r, had)]));
   const match = new Map<Part, Row>();
   const pair = (same: (p: Part, r: Row) => boolean) => {
@@ -125,7 +153,6 @@ function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
 
   // 一字没变的段先放一边，其余的才比
   const same = new Set([...match].filter(([p, r]) => r.content === p.text).flat());
-  const live = had.filter(r => !isGone(r));
   // 整篇撤下又放回来的：和撤下前的原文比，不在了的也算改掉的，靠它写的页面放回来之前要先对照
   const back = had.length > 0 && !live.length;
   const [was, now] = [new Bag(live.filter(r => !same.has(r)).flatMap(r => marksOf(r.content))), new Bag(pieces.filter(p => !same.has(p)).flatMap(p => marksOf(p.text)))];
@@ -134,10 +161,17 @@ function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
   renamed(removed, parts);
   const gone: Row[] = [];
   for (const r of old) {
-    const into = parts.find(x => stays.get(r)!(x.p.text));
+    // 重新切过以后散在几段里、一行没少的，也不算没了，并到一样的行最多的那段
+    const into = parts.find(x => stays.get(r)!(x.p.text)) ?? (isGone(r) || removed.get(r)?.length ? undefined : closest(r, parts));
     if (into) into.merged.push(r); else gone.push(r);
   }
   return { docId, doc, had, parts, gone, removed };
+}
+
+function closest(r: Row, parts: Plan['parts']) {
+  const lines = linesOf(r.content);
+  const same = (x: Plan['parts'][number]) => { const has = new Set(linesOf(x.p.text)); return lines.filter(l => has.has(l)).length; };
+  return parts.map(x => ({ x, n: same(x) })).filter(y => y.n > 0).sort((a, z) => z.n - a.n)[0]?.x;
 }
 
 /** 标题改了名、一大半内容还在：里面没变的行不算改动，不然改一个大标题，下面全要重新整理 */
@@ -231,6 +265,11 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
     return [r, isNew(r) ? [] : marks.filter(m => !noted.take(m) && !waitingAdded.take(m))];
   }));
   const addedNow = new Map(parts.map(x => [x, x.added.filter(m => !waitingRemoved.take(m))]));
+  // 没整理的行先归自己那一段，剩下的才分给别的段：很多小节都有同一句话，不能算到不相干的段上
+  const own = new Map(parts.map(x => {
+    const mine = new Bag([...(x.row ? [x.row] : []), ...x.merged].flatMap(r => (isNew(r) ? marksOf(r.content) : r.pending.added ?? [])));
+    return [x, new Bag(marksOf(x.p.text).filter(m => mine.take(m) && (waitingAdded.take(m) || unseen.take(m))))];
+  }));
   const removedOf = (r: Row) => [...(r.pending.removed ?? []).filter(m => waitingRemoved.take(m)), ...(removedNow.get(r) ?? [])];
 
   // 内容变了、文档的修改时间却没变（只改了嵌在里面的表格）：按今天算
@@ -244,7 +283,7 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
     // 从别的段切出来的，看原来那几段整理过没有
     const owners = from.length ? from : had.filter(y => !isGone(y) && marksOf(y.content).some(m => paths.has(m[0])));
     const fresh = from.length ? from.every(isNew) : x.added.length === marks.length || owners.some(isNew);
-    const old = marks.filter(m => waitingAdded.take(m) || (!fresh && unseen.take(m)));
+    const old = marks.filter(m => own.get(x)!.take(m) || waitingAdded.take(m) || (!fresh && unseen.take(m)));
     const pending = { removed: from.flatMap(removedOf), added: fresh ? [] : [...old, ...addedNow.get(x)!] };
     const quiet = !fresh && !pending.removed.length && !pending.added.length;
     const touched = x.added.length > 0 || merged.length > 0 || (r !== null && (plan.removed.get(r)?.length ?? 0) > 0);
