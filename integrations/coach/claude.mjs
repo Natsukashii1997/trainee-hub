@@ -1,7 +1,7 @@
 #!{{NODE}}
 // 机械邪龙兽-Coach 用 Claude Code 跑时的启动脚本，相当于 Codex 那边的 codex-config.toml（#160）。CC Connect 把它当 claude 来启动。
 // 1. 只留 coach 一组工具：内置工具（终端、读写文件、联网）、个人设置、技能、账号连接器都不带。
-// 2. Claude Code 会把登录账号的邮箱放进上下文，没有开关能关；输出里只要出现就在这里抹掉，不靠模型自觉。
+// 2. Claude Code 会把登录账号的邮箱放进上下文，没有开关能关；输出里只要出现就在这里抹掉，写进登记和问答的由 mcp.ts 按 COACH_REDACT 抹掉，不靠模型自觉。
 // 由 install.mjs 填好路径后装到 ~/.cc-connect/bin/coach-claude；评测用的是同一份。
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -20,11 +20,15 @@ for (let i = 0; i < given.length; i++) {
   else if (!DROP_FLAG.has(given[i]) && !DROP.has(given[i].split('=')[0])) args.push(given[i]);
 }
 
+const account = accountEmail();
+const name = account.split('@')[0];
+const hidden = [account, name.length >= 6 ? name : ''].filter(Boolean);
+
 const probe = ['--version', '-v', 'auth'].includes(given[0]);
 const coach = {
   command: '{{NODE}}', args: ['{{MCP}}'],
   // 谁在问、在哪个会话，由 CC Connect 放在环境变量里，原样交给工具
-  env: { COACH_HOME: '{{HOME}}', CC_SESSION_KEY: process.env.CC_SESSION_KEY ?? '' },
+  env: { COACH_HOME: '{{HOME}}', CC_SESSION_KEY: process.env.CC_SESSION_KEY ?? '', COACH_REDACT: JSON.stringify(hidden), COACH_MODEL: args[args.indexOf('--model') + 1 || args.length] ?? '' },
 };
 const fixed = [
   '--setting-sources', 'project', '--disable-slash-commands', '--permission-mode', 'dontAsk', '--allowedTools', 'mcp__coach', '--tools', '',
@@ -39,9 +43,7 @@ function accountEmail() {
     return '';
   }
 }
-const email = accountEmail();
-const name = email.split('@')[0];
-const secrets = [email, name.length >= 6 ? name : ''].filter(Boolean).map(s => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
+const secrets = hidden.map(s => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
 const clean = line => secrets.reduce((s, re) => s.replace(re, '（已隐去）'), line);
 
 const child = spawn('{{CLAUDE}}', probe ? given : [...args, ...fixed], { env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, stdio: ['inherit', 'pipe', 'inherit'] });

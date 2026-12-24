@@ -9,6 +9,7 @@ import { type CoachConfig, readCredentials } from './config.ts';
 import { callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { chunks, createSource, type Doc, type Index, outline, readDoc, search, type Source, statusOf, sync } from './kb.ts';
 import { createCoach, skillsIn } from './mcp.ts';
+import { flush } from './platform.ts';
 import { plain, renderBlocks, renderGrid, renderRecords } from './render.ts';
 import { openStore } from './store.ts';
 
@@ -164,21 +165,39 @@ test('归并后次数相加，两边的提问人都能收到', async () => {
   assert.equal((await boss.call('issue_reply', { id: a.id })).sent, 2);
 });
 
-test('问答：没接平台只存本机；接了平台带上程序查到的提问人，不收模型给的', async () => {
-  const seen: Record<string, unknown>[] = [];
-  const platform = async (msg: Record<string, unknown>) => {
-    seen.push((msg.params as { arguments: Record<string, unknown> }).arguments);
-    return { result: { content: [{ type: 'text', text: '{"ok":true}' }] } };
-  };
+test('问答：没接平台只存本机；接了平台带上程序查到的提问人，不收模型给的；反馈跟着上一条走', async () => {
+  const posted: [string, Record<string, unknown>][] = [];
+  const platform = { handle: async () => null, post: async (path: string, body: Record<string, unknown>) => { posted.push([path, body]); } };
   const local = setup('feishu:oc_1:ou_1');
   assert.deepEqual(await local.call('record_answer', { question: '问', answer: '答', state: '已确认', sources: [{ title: '坏', url: 'javascript:1' }] }), { ok: true });
   assert.ok(!(await local.names()).includes('capture'));
+  assert.deepEqual(local.store.outbox(), []);
   const both = setup('feishu:oc_1:ou_1', openStore(':memory:'), platform);
   assert.ok((await both.names()).includes('capture'));
-  await both.call('record_answer', { question: '问', answer: '答', state: '已确认', _caller: { userId: 'ou_fake' } });
-  assert.deepEqual(seen[0]._caller, { userId: 'ou_1', unionId: 'on_ou_1', messageId: 'om_ou_1', chatId: 'oc_1', threadId: '' });
+  await both.call('record_answer', { question: '问', answer: '答', state: '已确认', _caller: { userId: 'ou_fake' }, askerOpenId: 'ou_fake' });
   await both.call('record_feedback', { useful: false });
   await assert.rejects(setup('feishu:oc_9:ou_9', both.store).call('record_feedback', { useful: true }), /没有找到/);
+  await new Promise(resolve => { setTimeout(resolve, 5); });
+  assert.deepEqual(posted.map(([path]) => path), ['/qa', '/qa/feedback']);
+  assert.deepEqual([posted[0][1].externalId, posted[0][1].askerOpenId, posted[0][1].question], ['om_ou_1', 'on_ou_1', '问']);
+  assert.deepEqual(posted[1][1], { externalId: 'om_ou_1', feedback: 'useless' });
+  assert.deepEqual(both.store.outbox(), []);
+});
+
+test('网站连不上时不丢：留着，下次按原来的先后补发；被拒收的不挡后面的', async () => {
+  const store = openStore(':memory:');
+  for (const n of [1, 2, 3]) store.queue('/qa', { n });
+  assert.equal(await flush(store, async () => { throw new Error('连不上管培生平台'); }), 3);
+  const got: unknown[] = [];
+  assert.equal(await flush(store, async (_, b) => { if (b.n === 2) throw new Error('管培生平台没接受（400）：格式不对'); got.push(b.n); }), 1);
+  assert.deepEqual(got, [1, 3]);
+  assert.deepEqual(store.outbox().map(m => m.body), [{ n: 2 }]);
+});
+
+test('登录邮箱写不进登记和问答：进工具之前就抹掉', () => {
+  const entry = `import { serve } from ${JSON.stringify(join(repo, 'server/src/coach/mcp.ts'))}; serve(async m => ({ result: m.params }));`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', entry], { input: `${JSON.stringify({ id: 1, params: { answer: '找 Some.Body@example.com' } })}\n`, env: { COACH_REDACT: '["some.body@example.com"]' }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(run.stdout).result, { answer: '找 （已隐去）' });
 });
 
 test('同步：没变的不重取，单篇失败留旧的，目录失败整次作废', async () => {
@@ -292,7 +311,7 @@ test('Claude 启动脚本：会放宽权限、换掉角色的参数进不来；�
   rmSync(dir, { recursive: true });
   const [passed] = got.stdout.split('<--setting-sources>');
   assert.equal(passed, '<--output-format>\n<stream-json>\n<--resume>\n<a b>\n<--model>\n<m>\n');
-  for (const want of ['<--tools>\n<>', '<--permission-mode>\n<dontAsk>', '<--allowedTools>\n<mcp__coach>', '<--strict-mcp-config>', '"CC_SESSION_KEY":"feishu:oc_1:ou_1"', '我的邮箱是 （已隐去），也就是 （已隐去）']) assert.ok(got.stdout.includes(want), want);
+  for (const want of ['<--tools>\n<>', '<--permission-mode>\n<dontAsk>', '<--allowedTools>\n<mcp__coach>', '<--strict-mcp-config>', '"CC_SESSION_KEY":"feishu:oc_1:ou_1"', '"COACH_MODEL":"m"', '我的邮箱是 （已隐去），也就是 （已隐去）']) assert.ok(got.stdout.includes(want), want);
   assert.ok(!/bypass|改 角色|Bash|"x"|some\.body/i.test(got.stdout));
   assert.equal(got.status, 3);
 });
@@ -301,7 +320,7 @@ test('角色文件点到的方法和工具都真有；关掉的能力一项不�
   const role = readFileSync(join(repo, 'integrations/coach/AGENTS.md'), 'utf8');
   const skills = readdirSync(skillDir);
   assert.deepEqual([...skillsIn(skillDir).values()].filter(s => !s.description || s.text.startsWith('---')), []);
-  const tools = await setup(OWNER).names();
+  const tools = await setup(OWNER, openStore(':memory:'), { handle: async () => null, post: async () => null }).names();
   const texts = [role, ...skills.map(s => readFileSync(join(skillDir, s, 'SKILL.md'), 'utf8'))].join('\n');
   const known = new Set([...tools, ...skills, 'confirmedByOwner']);
   for (const [, name] of texts.matchAll(/`([a-z][\w-]+)`/g)) assert.ok(known.has(name), `没有 ${name}`);

@@ -55,7 +55,7 @@ export interface McpOptions { base: string; key: string; get?: typeof fetch; now
 type Reply = { result: unknown } | { error: { code: number; message: string } };
 
 /** 调平台的 Agent 接口；失败时抛中文原因 */
-function createApi({ base, key, get = fetch }: Pick<McpOptions, 'base' | 'key' | 'get'>) {
+export function createApi({ base, key, get = fetch }: Pick<McpOptions, 'base' | 'key' | 'get'>) {
   const root = base.replace(/\/$/, '');
   async function api(method: string, path: string, body?: Obj): Promise<Obj> {
     let res: Response;

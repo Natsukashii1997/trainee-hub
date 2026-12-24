@@ -12,6 +12,7 @@ export interface NewIssue { question: string; background: string; kind: string; 
 export interface NewAnswer { externalId: string; question: string; answer: string; state: string; sources: { title: string; url: string }[]; chat: string; asker: string }
 
 const SCHEMA = `
+create table if not exists outbox (id integer primary key, path text not null, body text not null, tries integer not null default 0);
 create table if not exists qa (
   id integer primary key, external_id text not null unique, at text not null, question text not null, answer text not null, state text not null,
   sources text not null default '[]', feedback text, chat text not null, asker text not null);
@@ -116,11 +117,18 @@ export function openStore(home: string, now: () => Date = () => new Date()) {
       n.externalId, at(), n.question, n.answer, n.state, JSON.stringify(n.sources), n.chat, n.asker);
     },
     feedback(chat: string, asker: string, useful: boolean) {
-      const last = one('select id, question from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
+      const last = one('select id, external_id, question from qa where chat = ? and asker = ? order by id desc limit 1', chat, asker);
       if (!last) throw new Error('没有找到最近记录的问答，没有记');
       run('update qa set feedback = ? where id = ?', useful ? '有用' : '没用', Number(last.id));
       return last;
     },
+
+    /** 待发给网站的：先记下，发成功才删 */
+    queue(path: string, body: unknown) { run('insert into outbox (path, body) values (?,?)', path, JSON.stringify(body)); },
+    /** 被拒收 50 次的留着不再发，查原因用 */
+    outbox: () => all('select id, path, body from outbox where tries < 50 order by id limit 50').map(r => ({ id: Number(r.id), path: String(r.path), body: JSON.parse(String(r.body)) as Row })),
+    sent(id: number) { run('delete from outbox where id = ?', id); },
+    unsent(id: number) { run('update outbox set tries = tries + 1 where id = ?', id); },
 
     addImprovement(cause: string, suggestion: string, issueIds: number[]) {
       return Number(run('insert into improvements (at, cause, suggestion, issue_ids) values (?,?,?,?)', at(), cause, suggestion, JSON.stringify(issueIds)).lastInsertRowid);

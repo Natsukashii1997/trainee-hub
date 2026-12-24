@@ -10,6 +10,7 @@ import { createMcp, TOOLS as PLATFORM_TOOLS } from '../v4/mcp.ts';
 import { type CoachConfig, credentialsOf, loadConfig } from './config.ts';
 import { type Caller, callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { createSource, type Index, loadIndex, outline, readDoc, search, type Source } from './kb.ts';
+import { flush, type Post, postTo } from './platform.ts';
 import { beijing } from './render.ts';
 import { KINDS, openStore, type Store } from './store.ts';
 
@@ -35,11 +36,13 @@ export function skillsIn(dir: string) {
 export interface CoachOptions {
   config: CoachConfig; caller: Caller; index: () => Index; source: Source; store: Store; im: CoachIm;
   skills: ReturnType<typeof skillsIn>;
-  /** 平台的 MCP；没配密钥就是 null，问答只存本机，不能收录 */
-  platform: Handle | null;
+  /** 平台的搜索、收录工具，和写问答的接口；没配密钥就是 null，问答只存本机，不能收录 */
+  platform: { handle: Handle; post: Post } | null;
+  /** 正在用的模型名，网站上会显示 */
+  model?: string;
 }
 
-export function createCoach({ config, caller, index, source, store, im, skills, platform }: CoachOptions): Handle {
+export function createCoach({ config, caller, index, source, store, im, skills, platform, model = '' }: CoachOptions): Handle {
   const isOwner = caller.user === config.owner && caller.chat === config.ownerChat;
   const TOOLS: Tool[] = [
     { name: 'skill', readOnly: true, description: `取一份带教方法，照着做。${[...skills].map(([k, v]) => `${k}：${v.description}`).join(' ')}`, inputSchema: schema({ name: S('方法名', { enum: [...skills.keys()] }) }, ['name']) },
@@ -55,7 +58,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
     },
     { name: 'my_issues', readOnly: true, description: '查当前提问人自己提过的问题有没有答复。', inputSchema: schema({}) },
     {
-      name: 'record_answer', description: '记一条刚答完的问答，只记对业务、方法、项目有复用价值的。不记闲聊、测试、私人问题、对人的评价、薪酬绩效、客户隐私、账号密钥；负责人私聊里他明确说要记才记。没记上就算了，不要让提问人重说。',
+      name: 'record_answer', description: '记一条刚答完的问答，只记对业务、方法、项目有复用价值的。不记闲聊、测试、私人问题、对人的评价、薪酬绩效、客户隐私、账号密钥；负责人私聊里的也记，他说别记就不记。没记上就算了，不要让提问人重说。',
       inputSchema: schema({
         question: S('标准化的问题，去掉人名'), answer: S('实际给出的结论和依据，去掉个人信息', { maxLength: 20000 }), state: S('结论的可靠程度', { enum: ['已确认', '分析建议', '待确认'] }),
         sources: { type: 'array', items: schema({ title: S('文档标题'), url: S('链接') }, ['title', 'url']), description: '真正用到的文档' },
@@ -74,11 +77,19 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
   const extra = platform ? PLATFORM_TOOLS.filter(t => t.name === 'capture' || t.name === 'search').map((t): Tool => (t.name === 'search' ? { ...t, name: 'platform_search', readOnly: true } : t)) : [];
   const visible = [...TOOLS, ...extra].filter(t => !t.owner || isOwner);
 
+  /** 不等它发完，免得网站慢的时候拖住回答；一批发完再发下一批，先后不会乱 */
+  let sending: Promise<unknown> = Promise.resolve();
+  function toPlatform(path: string, body: Record<string, unknown>) {
+    if (!platform) return;
+    store.queue(path, body);
+    sending = sending.then(() => flush(store, platform.post)).catch(() => {});
+  }
+
   async function viaPlatform(name: string, args: Obj, trigger?: Awaited<ReturnType<CoachIm['trigger']>>) {
     if (!platform) throw new Error('平台还没接上');
     const t = trigger ?? (name === 'search' ? null : await im.trigger(caller));
     const _caller = t && { userId: caller.user, unionId: t.unionId, messageId: t.messageId, chatId: caller.chat, threadId: t.thread };
-    const reply = await platform({ id: 1, method: 'tools/call', params: { name, arguments: { ...args, _caller } } });
+    const reply = await platform.handle({ id: 1, method: 'tools/call', params: { name, arguments: { ...args, _caller } } });
     const result = obj(reply && 'result' in reply ? reply.result : null);
     const text = raw(obj(Array.isArray(result.content) ? result.content[0] : null).text);
     if (result.isError || !text) throw new Error(text || '平台没有返回结果');
@@ -114,13 +125,13 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
       const sources = (Array.isArray(a.sources) ? a.sources : []).map(obj).map(s => ({ title: str(s.title, 200), url: str(s.url, 1000) })).filter(s => s.url.startsWith('https://')).slice(0, 20);
       const t = await im.trigger(caller);
       store.record({ externalId: t.messageId, question, answer, state, sources, chat: caller.chat, asker: caller.user });
-      if (!platform) return { ok: true };
-      // 本机已经记下，平台没接受不算失败
-      return viaPlatform('record_answer', { question, answer, sources }, t).then(() => ({ ok: true, platform: true }), (e: Error) => ({ ok: true, platform: false, reason: e.message }));
+      toPlatform('/qa', { externalId: t.messageId, question, answer, sources, askerOpenId: t.unionId || caller.user, model, askedAt: new Date().toISOString() });
+      return { ok: true };
     },
     async record_feedback(a) {
       if (typeof a.useful !== 'boolean') throw new Error('useful 要是 true 或 false');
-      store.feedback(caller.chat, caller.user, a.useful);
+      const last = store.feedback(caller.chat, caller.user, a.useful);
+      toPlatform('/qa/feedback', { externalId: last.external_id, feedback: a.useful ? 'useful' : 'useless' });
       return { ok: true };
     },
     issue_list: a => store.list(str(a.status)),
@@ -178,8 +189,12 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
 
 /** 在标准输入输出上跑起来，一行一条 */
 export function serve(handle: Handle) {
+  // 登录账号的邮箱：执行端可能把它带进上下文，这里保证不会写进登记、问答和网站
+  const secrets = (JSON.parse(process.env.COACH_REDACT || '[]') as string[]).map(s => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
+
   const send = (message: Obj) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
-  createInterface({ input: process.stdin }).on('line', async line => {
+  createInterface({ input: process.stdin }).on('line', async got => {
+    const line = secrets.reduce((s, re) => s.replace(re, '（已隐去）'), got);
     if (!line.trim()) return;
     let msg: Obj;
     try {
@@ -200,6 +215,10 @@ if (import.meta.main) {
   serve(createCoach({
     config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentials), store: openStore(home), im: createCoachIm(credentials),
     skills: skillsIn(join(home, 'app/skills')),
-    platform: config.platform && createMcp({ base: config.platform.url, key: config.platform.key, im: createImClient(credentials) }),
+    platform: config.platform && {
+      handle: createMcp({ base: config.platform.url, key: config.platform.key, im: createImClient(credentials) }),
+      post: postTo(config.platform),
+    },
+    model: process.env.COACH_MODEL ?? '',
   }));
 }

@@ -7,6 +7,8 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createApp } from '../app.ts';
+import { flush, postTo } from '../coach/platform.ts';
+import { openStore } from '../coach/store.ts';
 import { createPool } from '../db.ts';
 import { migrate } from '../migrate.ts';
 import { checkConnectedTestDb, checkTestUrl } from '../testdb.ts';
@@ -183,4 +185,17 @@ test('协议：真起一个进程走 stdio；通知不回、坏 JSON 和没有�
   assert.deepEqual(by(2).result.tools.map((t: Obj) => t.name), ['search', 'record_answer', 'record_feedback', 'capture']);
   assert.ok(!JSON.stringify(by(2)).includes('_caller'));
   assert.deepEqual([by(3).error.code, by(null).error.code], [-32601, -32700]);
+});
+
+test('机械邪龙兽攒下的问答和反馈，真后端都收，重复发还是一条', async () => {
+  const store = openStore(':memory:');
+  const qa = { externalId: 'om_coach', question: '测试用的问题', answer: '测试用的答案', sources: [{ title: '文档', url: 'https://example.com/a' }], askerOpenId: 'on_xu', model: 'claude-opus-5-6', askedAt: new Date().toISOString() };
+  store.queue('/qa', { ...qa, sources: [], model: '' });
+  store.queue('/qa', qa);
+  store.queue('/qa/feedback', { externalId: 'om_coach', feedback: 'useless' });
+  assert.equal(await flush(store, postTo({ url: base, key })), 0);
+  const { rows } = await pool.query("select question, answer, model, sources, asker_open_id, feedback from qa_entry where external_id = 'om_coach'");
+  assert.deepEqual(rows, [{ question: qa.question, answer: qa.answer, model: qa.model, sources: qa.sources, asker_open_id: 'on_xu', feedback: 'useless' }]);
+  store.queue('/qa', qa);
+  assert.equal(await flush(store, postTo({ url: base, key: 'th_agent_wrong' })), 1);
 });
