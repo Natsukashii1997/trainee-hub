@@ -17,6 +17,7 @@ import { ccHistory, collect, type History } from './record.ts';
 import { fromEnv } from './redact.ts';
 import { beijing } from './render.ts';
 import { KINDS, openStore, type Store } from './store.ts';
+import { ccTurn } from './turn.ts';
 
 type Obj = Record<string, unknown>;
 type Handle = (msg: Obj) => Promise<{ result: unknown } | { error: { code: number; message: string } } | null>;
@@ -102,7 +103,7 @@ export function createCoach({ config, caller, index, source, store, im, skills, 
     expect();
     // 问飞书要一两秒，先登记再问，免得同一轮的几次检索各记一条
     if (!who) {
-      who = await im.unionId(caller).catch(() => '');
+      who = await im.trigger(caller).then(t => t.unionId, () => '');
       if (waiting()) expect();
     }
     if (watching) return;
@@ -234,13 +235,14 @@ if (import.meta.main) {
   const home = process.env.COACH_HOME ?? '';
   const config = loadConfig(home);
   const credentials = credentialsOf(config);
+  const history = ccHistory(config);
   serve(createCoach({
-    config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentials), store: openStore(home), im: createCoachIm(credentials),
+    config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentials), store: openStore(home), im: createCoachIm(credentials, ccTurn(config, history)),
     skills: skillsIn(join(home, 'app/skills')),
     platform: config.platform && {
       handle: createMcp({ base: config.platform.url, key: config.platform.key, im: createImClient(credentials) }),
       post: postTo(config.platform),
     },
-    model: process.env.COACH_MODEL ?? '', history: ccHistory(config),
+    model: process.env.COACH_MODEL ?? '', history,
   }), await fromEnv());
 }

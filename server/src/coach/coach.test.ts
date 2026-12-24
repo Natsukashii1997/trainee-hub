@@ -9,12 +9,13 @@ import { type CoachConfig, readCredentials } from './config.ts';
 import { callerOf, type CoachIm, createCoachIm } from './im.ts';
 import { chunks, createSource, type Doc, type Index, outline, readDoc, search, type Source, statusOf, sync } from './kb.ts';
 import { createCoach, skillsIn } from './mcp.ts';
-import { flush } from './platform.ts';
+import { flush, remind } from './platform.ts';
 import { ccHistory, type History, readAnswer } from './record.ts';
 import { redactor } from './redact.ts';
 import { createApi } from '../v4/mcp.ts';
 import { plain, renderBlocks, renderGrid, renderRecords } from './render.ts';
 import { openStore } from './store.ts';
+import { ccTurn, currentMessage } from './turn.ts';
 
 const repo = join(import.meta.dirname, '../../..');
 const skillDir = join(repo, 'integrations/coach/skills');
@@ -40,10 +41,10 @@ function setup(sessionKey: string | undefined, store = openStore(':memory:'), pl
   const im: CoachIm = {
     async trigger() {
       if (!caller.user) throw new Error('认不出提问人');
-      return { messageId: `om_${caller.user}`, unionId: `on_${caller.user}`, name: '', thread: '' };
+      return { messageId: `om_${caller.user}`, unionId: await unionId?.() ?? `on_${caller.user}`, name: '', thread: '' };
     },
-    unionId: unionId ?? (async () => `on_${caller.user}`),
     async reply(messageId, text) { sent.push({ messageId, text }); },
+    async send() { throw new Error('工具不该主动发消息'); },
   };
   const handle = createCoach({ config, caller, index: () => index, source, store, im, skills: skillsIn(skillDir), platform, history, wait: 2 });
   const names = async () => ((await handle({ id: 1, method: 'tools/list' })) as { result: { tools: { name: string }[] } }).result.tools.map(t => t.name);
@@ -179,6 +180,7 @@ function talk() {
   const said: { mine: boolean; text: string }[] = [];
   const history: History = {
     answer: () => (said.at(-1)?.mine ? said.at(-1)!.text : ''),
+    asking: () => Date.now(),
     last: () => said.findLast(e => e.mine)?.text ?? '',
   };
   return { history, ask: (text: string) => said.push({ mine: false, text }), reply: (text: string) => said.push({ mine: true, text }) };
@@ -277,9 +279,11 @@ test('从 CC Connect 的会话里抄：只认这个人这个会话、正在答�
   write([e('assistant', '上一条', 0), asked]);
   assert.equal(answer(), '');
   assert.equal(read.last('oc_1', 'ou_1'), '上一条');
+  assert.equal(read.asking('oc_1', 'ou_1'), Date.parse('2026-12-24T10:00:01+08:00'));
   write([asked, e('assistant', '答', 4), e('user', '下一问', 5), e('assistant', '下一答', 6)]);
   assert.equal(answer(), '答');
   assert.equal(read.last('oc_1', 'ou_1'), '下一答');
+  assert.equal(read.asking('oc_1', 'ou_1'), -Infinity);
   // 这一问被打断，后面的答案不顶替；同时推送来的消息在另一个会话里，前面没有提问
   write([asked, e('user', '另一问', 3), e('assistant', '另一答', 4)], [e('assistant', '推送', 3)]);
   assert.equal(answer(), '');
@@ -290,18 +294,72 @@ test('从 CC Connect 的会话里抄：只认这个人这个会话、正在答�
   rmSync(dir, { recursive: true });
 });
 
-test('网站连不上、密钥停用、网站出错时不丢：停多久都留着，恢复后按原来的先后补发；内容被拒收的不挡后面的', async () => {
+const failWith = (status?: number) => { throw Object.assign(new Error('没发成'), { status }); };
+
+test('网站连不上、密钥停用、整个出错时不丢：停多久都留着，恢复后按原来的先后补发；内容被拒收的不挡后面的', async () => {
   const store = openStore(':memory:');
-  for (const n of [1, 2, 3]) store.queue('/qa', { n });
-  const refuse = (status?: number) => async () => { throw Object.assign(new Error('没发成'), { status }); };
-  for (const status of [undefined, 401, 403, 429, 500, 502]) for (let i = 0; i < 60; i++) await flush(store, refuse(status));
-  assert.deepEqual(store.backlog(), { unsent: 3, refused: 0 });
+  for (const n of [1, 2, 3, 4]) store.queue('/qa', { externalId: `e${n}` });
+  for (const status of [undefined, 401, 403, 429, 500, 502]) for (let i = 0; i < 60; i++) await flush(store, async () => failWith(status));
+  assert.deepEqual(store.backlog(), { unsent: 4, refused: 0 });
   const got: unknown[] = [];
-  await flush(store, async (_, b) => { if (b.n === 2) await refuse(400)(); got.push(b.n); });
-  assert.deepEqual(got, [1, 3]);
-  assert.deepEqual(store.outbox().map(m => m.body), [{ n: 2 }]);
-  for (let i = 0; i < 9; i++) await flush(store, refuse(400));
+  await flush(store, async (_, b) => { if (b.externalId === 'e2') failWith(400); got.push(b.externalId); });
+  assert.deepEqual(got, ['e1', 'e3', 'e4']);
+  assert.deepEqual(store.outbox().map(m => m.body), [{ externalId: 'e2' }]);
+  for (let i = 0; i < 9; i++) await flush(store, async () => failWith(400));
   assert.deepEqual(store.backlog(), { unsent: 0, refused: 1 });
+});
+
+test('网站只对某一条出错：后面的照发，它自己的反馈跟着等；网站好着还一直出错的，最后不再发', async () => {
+  const store = openStore(':memory:');
+  const got: string[] = [];
+  const post = async (path: string, b: Record<string, unknown>) => { if (b.externalId === 'bad') failWith(500); got.push(`${path} ${b.externalId}`); };
+  store.queue('/qa', { externalId: 'bad' });
+  store.queue('/qa/feedback', { externalId: 'bad' });
+  store.queue('/qa', { externalId: 'good' });
+  await flush(store, post);
+  assert.deepEqual(got, ['/qa good']);
+  // 坏的再多，也挡不住好的
+  const many = openStore(':memory:');
+  for (const id of ['x1', 'x2', 'x3', 'x4', 'x5', 'ok']) many.queue('/qa', { externalId: id });
+  await flush(many, async (_, b) => { if (b.externalId !== 'ok') failWith(500); });
+  assert.deepEqual(many.backlog(), { unsent: 5, refused: 0 });
+  // 没有别的能证明网站是好的，不算它的错
+  for (let i = 0; i < 9; i++) await flush(store, post);
+  assert.deepEqual(store.backlog(), { unsent: 2, refused: 0 });
+  for (let i = 0; i < 4; i++) {
+    store.queue('/qa', { externalId: `later${i}` });
+    await flush(store, post);
+  }
+  assert.deepEqual(store.outbox().map(m => m.path), ['/qa/feedback']);
+  assert.equal(got.length, 5);
+});
+
+test('写不进网站会提醒负责人：拖过一天的每天一次，网站不收的每条一次，没发成功的下次再提醒', async () => {
+  let time = new Date('2026-12-24T02:00:00Z');
+  const store = openStore(':memory:', () => time);
+  const answer = (id: string) => {
+    store.record({ externalId: id, question: `问题${id}`, answer: '答', state: '已确认', sources: [], chat: 'oc_1', asker: 'ou_1' });
+    store.queue('/qa', { externalId: id });
+  };
+  const told: string[] = [];
+  const tell = async (text: string) => { told.push(text); };
+  const later = async (hours: number) => { time = new Date(time.getTime() + hours * 3_600_000); await remind(store, tell, time); };
+  answer('a');
+  await later(23);
+  assert.deepEqual(told, []);
+  time = new Date(time.getTime() + 2 * 3_600_000);
+  await assert.rejects(remind(store, async () => { throw new Error('飞书连不上'); }, time), /连不上/);
+  await later(0);
+  await later(2);
+  assert.equal(told.length, 1);
+  assert.match(told[0], /有 1 条问答没写进网站/);
+  await later(24);
+  assert.equal(told.length, 2);
+  for (let i = 0; i < 5; i++) await flush(store, async () => failWith(400));
+  await later(1);
+  await later(48);
+  assert.equal(told.length, 3);
+  assert.match(told[2], /网站一直不收[\s\S]*「问题a」/);
 });
 
 test('写网站的报错带着状态码，补发靠它分清该停还是该跳过', async () => {
@@ -313,7 +371,7 @@ test('等答案时网站一直报错也不反复发：有新答案才发一次',
   let tries = 0;
   const { history, ask } = talk();
   const it = setup('feishu:oc_1:ou_1', openStore(':memory:'), { handle: async () => null, post: async () => { tries++; throw new Error('502'); } }, history);
-  it.store.queue('/qa', { n: 1 });
+  it.store.queue('/qa', { externalId: 'e1' });
   ask('问');
   await it.call('kb_search', { query: '退费', record: '问' });
   await settle();
@@ -434,25 +492,66 @@ test('隐藏的工作表不读；飞书限流会重试', async () => {
   assert.ok(!seen.some(u => u.includes('hid')));
 });
 
-test('触发消息只取提问人自己最近一条，太久以前的不算；补答带防重编号', async () => {
-  let sentAt = Date.now() - 60_000;
+test('正在答的是哪条消息：按 CC Connect 的日志走，排队的先来先答，别人的不算', () => {
+  const me = 'feishu:oc_1:ou_1';
+  const at = (second: number) => `time=2026-12-24T10:00:${String(second).padStart(2, '0')}.000+08:00 level=INFO`;
+  const received = (second: number, id: string, key = me) => `${at(second)} msg="message received" platform=feishu msg_id=${id} session=${key} user="甲 session=feishu:oc_1:ou_9" content_len=9`;
+  const queued = (second: number, key = me) => `${at(second)} msg="message queued for busy session" session=${key} user=甲 queue_depth=1`;
+  const next = (second: number, left: number | '' = '') => `${at(second)} msg="processing queued message" session=${me}${left === '' ? '' : ` remaining_queue=${left}`}`;
+  const now = (...lines: string[]) => currentMessage(lines.join('\n'), me).id;
+  assert.equal(now(), '');
+  assert.equal(now(received(1, 'om_1'), received(2, 'om_x', 'feishu:oc_1:ou_2'), received(3, 'om_y', 'feishu:oc_2:ou_1')), 'om_1');
+  // 答第一条时又来两条：还是第一条；轮到以后依次是第二、第三条
+  const busy = [received(1, 'om_1'), received(2, 'om_2'), queued(2), received(3, 'om_3'), queued(3)];
+  assert.equal(now(...busy), 'om_1');
+  assert.equal(now(...busy, next(5, 1)), 'om_2');
+  assert.equal(now(...busy, next(5, 1), next(6, 0)), 'om_3');
+  assert.equal(now(...busy, next(5), next(6)), 'om_3');
+  assert.equal(now(...busy, next(5, 0)), 'om_3', '第二条排太久被丢掉了');
+  assert.equal(now(...busy, next(5, 1), next(6, 0), received(9, 'om_4')), 'om_4');
+});
+
+test('认出的消息要和会话记录里这一问的开始时间对得上，对不上就不认', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coach-turn-'));
+  mkdirSync(join(dir, 'logs'));
+  mkdirSync(join(dir, 'sessions'));
+  writeFileSync(join(dir, 'logs/cc-connect.log'), `${'x'.repeat(1_200_000)}\ntime=2026-12-24T10:00:01.000+08:00 level=INFO msg="message received" platform=feishu msg_id=om_1 session=feishu:oc_1:ou_1 user=a\n`);
+  const at = { ccConfig: join(dir, 'config.toml'), project: 'p' };
+  const asked = (...history: unknown[]) => writeFileSync(join(dir, 'sessions/p_1.json'), JSON.stringify({ active_session: { 'feishu:oc_1:ou_1': 's1' }, sessions: { s1: { history } } }));
+  const turn = () => ccTurn(at, ccHistory(at))({ chat: 'oc_1', user: 'ou_1' });
+  asked({ role: 'user', content: '问', timestamp: '2026-12-24T10:00:01.200+08:00' });
+  assert.equal(turn(), 'om_1');
+  // 半小时后定时任务触发的一问，没有对应的飞书消息
+  asked({ role: 'user', content: '问', timestamp: '2026-12-24T10:00:01.200+08:00' }, { role: 'assistant', content: '答', timestamp: '2026-12-24T10:00:09+08:00' }, { role: 'user', content: '定时', timestamp: '2026-12-24T10:30:00+08:00' });
+  assert.equal(turn(), '');
+  asked();
+  assert.equal(turn(), '');
+  rmSync(dir, { recursive: true });
+});
+
+test('触发消息按编号取，话题里的也一样；会话对不上、认不出就抛错；发出去的带防重编号', async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
+  let found: unknown = { message_id: 'om_new', chat_id: 'oc_1', sender: { sender_type: 'user', id: 'on_1' }, thread_id: 'omt' };
   const get = (async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    const items = url.includes('container_id') ? [
-      { message_id: 'om_bot', sender: { sender_type: 'app', id: 'cli' } }, { message_id: 'om_x', sender: { sender_type: 'user', id: 'ou_x' } },
-      { message_id: 'om_new', create_time: String(sentAt), sender: { sender_type: 'user', id: 'ou_1' } }, { message_id: 'om_old', sender: { sender_type: 'user', id: 'ou_1' } },
-    ] : [{ message_id: 'om_new', sender: { id: 'on_1' }, thread_id: 'omt' }];
-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 't', expire: 7200, data: { items } }));
+    return new Response(JSON.stringify({ code: 0, tenant_access_token: 't', expire: 7200, data: { items: [found] } }));
   }) as unknown as typeof fetch;
-  const im = createCoachIm({ appId: 'a', appSecret: 's' }, get);
-  assert.deepEqual(await im.trigger({ chat: 'oc_1', user: 'ou_1' }), { messageId: 'om_new', unionId: 'on_1', name: '', thread: 'omt' });
-  sentAt -= 600_000;
-  await assert.rejects(im.trigger({ chat: 'oc_1', user: 'ou_1' }), /找不到/);
-  assert.equal(await im.unionId({ chat: 'oc_1', user: 'ou_1' }), 'on_1');
+  const me = { chat: 'oc_1', user: 'ou_1' };
+  const im = createCoachIm({ appId: 'a', appSecret: 's' }, c => (c.user === 'ou_1' ? 'om_new' : ''), get);
+  assert.deepEqual(await im.trigger(me), { messageId: 'om_new', unionId: 'on_1', name: '', thread: 'omt' });
+  assert.match(calls.at(-1)!.url, /\/messages\/om_new\?/);
+  await assert.rejects(im.trigger({ chat: 'oc_1', user: 'ou_2' }), /认不出/);
+  await assert.rejects(im.trigger({ chat: '', user: '' }), /认不出/);
+  for (const wrong of [{ chat_id: 'oc_2', sender: { sender_type: 'user', id: 'on_1' } }, { chat_id: 'oc_1', sender: { sender_type: 'app', id: 'cli' } }, null]) {
+    found = wrong;
+    await assert.rejects(im.trigger(me), /认不出/);
+  }
+  const body = () => JSON.parse(String(calls.at(-1)?.init?.body));
   await im.reply('om_new', '答', 'k'.repeat(80));
-  const body = JSON.parse(String(calls.at(-1)?.init?.body));
-  assert.deepEqual([body.uuid.length, JSON.parse(body.content)], [50, { text: '答' }]);
+  assert.deepEqual([body().uuid.length, JSON.parse(body().content)], [50, { text: '答' }]);
+  await im.send('oc_owner', '提醒', 'k');
+  assert.match(calls.at(-1)!.url, /receive_id_type=chat_id/);
+  assert.deepEqual([body().receive_id, body().uuid, JSON.parse(body().content)], ['oc_owner', 'k', { text: '提醒' }]);
 });
 
 test('凭据只取这个项目的，认不出就报错', () => {

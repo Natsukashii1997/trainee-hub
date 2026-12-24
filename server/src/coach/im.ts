@@ -12,41 +12,36 @@ export function callerOf(sessionKey: string | undefined): Caller {
 }
 
 export interface CoachIm {
-  /** 触发这一轮的消息：这个人在这个会话里最近发的一条，要在十分钟内。话题里的消息这样查不到，没有这个限制就会认成他更早的一条 */
+  /** 触发这一轮的消息；认不出就抛错。unionId 是提问人在不同飞书应用之间通用的编号 */
   trigger(caller: Caller): Promise<{ messageId: string; unionId: string; name: string; thread: string }>;
-  /** 提问人在不同飞书应用之间通用的编号 */
-  unionId(caller: Caller): Promise<string>;
   /** key 相同的一小时内只会发出一次 */
   reply(messageId: string, text: string, key: string): Promise<void>;
+  /** 往一个会话里发一条，key 同上。只用来提醒负责人 */
+  send(chat: string, text: string, key: string): Promise<void>;
 }
 
-export function createCoachIm(config: AppCredentials, get: typeof fetch = fetch): CoachIm {
+/** current：正在答的是哪条消息，见 turn.ts */
+export function createCoachIm(config: AppCredentials, current: (caller: Caller) => string, get: typeof fetch = fetch): CoachIm {
   const app = createFeishuApp(config, message => new Error(message), get);
   async function call(path: string, body?: Record<string, unknown>) {
     const got = await app.request(path, body);
     if (got.body.code === 0) return obj(got.body.data);
     throw new Error(`飞书返回错误（${String(got.body.code ?? `HTTP ${got.status}`)}）`);
   }
-  async function latest({ chat, user }: Caller) {
-    if (!chat || !user) throw new Error('认不出提问人');
-    const query = new URLSearchParams({ container_id_type: 'chat', container_id: chat, sort_type: 'ByCreateTimeDesc', page_size: '30' });
-    const { items } = await call(`/im/v1/messages?${query}`);
-    const mine = (Array.isArray(items) ? items : []).map(obj).find(m => obj(m.sender).sender_type === 'user' && obj(m.sender).id === user);
-    const messageId = str(mine?.message_id);
-    if (!messageId) throw new Error('找不到触发这一轮的飞书消息');
-    const full = await call(`/im/v1/messages/${encodeURIComponent(messageId)}?user_id_type=union_id`);
-    const m = obj(Array.isArray(full.items) ? full.items[0] : null);
-    return { messageId, unionId: str(obj(m.sender).id), name: '', thread: str(m.thread_id), sentAt: Number(mine?.create_time) };
-  }
   return {
     async trigger(caller) {
-      const { sentAt, ...m } = await latest(caller);
-      if (!(Date.now() - sentAt < 600_000)) throw new Error('找不到触发这一轮的飞书消息');
-      return m;
+      const messageId = caller.user && current(caller);
+      if (!messageId) throw new Error('认不出触发这一轮的飞书消息');
+      const { items } = await call(`/im/v1/messages/${encodeURIComponent(messageId)}?user_id_type=union_id`);
+      const m = obj(Array.isArray(items) ? items[0] : null);
+      if (str(m.chat_id) !== caller.chat || obj(m.sender).sender_type !== 'user') throw new Error('认不出触发这一轮的飞书消息');
+      return { messageId, unionId: str(obj(m.sender).id), name: '', thread: str(m.thread_id) };
     },
-    unionId: async caller => (await latest(caller)).unionId,
     async reply(messageId, text, key) {
       await call(`/im/v1/messages/${encodeURIComponent(messageId)}/reply`, { msg_type: 'text', content: JSON.stringify({ text }), uuid: key.slice(0, 50) });
+    },
+    async send(chat, text, key) {
+      await call('/im/v1/messages?receive_id_type=chat_id', { receive_id: chat, msg_type: 'text', content: JSON.stringify({ text }), uuid: key.slice(0, 50) });
     },
   };
 }

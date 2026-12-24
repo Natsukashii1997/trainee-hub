@@ -10,6 +10,8 @@ import type { Store } from './store.ts';
 export interface History {
   /** at 这一刻正在答的那一问，最后发出去的原文；还没答完、或者被打断了就是空 */
   answer(chat: string, asker: string, at: string): string;
+  /** 他正在等答案的那一问是什么时候开始答的；没有就是 -Infinity */
+  asking(chat: string, asker: string): number;
   /** 这个人在这个会话里最近收到的一条回复 */
   last(chat: string, asker: string): string;
 }
@@ -52,6 +54,7 @@ export function ccHistory({ ccConfig, project }: Pick<CoachConfig, 'ccConfig' | 
       }
       return newest([...replies.keys()], e => replies.get(e) ?? '');
     },
+    asking: (chat, asker) => Math.max(...sessions(chat, asker).map(s => s.at(-1)).filter(e => e && !e.mine).map(e => e!.at), -Infinity),
     last: (chat, asker) => newest(sessions(chat, asker).flat().filter(e => e.mine), e => e.text),
   };
 }

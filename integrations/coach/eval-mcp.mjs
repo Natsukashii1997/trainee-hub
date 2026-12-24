@@ -12,5 +12,5 @@ const config = loadConfig(home);
 serve(createCoach({
   config, caller: callerOf(process.env.CC_SESSION_KEY), index: () => loadIndex(home), source: createSource(credentialsOf(config)), store: openStore(home), platform: null,
   skills: skillsIn(join(home, 'app/skills')),
-  im: { trigger: async () => ({ messageId: 'om_eval', unionId: 'on_eval', name: '', thread: '' }), unionId: async () => 'on_eval', reply: async () => { throw new Error('评测里不发消息'); } },
+  im: { trigger: async () => ({ messageId: 'om_eval', unionId: 'on_eval', name: '', thread: '' }), reply: async () => { throw new Error('评测里不发消息'); }, send: async () => { throw new Error('评测里不发消息'); } },
 }), await fromEnv());
