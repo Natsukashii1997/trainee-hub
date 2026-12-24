@@ -370,6 +370,7 @@ describe('上传', () => {
     const left = screen.queryByRole('button', { name: '发布分享' });
     if (left) fireEvent.click(left);
     await waitFor(() => expect(where()).toBe('/v4/share/r9'));
+    expect(await screen.findByText('这是草稿，其他成员看不到。')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '发布分享' })).toBeNull();
     expect(sent('POST', '/resources')).toHaveLength(1);
   });

@@ -47,7 +47,7 @@
   - 前端：新增 `useAutoTags.ts`（停笔后排任务、旧结果作废）；`Editor.tsx`、`ShareCard.tsx`、`Share.tsx`、`Detail.tsx`、`AiAccess.tsx` 接真数据；`cover.ts` 删掉按关键词冒充的归类；`pages.css` 补回 `.v4-hidden`，GitHub Tidings 页不再漏出「第 1 个，共 7 个」。AI News 的「今日 N 篇」改成「N 篇」（不全是当天的），榜单的「实时增速」改成「近期增速」（数据每天更新）。
   - 文档：PRD v4.0 第 3、4.2、4.4、4.5、5.1、5.2、6、7、11 节，`docs/AI接入.md`、`docs/AI助手.md`、AGENTS.md「AI 接入」；已登记 DECIDED.md（新加 8 行，4 个旧行备注写明哪部分被取代）。
 - 常浩试用后的三处修改（同日）：AI News 标题里的关键信息加粗、只在词和词之间断行（规则在 `newsKind.tsx`，用一半历史标题定、另一半检验）；GitHub Tidings 标题旁写「12.23 更新」；长摘要会盖住「看原文」，改成先换小字、再收短摘要。去掉内容的清单他看过对照页，答复「其余都按照新版来」。
-- 测试：`npx vitest run` 原样结果 `Test Files 31 passed (31)`、`Tests 353 passed (353)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 383` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 31` / `ℹ fail 0`；`npm run typecheck`、`vite build` 通过。改 `Editor.tsx`、`ShareCard.tsx` 前先单独提交了一组记录原有行为的测试，新旧代码都过。
+- 测试：`npx vitest run` 原样结果 `Test Files 31 passed (31)`、`Tests 362 passed (362)`；`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 383` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 31` / `ℹ fail 0`；`npm run typecheck`、`vite build` 通过。改 `Editor.tsx`、`ShareCard.tsx` 前先单独提交了一组记录原有行为的测试，新旧代码都过。
 - 验证：隔离环境（库 `trainee_hub_158`，端口 5335、5340，本机 AI 助手）里用真 Claude 和真 Codex 各归过类，每次 6–9 秒；Prompt、ZIP、GitHub 三种都发布过，选的底色存进库、分享页照着显示；复制、下载、去 GitHub 各让次数加一；收藏数量和筛选对得上；GitHub 来源发新版本、改信息、下载 ZIP 都走通；停掉 AI 助手后提示自己选标签，仍能发布。1440 和 1280 宽没有横向溢出。和已确认的版本同宽并排比过五个画面，布局、配色、间距一致。没验的：线上服务器上的真实归类（发布后验）。
 - 截图：`docs/design/v4/` 里六张 `*-2026-12-24.png`；并排对照在 `evidence/2026-12-24-v4真实功能/`。
 - 发布与回读：写这一节时未发布，结果写在 #158。

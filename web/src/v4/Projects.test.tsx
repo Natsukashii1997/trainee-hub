@@ -34,7 +34,7 @@ test('新数据坏了：照样显示上一次的，并说明', async () => {
 
 test('精选按分类看；换分类从第一张开始，且对外界面不暴露内部说明文案', async () => {
   const pick = (name: string, group: string): Project => ({ ...item, source: `p/${name}`, name, group });
-  open({ boards: [{ id: 'picks', day: '2026-12-22', items: [pick('one', '写代码'), pick('two', '写代码'), pick('three', '做设计')] }, { id: 'd7', day, items: [item] }], failed: false });
+  open({ boards: [{ id: 'picks', day, items: [pick('one', '写代码'), pick('two', '写代码'), pick('three', '做设计')] }, { id: 'd7', day: '2026-12-22', items: [item] }, { id: 'skills', day: '2026-12-20', items: [item] }], failed: false });
   const middle = () => document.querySelector('.v4-flow-card.on h2')!.textContent;
   fireEvent.click(await screen.findByRole('button', { name: '第 2 个：two' }));
   expect(middle()).toBe('two');

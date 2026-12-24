@@ -129,6 +129,16 @@ describe('排版与数据清洗辅助函数', () => {
     ['Anthropic 复盘 AI 自我改进 14 天等待期试点：', '能力研究用量降至 0.3%', ''],
     // 在开头
     ['', '英伟达 2026 年投资至少 700 亿美元，', '参与 148 轮融资被称“AI 央行”'],
+    // 「研究人员」「发布会」是一个词，不能拆成两行；「发布两个月」说的是时间
+    ['', 'AI 研究人员工资十年来翻了三倍', ''],
+    ['', '谷歌研究员离职创办新公司', ''],
+    ['', '微软研究院提出新的推理框架', ''],
+    ['', 'OpenAI 发布会将于 1 月 6 日举行', ''],
+    ['', '中国开源模型下载量首次超过美国', ''],
+    ['', 'OpenAI Skydive 发布不到 24 小时被逆向，', '开源平替 Freefall 与 Opensky 涌现'],
+    ['', 'Anthropic OSS Scanner 发布两个月已促成开源项目修补超 21000 个问题', ''],
+    ['Meta 发布', '生成式视频模型 Muse Video', ''],
+    ['METR 研究 ', '2026 年 2 月至 9 月发布的 14 个模型的作弊行为', ''],
     // 认不出轻重的整句加粗
     ['', 'vLLM 从第一天起支持 Meta 29.6B 多模态模型', ''],
     ['', '第1条', ''],
@@ -138,18 +148,22 @@ describe('排版与数据清洗辅助函数', () => {
   });
 
   test('标题只在词和词之间断行，拼起来一字不差', () => {
-    const title = 'SemiAnalysis 分析美国国会通过 S. 6088 出口管制法案及其对半导体供应链的影响，约 9100 个智能体';
+    const title = 'SemiAnalysis 分析美国国会通过 S. 6088 出口管制法案及其对半导体供应链的影响，约 9100 个智能体窃取加密货币，人工智能安全性堪忧';
     const parts = phrases(title);
     expect(parts.join('').replace(/\u00a0/g, ' ')).toBe(title);
-    for (const word of ['出口管制', '法案', '半导体', '供应链', '影响，', '智能体', 'S.\u00a06088', '约\u00a09100\u00a0个']) {
+    for (const word of ['出口管制', '法案', '半导体', '供应链', '影响，', '智能体', '加密货币', '人工智能', '安全性', 'S.\u00a06088', '约\u00a09100\u00a0个']) {
       expect(parts.filter(p => p.includes(word))).toHaveLength(1);
     }
+    // 书名号、引号贴着里面的字，不单独留在行尾或行首
+    const { container: marks } = render(<Phrases>美国国会通过《出口管制现代化法案》，引发“密码战争”之争</Phrases>);
+    expect(marks.innerHTML).toContain('<wbr>');
+    expect(marks.innerHTML).not.toMatch(/[《“]<wbr>|<wbr>[》”，]/);
     const { container } = render(<Phrases>{title}</Phrases>);
     expect(container.querySelectorAll('wbr')).toHaveLength(parts.length - 1);
   });
 
   test('卡片放不下时换小字，还放不下就收短摘要；放得下就不动', () => {
-    const size = (over: { normal: number; tight: number }) => {
+    const size = (over: { normal: number; tight: number }, resized?: typeof over) => {
       // 正文区高 300、摘要高 130、底行高 40；底行的位置决定超出多少
       vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
         return this.matches('.v4-deck-body') ? 300 : this.matches('.v4-deck-sum') ? 130 : 40;
@@ -159,6 +173,7 @@ describe('排版与数据清洗辅助函数', () => {
       });
       vi.spyOn(window, 'getComputedStyle').mockReturnValue({ lineHeight: '26px' } as CSSStyleDeclaration);
       const { container } = render(<NewsDeck items={many(1)} />);
+      if (resized) { over = resized; fireEvent(window, new Event('resize')); }
       const state = [container.querySelector('.v4-deck-body')!.classList.contains('tight'), container.querySelector<HTMLElement>('.v4-deck-sum')!.style.getPropertyValue('-webkit-line-clamp')];
       cleanup();
       vi.restoreAllMocks();
@@ -167,6 +182,9 @@ describe('排版与数据清洗辅助函数', () => {
     expect(size({ normal: 0, tight: 0 })).toEqual([false, '']);
     expect(size({ normal: 60, tight: 0 })).toEqual([true, '']);
     expect(size({ normal: 90, tight: 30 })).toEqual([true, '3']);
+    // 窗口变宽变窄后重新量
+    expect(size({ normal: 0, tight: 0 }, { normal: 90, tight: 30 })).toEqual([true, '3']);
+    expect(size({ normal: 90, tight: 30 }, { normal: 0, tight: 0 })).toEqual([false, '']);
   });
 
   test('keepModelNbsp / cleanSource / pureSummary 正常工作', () => {
