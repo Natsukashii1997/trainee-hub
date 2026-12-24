@@ -66,11 +66,11 @@ export default function AiAccess() {
                     </tr>
                   );
                 })}
-                <tr><td>飞书答疑</td><td>仅支持亚古兽</td><td>—</td><td>Hermes 派单</td><td>知识库、工具、问答记录</td><td>问答记录</td></tr>
-                <tr><td>飞书收录内容提取</td><td>仅支持亚古兽</td><td>—</td><td>Hermes 派单</td><td>被回复的飞书消息</td><td>待确认的收录，收录人确认后保存</td></tr>
+                <tr><td>飞书答疑</td><td>仅支持机械邪龙兽</td><td>—</td><td>CC Connect</td><td>知识库、工具、问答记录</td><td>问答记录</td></tr>
+                <tr><td>飞书收录内容提取</td><td>仅支持机械邪龙兽</td><td>—</td><td>CC Connect</td><td>被回复的飞书消息</td><td>待确认的收录，收录人确认后保存</td></tr>
               </tbody>
             </table>
-            <p className="v4-hint">飞书这两项由飞书里的 Agent 负责，用哪家模型在亚古兽那边切换。</p>
+            <p className="v4-hint">飞书这两项由飞书里的 Agent 负责，用哪家模型在机械邪龙兽那边切换。</p>
             <h3 className="v4-h3">对外开放</h3>
             <p>拿到下面「Agent 密钥」的程序能搜全员可见的内容，能写问答和收录候选，能领取上面四项 AI 任务。停用密钥就关闭。</p>
             <h3 className="v4-h3">数据对象</h3>

@@ -10,9 +10,9 @@
 | 配飞书扫码登录、改 v4.0 登录与会话 | [docs/飞书登录.md](docs/飞书登录.md)（要在飞书开放平台做的事、环境变量、失败原因码）；代码在 `server/src/v4/` |
 | 做 v4.0 的界面 | 先查 [docs/DECIDED.md](docs/DECIDED.md)。风格基调：按 base.org 首页 1:1 复刻（常浩 2026-12-18 指定，#112，首页 12-21 定稿）；配色「晴空蓝」（常浩 2026-12-19 定）：底 `#fdfdfe`、蓝 `#0070e0`、悬停和选中 `#0099ff`，点阵四色黄 `#ebba00`、绿 `#a7e66b`、紫 `#cd99fd`、蓝 `#0070e0`，变量在 `v4.css` 的 `--v4-*`；样式和实测数值在 `web/src/v4/v4.css`，点阵画法在 `web/src/v4/pixelSim.ts`，路由 `/v4`，基线截图 `docs/design/v4/`。首页一屏放下、不要原站通告条；没有单独的登录页，没登录都落在首页，顶栏右上角没登录是「登录」、登录后是头像和名字，不放「上传分享」（常浩 2026-12-23 定，#150）；中文字体冬青黑体（Hiragino Sans GB）、标题字重 300；鼠标经过只有一层偏淡的像素星尘（`cursorDust.ts`，只监听舞台、减少动态效果时关闭），不做原站那圈跟着鼠标的蓝色点阵（常浩 2026-12-18 定，12-19 认可 Antigravity 打磨版） |
 | 发布、服务器、备份恢复、对外开放 | [docs/部署.md](docs/部署.md)（备案 2026-12-24 已通过，还没对公网开放） |
-| 改知识库（LLM Wiki：原料、AI 自动整理和自查、页面、版本） | [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 5.3 节；代码 `server/src/v4/knowledge.ts`（页面和原料）、`wikiAuto.ts`（自动整理）、`web/src/v4/Knowledge*.tsx`、正文渲染 `web/src/v4/Markdown.tsx` |
-| 让飞书机器人读飞书知识库：要开的权限、怎么把应用加进空间（平台自己已不同步） | [docs/飞书知识库.md](docs/飞书知识库.md) |
-| 把亚古兽接到平台（答疑） | [docs/亚古兽接入.md](docs/亚古兽接入.md) |
+| 改知识库（LLM Wiki：每晚扫飞书知识库、AI 更新页面、自查、版本） | [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 5.3 节；代码 `server/src/v4/wikiScan.ts`（扫飞书）、`wikiAuto.ts`（自动整理）、`knowledge.ts`（页面）、`web/src/v4/Knowledge*.tsx`、正文渲染 `web/src/v4/Markdown.tsx` |
+| 飞书知识库：要开的权限、怎么把应用加进空间、收哪些不收哪些、什么时候扫 | [docs/飞书知识库.md](docs/飞书知识库.md) |
+| 飞书答疑机器人（机械邪龙兽）：角色、带教方法、知识库检索、问题登记、安装、评测 | [docs/机械邪龙兽接入.md](docs/机械邪龙兽接入.md)；代码在 `server/src/coach/`、`integrations/coach/` |
 | 让飞书 Agent 把问答写进来、收录消息 | [docs/Agent接口.md](docs/Agent接口.md)（v4.0 的接口；旧的 `/bot/v1` 只在演示模式用） |
 | 改平台里的 AI 功能、跑 AI 助手 | [docs/AI助手.md](docs/AI助手.md) |
 | 写后端、加命令或查询 | v4.0 的新对象、新接口（资源、版本、收藏、取用记录、知识卡片等）只以 [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 3–6 节为准，不沿用旧 PRD 的对象、命令和状态。旧 [docs/PRD.md](docs/PRD.md) 第 4、13 节和 [docs/骨架验收.md](docs/骨架验收.md) 只用来看懂、兼容现有代码，不是新需求依据 |
