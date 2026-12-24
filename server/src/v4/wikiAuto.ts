@@ -99,10 +99,11 @@ async function material(c: Db, about: string, first: string[], cited: string[] =
 }
 
 /** 自查的这一页，依据的文档和问答现在怎么写：每晚的扫描漏掉的改动，靠它兜底。直接用过的几段在前，其余按像不像排。
- *  页面里有的话出处没登记过（自查把内容从别的页面挪过来、文档里的一节挪去了别的文档），到其余原文里找最像的那几节一起给，不然会被当成原文里删掉了。
- *  全都放得下才算给全了（whole），没给全的不能说「原文里没有了」。有人改过的页面不拿原文去盖，返回 null。另外找来的只给其中一节，path 是它所在的各级标题 */
+ *  登记过的每一段都放得下才算给全了（whole），没给全的不能说「原文里没有了」。
+ *  页面里有的话出处没登记过（自查把内容从别的页面挪过来、文档里的一节挪去了别的文档），到其余原文里找最像的那几节一起给；
+ *  像不像分不清讲的是不是同一个东西，所以只要别处有像的，这几句（held）就不许删，由 check 把关。有人改过的页面不拿原文去盖，返回 null。另外找来的只给其中一节，path 是它所在的各级标题 */
 interface Ref { id: string; title: string; content: string; place: string; on: string; path?: string; lines?: string[] }
-async function refsOf(c: Db, page: { id: string; content: string }): Promise<{ refs: Ref[]; whole: boolean; keep: string[] } | null> {
+async function refsOf(c: Db, page: { id: string; content: string }): Promise<{ refs: Ref[]; whole: boolean; keep: string[]; held: string[] } | null> {
   const { rows: all } = await c.query<Ref & { own: boolean; used: boolean }>(
     `with mine as (select s.id, s.doc_id from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1)
      select o.id, o.title, o.content, o.place, to_char(coalesce(o.edited_at, o.created_at) at time zone 'Asia/Shanghai', 'YYYY-MM-DD') as "on",
@@ -121,14 +122,14 @@ async function refsOf(c: Db, page: { id: string; content: string }): Promise<{ r
   }
   const more = elsewhere(page.content, finder(rows.map(r => r.content)), all.filter(r => !r.used));
   left = NEAR_CHARS;
-  let whole = refs.length === rows.length;
+  const whole = refs.length === rows.length;
   for (const { from: r, path, lines } of more) {
     const content = lines.join('\n');
-    if (content.length > left) { whole = false; continue; }
+    if (content.length > left) continue;
     refs.push({ id: r.id, title: r.title, content, place: r.place, on: r.on, path, lines });
     left -= content.length;
   }
-  return refs.length ? { refs, whole, keep: whole ? [...backedBy(page.content, finder(refs.map(r => r.content)))] : [] } : null;
+  return refs.length ? { refs, whole, held: more.flatMap(m => m.said), keep: whole ? [...backedBy(page.content, finder(refs.map(r => r.content)))] : [] } : null;
 }
 
 /* ---------- 问什么、怎么验 ---------- */
@@ -156,9 +157,9 @@ export const WIKI_SPEC: Spec = {
       ? '这次的任务：根据「原料」新建或更新页面，最多 3 页，宁少勿滥；「已有页面」里有讲同一件事的，优先更新那一页；没有值得留下的就给空数组。原料是一条问答时，只留对别人也有用的，不写是谁问的；写明不能当依据的，不拿它写新内容，已有页面里只靠它支持的内容删掉。原料是文档时，以它现在的内容为准：「改掉或删掉的行」是作废的旧说法，【】里是它原来所在的标题，别的标题下写着一样的不受影响；已有页面里还留着的，换成新的或去掉；「还写着旧说法的页面」里列的要逐页处理。整页讲的东西都已经从文档里删掉的，不用改，把编号写进 drops，会撤成草稿；只删掉一部分的，改页面，不要撤。文档自己写明是草稿、待验证的，页面里也写明。merges 给空数组。'
       : '这次的任务：自查「已有页面」里的第一页，和其余几页对照着看。有问题才改，没有就给空数组，不要为改而改。看这几样：和别的页面讲同一件事的，合并：把两页的内容并进留下的那一页（放进 pages），并在 merges 里写明 from（并掉的编号）、into（留下的编号）；前后矛盾的；写得绕或重复的；太长该拆的；「失效链接」里的，改成对的页面或去掉方括号；和别的页面有关却没互相链接的。最多改动 3 页。不能凭自己的知识加新事实。'
         + (!refs(i).length ? 'drops 给空数组。' : '「原文依据」是第一页用过的文档和问答现在的内容，先逐句拿它核对第一页：价格、比例、日期、状态、规则、由谁负责这些和原文不一样的，都按原文现在的改，change 写明从什么变成什么；几份原文依据说法不同的，以最后修改晚的为准。原文依据是问答的，不写是谁问的。换了说法、意思一样的不算问题，不要动。核对出来的问题只改对不上的那几句，其余照抄，不重新排版；原文里有、这一页没讲的，不用补。'
-          + (refs(i).some(r => Array.isArray(r.lines)) ? '「别处的原文」是按字面像不像从别的文档里找来的，多半讲的是别的产品、别的部门。原文依据里讲到的，一律以原文依据为准，别处的写得再新也不用。只有第一页的某句话在原文依据里没有讲到时才看它：标题和所在章节写明和第一页讲的是同一个对象、同一件事的，说明这句话没有删，数字、规则不一样的按它改；对象不同或者看不出讲的是谁的，当作没有这一节，不拿它的任何内容改第一页。' : '')
+          + (strings(i.held).length ? '「别处的原文」是按字面像不像从别的文档里找来的，可能是第一页某句话的出处，也可能讲的是别的产品、别的部门。原文依据里讲到的，一律以原文依据为准，别处的写得再新也不用。原文依据没讲到的，别处那一节的标题和所在章节写明和第一页讲的是同一个对象、同一件事，数字、规则不一样的，才按它改；对象不同或者看不出讲的是谁的，不拿它的任何内容改第一页。「要留着的句子」是第一页里原文依据没讲到、别处有像的，不能算已经删掉：不管别处讲的是谁，一句都不要去掉，去掉了整次不收。' : '')
           + (i.whole === true
-            ? '原文已经给全：第一页里写着、原文依据和讲同一个对象的别处的原文里都找不到的规则和数据，是后来删掉的，去掉；整页讲的东西原文里都没有了的，不用改，把编号写进 drops，会撤成草稿。'
+            ? '原文已经给全：第一页里写着、原文依据里找不到、也不在「要留着的句子」里的规则和数据，是后来删掉的，去掉；整页讲的东西在原文依据和别处的原文里都没有了的，不用改，把编号写进 drops，会撤成草稿。'
             : '原文太长，只给了最相关的几段：这几段里没提到，不等于已经删掉，不要因为找不到就删。drops 给空数组。')),
     DATA_ONLY,
     ...(i.sourceId ? [data('原料标题', String(i.title)), ...(i.place || i.editedAt ? [data('原料信息', `所在目录：${str(i.place) || '最外层'}\n最后修改：${str(i.editedAt) || '不知道'}`)] : []), data('原料', String(i.content)),
@@ -166,6 +167,7 @@ export const WIKI_SPEC: Spec = {
       ...(strings(i.stale).length ? [data('还写着旧说法的页面', strings(i.stale).join('\n').slice(0, DIFF_CHARS))] : [])] : []),
     ...(Array.isArray(i.pages) ? i.pages : []).map(obj).map(p => data('已有页面', `编号：${str(p.id)}\n标题：${str(p.title)}\n主题：${str(p.topic)}\n摘要：${str(p.summary)}\n依据日期：${str(p.asOf) || '不知道'}\n正文：\n${str(p.content)}`)),
     ...refs(i).map(r => data(Array.isArray(r.lines) ? '别处的原文' : '原文依据', `标题：${str(r.title)}\n所在目录：${str(r.place) || '最外层'}\n${r.path ? `所在章节：${str(r.path)}\n` : ''}最后修改：${str(r.on)}\n内容：\n${str(r.content)}`)),
+    ...(strings(i.held).length ? [data('要留着的句子', strings(i.held).join('\n'))] : []),
     ...(i.sourceId ? [] : [data('失效链接', strings(i.dead).join('\n') || '没有')]),
     data('已有标题', strings(i.titles).join('\n') || '还没有页面'),
     data('占用的标题', strings(i.taken).join('\n') || '没有'),
@@ -220,6 +222,13 @@ export const WIKI_SPEC: Spec = {
     };
     const [sole, cited] = [strings(input.sole), strings(input.cited)];
     if ([...updated].some(id => known.has(id) && !sole.includes(id) && lost(id, cited.includes(id) ? KEEP_CITED : KEEP, movedTo(id))) || merges.some(m => lost(m.from, KEEP_MERGED, all))) return null;
+    // 别处还有像的，不能算原文里删掉了：改过数字、换了位置、并到别的页面都行，少了一句就整次不收
+    if (strings(input.held).length) {
+      const now = finder([...kept.map(p => p.content), ...[...known].filter(([id]) => !updated.has(id) && !gone.has(id)).map(([, p]) => str(p.content))]);
+      const missing = strings(input.held).filter(s => now(units(s)).score < 0.5).length;
+      console.log(`知识库核对${missing ? '没收下' : ''}：要留着的 ${strings(input.held).length} 句，少了 ${missing} 句`);
+      if (missing) return null;
+    }
     // 自查只能撤核对的那一页：别的页面没给它们的原文
     const mayDrop = (id: string) => input.doc === true || id === input.focus;
     const drops = (Array.isArray(out.drops) ? out.drops : []).map(obj).filter(d => mayDrop(str(d.pageId))).flatMap(d => (known.has(str(d.pageId)) && !updated.has(str(d.pageId)) ? [{ id: str(d.pageId), why: hide(str(d.why)).slice(0, 200) }] : []));
@@ -397,7 +406,7 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
     const task = await add(page.admin, {
       focus: page.id, dead: linkNames(page.content).filter(t => !exists.has(t.toLowerCase())), ...given,
       // 原文给全了的，只保原文里还有的；没给全的照常，旧内容要留一半以上
-      ...(from ? { refs: from.refs, whole: from.whole, pages: seen.map(p => (p.id === page.id && from.whole ? { ...p, keep: from.keep } : p)) } : {}),
+      ...(from ? { refs: from.refs, whole: from.whole, held: from.held, pages: seen.map(p => (p.id === page.id && from.whole ? { ...p, keep: from.keep } : p)) } : {}),
     });
     // 先记成查过，没做成的由 settle 改回来。页面有了新变化就重新记分
     await c.query('update wiki_page set checked_version = version, checked_at = now(), check_task = $2, check_score = case when checked_version = 0 then check_score else 0 end where id = $1', [page.id, task]);

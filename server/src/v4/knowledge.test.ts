@@ -617,7 +617,7 @@ describe('自动整理', () => {
         (await pool.query(`insert into wiki_source (title, content, before, added_by, status, doc_id, edited_at) select $2, $3, $3, added_by, 'done', $1, $4::timestamptz from wiki_source limit 1 returning id`, [id, title, content, `${on}T12:00:00+08:00`])).rows[0].id as string;
       const sourcesOf = async (id: string) => (await pool.query('select s.title from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1 order by s.title', [id])).rows.map(r => r.title);
 
-      test('出处没登记过的内容：到别的原文里找来一起给，不当成删掉的，也不许因此整页撤；太长放不下的不算给全', async () => {
+      test('出处没登记过的内容：到别的原文里找来一起给，不当成删掉的，也不许因此整页撤；那一节太长放不下，也照样留着', async () => {
         const [id, only2] = [await put('怎么退款', `${rule(15)}${ticket}`, 9), await put('优惠券', ticket)];
         const m = await addDoc('m', '课程手册', `# 课程手册\n## 上课\n上课地点在三楼，提前十分钟到。\n## 优惠券\n${ticket}`);
         const task = (await next())!;
@@ -637,8 +637,41 @@ describe('自动整理', () => {
         // 那一节太长放不下
         await pool.query(`update wiki_source set content = $2 where id = $1`, [m, `# 优惠券\n${ticket}\n${'这一行只是为了把这一节撑长。\n'.repeat(700)}`]);
         const cut = await again();
-        assert.match(cut.prompt, /只给了最相关的几段/);
+        assert.match(cut.prompt, /原文已经给全/);
+        assert.match(cut.prompt, /<要留着的句子-\w+>\n用优惠券付的部分不退现金\n退回同等面额的券\n/);
         assert.ok(!cut.prompt.includes('把这一节撑长'));
+      });
+
+      test('别处还有像的，不许当成删掉的：少一句整次不收；改了数字、换了说法、并到别的页面的照收', async () => {
+        const leave = (n: number) => `请假要提前 ${n} 天跟班主任说，一期最多请 3 次。`;
+        const body = `${rule(15)}${other}${book}`;
+        const said = '请假提前 2 天跟班主任讲，一期最多请五次。';
+        const id = await put('退款和报名', `${body}${leave(1)}`);
+        const mate = await put('请假', '请假的事看这一页，先想好要请几天、谁来替你记笔记。', 1);
+        const m = await addDoc('m', '考勤规定', `# 考勤规定\n## 请假\n${leave(2)}\n## 迟到\n迟到二十分钟以上算缺课。`);
+        await pool.query(`update wiki_source set content = content || E'\\n' || $1 where doc_id = 't'`, [book]);
+        // 先取一次，让没收下的那次记上「歇一会儿」，再把时间拨过去
+        const again = async () => { await next(); await pool.query(`update wiki_page set checked_at = now() - case when id = $1 then interval '8 days' else interval '1 hour' end, check_at = now(), check_score = 0`, [id]); await rested(); return (await next())!; };
+        const task = (await next())!;
+        assert.match(task.prompt, /原文已经给全/);
+        assert.match(task.prompt, /<要留着的句子-\w+>\n请假要提前 1 天跟班主任说\n一期最多请 3 次\n<\/要留着的句子/);
+        await done(task, { pages: [write({ pageId: id, title: '退款和报名', content: body, change: '去掉请假规定' })], merges: [], drops: [] });
+        assert.equal((await read(id)).content, `${body}${leave(1)}`);
+        await done(await again(), { pages: [write({ pageId: id, title: '退款和报名', content: `${body}请假要提前 1 天跟班主任说。`, change: '去掉一期最多请 3 次' })], merges: [], drops: [] });
+        assert.equal((await read(id)).content, `${body}${leave(1)}`);
+        await done(await again(), { pages: [write({ pageId: id, title: '退款和报名', content: `${body}${said}`, change: '请假从提前 1 天改成 2 天' })], merges: [], drops: [] });
+        assert.equal((await read(id)).content, `${body}${said}`);
+        const old = (await read(mate)).content;
+        await done(await again(), { pages: [write({ pageId: id, title: '退款和报名', content: `${body}请假见 [[请假]]。` }), write({ pageId: mate, title: '请假', content: `${old}${leave(2)}` })], merges: [], drops: [] });
+        assert.deepEqual([(await read(id)).content, (await read(mate)).content], [`${body}请假见 [[请假]]。`, `${old}${leave(2)}`]);
+        // 别处也没有了：可以去掉
+        await pool.query('delete from wiki_source where id = $1', [m]);
+        await pool.query('update wiki_page set content = $2 where id = $1', [id, `${body}${leave(2)}`]);
+        await pool.query(`update wiki_page set content = $2 where id = $1`, [mate, old]);
+        const gone = await again();
+        assert.ok(!gone.prompt.includes('<要留着的句子-'));
+        await done(gone, { pages: [write({ pageId: id, title: '退款和报名', content: body, change: '去掉请假规定' })], merges: [], drops: [] });
+        assert.equal((await read(id)).content, body);
       });
 
       test('登记过的原文里更像的，不再去别处找，也不重复给', async () => {
