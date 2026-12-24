@@ -124,10 +124,10 @@ const isGone = (r: Row) => r.content.endsWith(GONE);
 /** 作废前的原文 */
 const textOf = (r: Row) => (isGone(r) ? r.content.slice(0, -GONE.length).trimEnd() : r.content);
 
-/** 一篇文档怎么对到原料上。parts 每一段对上了哪几份（第一份沿用，其余并进来）；gone 是没了的；removed、added 是和上次扫描比 */
+/** 一篇文档怎么对到原料上。parts 每一段对上了哪几份（第一份沿用，其余并进来），was 是每一行上次的叫法（上级标题改了名，行的标识也跟着变）；gone 是没了的；removed、added 是和上次扫描比 */
 interface Plan {
   docId: string; doc: Doc | null; had: Row[];
-  parts: { p: Part; row: Row | null; merged: Row[]; added: Mark[] }[];
+  parts: { p: Part; row: Row | null; merged: Row[]; added: Mark[]; was: Mark[] }[];
   gone: Row[];
   removed: Map<Row, Mark[]>;
 }
@@ -156,7 +156,7 @@ function planOf(docId: string, doc: Doc | null, had: Row[]): Plan {
   // 整篇撤下又放回来的：和撤下前的原文比，不在了的也算改掉的，靠它写的页面放回来之前要先对照
   const back = had.length > 0 && !live.length;
   const [was, now] = [new Bag(live.filter(r => !same.has(r)).flatMap(r => marksOf(r.content))), new Bag(pieces.filter(p => !same.has(p)).flatMap(p => marksOf(p.text)))];
-  const parts = pieces.map(p => ({ p, row: match.get(p) ?? null, merged: [] as Row[], added: same.has(p) ? [] : marksOf(p.text).filter(m => !was.take(m)) }));
+  const parts = pieces.map(p => ({ p, row: match.get(p) ?? null, merged: [] as Row[], added: same.has(p) ? [] : marksOf(p.text).filter(m => !was.take(m)), was: marksOf(p.text) }));
   const removed = new Map((back ? had : live).map(r => [r, same.has(r) ? [] : marksOf(textOf(r)).filter(m => !now.take(m))]));
   renamed(removed, parts);
   const gone: Row[] = [];
@@ -194,6 +194,8 @@ function renamed(removed: Map<Row, Mark[]>, parts: Plan['parts']) {
     const have = new Bag(fresh.get(to)!);
     for (const m of same) if (have.take([to, m[1]])) { cutOld.push(m); cutNew.push([to, m[1]]); }
   }
+  const names = Map.groupBy(cutNew.map((m, i) => ({ now: m.join('\n'), was: cutOld[i] })), x => x.now);
+  for (const x of parts) x.was = x.was.map(m => names.get(m.join('\n'))?.shift()?.was ?? m);
   const [a, b] = [new Bag(cutOld), new Bag(cutNew)];
   for (const [r, marks] of removed) removed.set(r, marks.filter(m => !a.take(m)));
   for (const x of parts) x.added = x.added.filter(m => !b.take(m));
@@ -271,7 +273,7 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
   const own = new Map(parts.map(x => {
     const from = [...(x.row ? [x.row] : []), ...x.merged];
     const [all, todo] = [new Bag(from.flatMap(r => marksOf(textOf(r)))), new Bag(from.flatMap(r => (isNew(r) ? marksOf(r.content) : r.pending.added ?? [])))];
-    return [x, marksOf(x.p.text).map(m => (all.take(m) ? todo.take(m) && (waitingAdded.take(m) || unseen.take(m)) : null))];
+    return [x, x.was.map(m => (all.take(m) ? todo.take(m) && (waitingAdded.take(m) || unseen.take(m)) : null))];
   }));
   const removedOf = (r: Row) => [...(r.pending.removed ?? []).filter(m => waitingRemoved.take(m)), ...(removedNow.get(r) ?? [])];
 
@@ -282,11 +284,11 @@ async function write(c: pg.PoolClient, plan: Plan, was: Index | null, owner: str
     const { p, row: r, merged } = x;
     const from = r ? [r, ...merged] : merged;
     const marks = marksOf(p.text);
-    const paths = new Set(marks.map(m => m[0]));
+    const paths = new Set(x.was.map(m => m[0]));
     // 从别的段切出来的，看原来那几段整理过没有
     const owners = from.length ? from : had.filter(y => !isGone(y) && marksOf(y.content).some(m => paths.has(m[0])));
     const fresh = from.length ? from.every(isNew) : x.added.length === marks.length || owners.some(isNew);
-    const old = marks.filter((m, i) => own.get(x)![i] ?? (waitingAdded.take(m) || (!fresh && unseen.take(m))));
+    const old = marks.filter((_, i) => own.get(x)![i] ?? (waitingAdded.take(x.was[i]) || (!fresh && unseen.take(x.was[i]))));
     const pending = { removed: from.flatMap(removedOf), added: fresh ? [] : [...old, ...addedNow.get(x)!] };
     const quiet = !fresh && !pending.removed.length && !pending.added.length;
     // 没给 AI 看过的一节归到了整理过的这一段：也要重新排队，不然再也不会给它看

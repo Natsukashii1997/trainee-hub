@@ -611,6 +611,39 @@ describe('自动整理', () => {
       assert.equal(await next(), null);
     });
 
+    for (const [how, change] of [
+      ['挪到整理过的大标题下面', (a: string, b: string, sub: string) => `${a}\n${sub}\n${b}`],
+      ['原来的大标题连正文删掉了', (a: string, _: string, sub: string) => `${a}\n${sub}`],
+    ] as const) test(`没给 AI 看过的小节换了上级标题（${how}），归到整理过的段以后，还是会给它看`, async () => {
+      only('t', '手册');
+      const part = (n: string, k: number) => `## ${n}\n${`${n}这件事照旧办理，不另外通知。\n`.repeat(k)}`;
+      const [a, b, sub] = [part('报名', 180), part('旧活动', 170), '### 退款期限\n付款后 30 天内没开始上课，可以全额退款。\n超过 30 天的，按剩下的课时比例退。\n'];
+      bodies.t = `${a}\n${b}\n${sub}`;
+      await night();
+      assert.deepEqual((await parts()).map(p => [p.part, p.status]).sort(), [['旧活动', 'waiting'], ['报名', 'waiting']].sort());
+      await pool.query(`update wiki_source set status = 'done', before = content where part = '报名'`);
+      bodies.t = change(a, b, sub);
+      await night();
+      const now = (await parts()).find(p => p.part === '报名')!;
+      assert.match(now.content, /付款后 30 天内/);
+      assert.equal(now.status, 'waiting');
+      await pool.query(`update wiki_source set next_at = now() + interval '1 hour' where part <> '报名'`);
+      assert.match((await next())!.prompt, /<新增或改过的行-\w+>\n【报名 › 退款期限】\n# 退款期限\n付款后 30 天内没开始上课，可以全额退款。\n超过 30 天的，按剩下的课时比例退。\n<\//);
+    });
+
+    test('整理过的段加了新行还没整理，第二天上级标题改名：新行还在「新增或改过的行」里', async () => {
+      only('t', '手册');
+      const text = (top: string, more = '') => `# ${top}\n## 退款\n${'付款后没开始上课的，照合同办理退款。\n'.repeat(10)}先找班主任填退款申请表，三个工作日审核。\n${more}`;
+      bodies.t = text('旧手册');
+      await night();
+      await idle();
+      bodies.t = text('旧手册', '节假日顺延到下一个工作日办理。\n');
+      await night();
+      bodies.t = text('新手册', '节假日顺延到下一个工作日办理。\n');
+      await night();
+      assert.match((await next())!.prompt, /<新增或改过的行-\w+>\n【新手册 › 退款】\n节假日顺延到下一个工作日办理。\n/);
+    });
+
     test('切碎的并回去：每一行别处都有、只是组合不同的记录，没整理过的照样给 AI 看', async () => {
       only('t', '赔付表', { kind: 'bitable' });
       const [who, what, age] = [['一对一', '小班', '大班'], ['迟到', '请假', '换老师', '停课', '退费', '延期'], ['初中', '高中', '大学', '成人']];
@@ -637,6 +670,23 @@ describe('自动整理', () => {
       }
     });
 
+    test('切碎的并回去：别处也有一样的记录、又散在几段里的，一条没少就不标作废', async () => {
+      only('t', '赔付表', { kind: 'bitable' });
+      const rows = Array.from({ length: 24 }, (_, i) => `### 赔付标准\n所有在读学生\n第 ${i % 12} 类情形赔付 ${i % 12}00 元，找班主任登记，${'三个工作日内办完，'.repeat(8)}逾期不补。`);
+      bodies.t = rows.join('\n\n');
+      await night();
+      const [{ added_by }] = (await pool.query('select added_by from wiki_source limit 1')).rows;
+      for (const n of [2, 3, 5, 7]) {
+        await pool.query('delete from wiki_page');
+        await pool.query('delete from wiki_source');
+        for (let i = 0; i < rows.length; i += n) await pool.query(`insert into wiki_source (title, part, content, edited_at, doc_id, added_by, before, status) values ('赔付表', $1, $2, now(), 't', $3, $2, 'done')`, [`第 ${i} 条起`, rows.slice(i, i + n).join('\n\n'), added_by]);
+        await pool.query(`insert into wiki_page (title, content, status) values ('怎么赔', '正文', 'published')`);
+        await pool.query('insert into wiki_page_source (page_id, source_id) select p.id, s.id from wiki_page p, wiki_source s');
+        await night();
+        assert.deepEqual((await parts()).filter(p => p.part.startsWith('已作废')).length, 0, `每 ${n} 条一段`);
+      }
+    });
+
     test('切碎的并回去：真删掉的那条，别处还留着同一句通用的话，也要标作废', async () => {
       only('t', '赔付表', { kind: 'bitable' });
       const rows = [1, 2, 3].map(i => `### 赔付标准\n所有在读学生\n第 ${i} 类情形赔付 ${i}00 元，找班主任登记，三个工作日内办完`);
@@ -653,7 +703,7 @@ describe('自动整理', () => {
       assert.deepEqual(gone.map(p => [p.content.includes('第 2 类情形赔付 200 元'), p.status]), [[true, 'waiting']]);
     });
 
-    for (const start of [101, 333, 5, 7]) test(`随便改多少晚、原来切得多碎：同样的内容再扫一遍，库里一点不变，没少的不标作废，没给 AI 看过的都排着队，没变的不再排（${start}）`, async () => {
+    for (const start of [101, 333, 31, 43]) test(`随便改多少晚、原来切得多碎：同样的内容再扫一遍，库里一点不变，没少的不标作废，没给 AI 看过的都排着队，没变的不再排（${start}）`, async () => {
       let seed = start;
       let n = 0;
       const r = (max: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % max;
@@ -672,7 +722,7 @@ describe('自动整理', () => {
       for (let i = 0; i < 8; i++) {
         const { list } = all[r(2)];
         const at = r(list.length);
-        [() => list.splice(at, 0, sec()), () => list.splice(at, 1 + r(8)), () => { list[at] = sec(); }, () => list.unshift(...list.splice(at, 1)), () => { list[at] += `\n${rule()}`; }][r(5)]();
+        [() => list.splice(at, 0, sec()), () => list.splice(at, 1 + r(8)), () => { list[at] = sec(); }, () => list.unshift(...list.splice(at, 1)), () => { list[at] += `\n${rule()}`; }, () => { list[at] = list[at].replace(/^(#+) .*/, `$1 ${names[r(4)]}${r(9)}`); }, () => { list[at] = list[at].replace(/^#+/, '#'.repeat(1 + r(3))); }][r(7)]();
         put();
         if (i % 2) {
           // 当作原来就切得很碎，一半整理过，有页面用过
