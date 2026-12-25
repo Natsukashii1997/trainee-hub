@@ -23,8 +23,9 @@ async function inUse(pool: pg.Pool) {
   const of = (type: string) => rows.filter(r => r.type === type).map(r => r.tag);
   return { prompt: of('prompt'), skill: of('skill') };
 }
-/** 归类时给 AI 看的：名字和这一类放什么 */
-export const tagsForAi = async (pool: pg.Pool | pg.PoolClient) => (await pool.query<{ name: string; about: string }>('select name, about from resource_tag order by sort, name')).rows;
+/** 归类时给 AI 看的：一行一个，名字后面跟着这一类放什么 */
+export const tagsForAi = async (pool: pg.Pool) =>
+  (await pool.query<{ name: string; about: string }>('select name, about from resource_tag order by sort, name')).rows.map(t => `- ${t.name}${t.about && `：${t.about}`}`).join('\n');
 const withUse = async (pool: pg.Pool) =>
   (await pool.query('select t.name, t.about, (select count(*)::int from resource r where t.name = any (r.tags)) as used from resource_tag t order by t.sort, t.name')).rows;
 
