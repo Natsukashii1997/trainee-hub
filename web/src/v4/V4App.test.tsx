@@ -1064,6 +1064,10 @@ describe('知识库', () => {
     await waitFor(() => expect(asked()).toBe('/knowledge?q=目标&topic=方法'));
     expect(screen.queryByRole('link', { name: '更新记录' })).toBeNull();
     expect(screen.queryByRole('button', { name: '草稿' })).toBeNull();
+    cleanup();
+    me = ZHOU;
+    open('/v4/knowledge?status=draft');
+    expect(await screen.findByText('草稿只有管理者看得到。')).toBeTruthy(); // 说明谁看得到的话要留着（#176）
   });
 
   test('页面：标题互链、列表照样显示；没有的页只留文字；夹带的标签和脚本链接不生效', async () => {
@@ -1154,7 +1158,7 @@ describe('知识库', () => {
     });
     open('/v4/knowledge/updates');
     expect(await screen.findByText('AI 助手不在线，恢复后会接着做：2 页等着自查。1 段内容没整理成，在下面点「再试一次」。')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toContain('返回的内容不合格式');
+    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toMatch(/返回的内容不合格式）.*下次核对的时间会重查。$/);
     expect(screen.getByText(/^AI · .* · 补了一条$/)).toBeTruthy();
     expect(screen.getByText(/并进「怎样提问」/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '退回「如何提问」的上一版' })).toBeNull();

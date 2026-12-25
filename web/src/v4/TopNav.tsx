@@ -2,7 +2,7 @@
 // 右上角不放「上传分享」（常浩 2026-12-23）。「分享」没有下拉，点了直接进，上传按钮和 Prompt / Skill 切换都在分享页上；
 // 顺序是首页、分享、发现、知识（常浩 2026-12-25，#176）。
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { SITE_NAME } from './site';
 
@@ -38,6 +38,7 @@ interface Rect { left: number; width: number }
 export function TopNav({ account }: { account?: ReactNode } = {}) {
   const { pathname } = useLocation();
   const navRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
   const [hover, setHover] = useState<number | null>(null);
   const [pill, setPill] = useState<Rect | null>(null);
@@ -67,6 +68,19 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
   // 收起时面板要淡出 150ms：这段时间里继续显示上一次的内容，不闪一个空框
   const lastMenu = useRef<MenuItem[]>([]);
   if (menu) lastMenu.current = menu;
+  // 只用键盘时：四项共用一个面板，在页面结构里排在四项后面。按 Tab 从当前项走进它的下拉，走完到下一项；Shift+Tab 从第一条退回当前项
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab' || hover === null || !menu) return;
+    const links = [...menuRef.current!.querySelectorAll('a')];
+    const at = document.activeElement;
+    let to: HTMLElement | null | undefined;
+    if (!e.shiftKey && at === itemRefs.current[hover]) to = links[0];
+    else if (!e.shiftKey && at === links.at(-1)) to = itemRefs.current[hover + 1];
+    else if (e.shiftKey && at === links[0]) to = itemRefs.current[hover];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  };
 
   return (
     <header className="v4-header">
@@ -75,6 +89,7 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
         className="v4-nav"
         ref={navRef}
         onMouseLeave={leave}
+        onKeyDown={onKeyDown}
         onBlur={e => {
           if (!navRef.current?.contains(e.relatedTarget as Node | null)) leave();
         }}
@@ -106,6 +121,7 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
           </Link>
         ))}
         <div
+          ref={menuRef}
           className={`v4-menu${menu ? ' on' : ''}${instant ? ' instant' : ''}`}
           style={pill ? { transform: `translateX(calc(${pill.left + pill.width / 2}px - 50%))` } : undefined}
           onMouseEnter={() => window.clearTimeout(leaveTimer.current)}

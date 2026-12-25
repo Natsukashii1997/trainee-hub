@@ -29,7 +29,7 @@ export default function Knowledge() {
           <SearchBox label="搜索知识库" placeholder="搜索标题和正文" value={q} onSearch={v => go({ q: v })} />
         </>}
         sub={<>
-          {status ? <span />
+          {status ? <p className="v4-hint">草稿只有管理者看得到。</p>
             : topics.error ? <button type="button" className="v4-link" onClick={() => void topics.reload()}>主题没取到，重试</button>
               : topics.data?.length ? (
                 <select className="v4-pick" aria-label="主题" value={topic} onChange={e => go({ topic: e.target.value })}>

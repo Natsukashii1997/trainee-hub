@@ -84,6 +84,28 @@ describe('v4 首页', () => {
     }
   });
 
+  test('只用键盘：Tab 从「发现」走进它的下拉，走完到「知识」；Shift+Tab 退得回来（#176）', () => {
+    renderHome();
+    const nav = within(screen.getByRole('navigation', { name: '主导航' }));
+    const found = nav.getByRole('link', { name: '发现' });
+    const know = nav.getByRole('link', { name: '知识' });
+    /** 按一下 Tab；返回焦点到了哪一项，null 是交给浏览器自己走 */
+    const tab = (shiftKey = false) => (fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey }) ? null : document.activeElement!.textContent);
+    act(() => found.focus());
+    expect(tab()).toMatch(/^AI News/);
+    expect(tab()).toBeNull(); // 中间的几条本来就挨着
+    act(() => nav.getByRole('menuitem', { name: /GitHub Tidings/ }).focus());
+    expect(tab()).toBe('知识');
+    expect([found, know].map(x => x.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+    expect(tab()).toMatch(/^知识库/);
+    expect(tab(true)).toBe('知识');
+    expect(tab(true)).toBeNull();
+    act(() => nav.getByRole('menuitem', { name: /问答记录/ }).focus());
+    expect(tab()).toBeNull(); // 最后一条后面就是右上角
+    act(() => nav.getByRole('link', { name: '分享' }).focus());
+    expect(tab()).toBeNull();
+  });
+
   test('「分享」没有下拉，点了直接进（常浩 2026-12-25，#176）', () => {
     renderHome();
     const nav = within(screen.getByRole('navigation', { name: '主导航' }));

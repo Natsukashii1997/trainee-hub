@@ -529,7 +529,7 @@ function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
       <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>{busy ? '正在保存…' : '保存新版本'}</button>
       <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
     </>}>
-      <p className="v4-hint">现在是第 {r.version.no} 版</p>
+      <p className="v4-hint">现在是第 {r.version.no} 版。{r.status === 'published' ? '保存后全员拿到的就是新版本，' : ''}旧版本会保留。</p>
       {draft.githubUrl !== undefined && (
         <Field label="GitHub 仓库地址" required>
           {id => <input id={id} type="url" className="v4-input" maxLength={500} value={draft.githubUrl} onChange={e => setDraft({ ...draft, githubUrl: e.target.value })} />}

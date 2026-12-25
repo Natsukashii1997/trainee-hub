@@ -116,7 +116,7 @@ function Progress({ auto, reload }: { auto: WikiAuto; reload: () => Promise<void
         <button type="button" className="v4-btn-s" disabled={busy} onClick={() => void act(async () => { await pauseWiki(!auto.paused); await reload(); return auto.paused ? '已继续' : '已暂停，正在做的那一份会做完'; })}>{auto.paused ? '继续' : '暂停'}</button>
       </div>
       <p>{progressText(auto)}</p>
-      {auto.stuck.map(p => <p key={p.id} className="v4-hint">自查没做成：<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link>（{p.note}）</p>)}
+      {auto.stuck.map(p => <p key={p.id} className="v4-hint">自查没做成：<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link>（{p.note}），这一页再有变化或到了下次核对的时间会重查。</p>)}
       {auto.log.length > 0 && (
         <>
           <h3 className="v4-h3">最近变动</h3>

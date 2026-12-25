@@ -84,6 +84,7 @@ test('发新版本：从现在的正文改起，写上更新说明', async () =>
   open(<NewVersion />);
   expect(await screen.findByRole('heading', { name: '发新版本' })).toBeTruthy();
   expect(screen.getByText('周报助手')).toBeTruthy();
+  expect(screen.getByText(/保存后全员拿到的就是新版本，旧版本会保留。$/)).toBeTruthy(); // 提醒后果的话要留着（#176）
   expect(value(/^Prompt 正文/)).toBe('写周报：{{本周}}');
   type(/^Prompt 正文/, '写周报：{{本周}}，分三点');
   type(/^更新说明/, '改成三点');
