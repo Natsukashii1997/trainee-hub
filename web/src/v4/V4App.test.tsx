@@ -508,6 +508,52 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     expect(body).toMatchObject({ title: '近期 PR 分析', summary: '我写的', content: '看最近{{天数}}天的 PR' });
     expect(body.aiTaskId).toMatch(/^t\d$/);
   }, 15000);
+
+  test('Prompt：自己写的标题、介绍，AI 照抄一遍也不会变成它的；清空正文、切去 Skill 只清 AI 写的（#176）', async () => {
+    const given: { title: string; summary: string; type: string }[] = [];
+    const plain = override;
+    override = c => {
+      if (c.path === '/ai/tasks') given.push(c.body as (typeof given)[number]);
+      const id = c.path.match(/^\/ai\/tasks\/t(\d+)$/)?.[1];
+      if (!id) return plain(c);
+      const about = given[Number(id)];
+      return { body: { task: { id: `t${id}`, status: 'done', error: '', result: about.type === 'skill' ? { tags: [] } : { title: about.title || 'AI 起的', summary: about.summary || 'AI 写的', tags: ['数据处理'], blanks: [] }, trace } } };
+    };
+    const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    const both = () => [value(/^标题/), value(/^一句话介绍/)];
+    const settle = async (n: number) => { await waitFor(() => expect(given).toHaveLength(n), { timeout: 3000 }); await screen.findByText(/^AI 已自动归类/); };
+    open('/v4/share/new');
+    await screen.findByRole('button', { name: '数据处理' });
+    // 先写标题，再贴正文
+    type(/^标题/, '我的标题');
+    type(/^Prompt 内容/, '写周报');
+    await settle(1);
+    expect(both()).toEqual(['我的标题', 'AI 写的']);
+    // AI 写过之后再改
+    type(/^标题/, '又改了');
+    type(/^一句话介绍/, '我的介绍');
+    await settle(2);
+    await new Promise(done => setTimeout(done, 1500));
+    expect(both()).toEqual(['又改了', '我的介绍']);
+    expect(given.map(g => [g.title, g.summary])).toEqual([['我的标题', ''], ['又改了', '我的介绍']]);
+    // 介绍不想要就空着，改正文也不再填
+    type(/^一句话介绍/, '');
+    type(/^Prompt 内容/, '写月报');
+    await settle(3);
+    expect(both()).toEqual(['又改了', '']);
+    type(/^Prompt 内容/, '');
+    expect(value(/^标题/)).toBe('又改了');
+    // 标题删空了，AI 再起；切去 Skill 不带过去
+    type(/^标题/, '');
+    type(/^Prompt 内容/, '写季报');
+    await settle(4);
+    expect(value(/^标题/)).toBe('AI 起的');
+    click('Skill');
+    expect(value(/^标题/)).toBe('');
+    click('Prompt');
+    await waitFor(() => expect(value(/^标题/)).toBe('AI 起的'));
+    expect(given).toHaveLength(4);
+  }, 20000);
 });
 
 describe('放在 GitHub 上的 Skill（issue #158）', () => {

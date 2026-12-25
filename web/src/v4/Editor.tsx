@@ -72,7 +72,10 @@ export function NewResource() {
   const availableTags = tagsLoad.data ?? [];
 
   const created = useRef(false);
-  const autoFill = useRef({ title: '', summary: '' });
+  /** 自己动过的标题、介绍，AI 不再碰；标题删空了算没写 */
+  const [mine, setMine] = useState({ title: false, summary: false });
+  /** 自动填的：Prompt 是 AI 写的，Skill 是从包里、仓库名读的 */
+  const autoFill = useRef({ by: '' as '' | ResourceType, title: '', summary: '' });
   const zipTurn = useRef(0);
   const zipInputRef = useRef<HTMLInputElement>(null);
 
@@ -85,7 +88,7 @@ export function NewResource() {
   // 有内容可归类时给出它的特征；标题、介绍改了也重新归一次。AI 自己写的标题、介绍、标的空不算改。
   // 手动选过标签：Skill 不再自动归，Prompt 接着写介绍、标空，只是不动标签
   const plain = marked && content === marked.after ? marked.before : content;
-  const byHand = (value: string, key: 'title' | 'summary') => (type === 'prompt' && value === autoFill.current[key] ? '' : value.trim());
+  const byHand = (value: string, key: 'title' | 'summary') => (type === 'prompt' && !mine[key] ? '' : value.trim());
   const about = { type, title: byHand(title, 'title'), summary: byHand(summary, 'summary') };
   const source = type === 'prompt' ? plain.trim() : skillSource === 'github' ? parsedGh?.url ?? '' : file ? `${file.name} ${file.size} ${file.lastModified}` : '';
   const ai = useAutoTags({
@@ -105,11 +108,12 @@ export function NewResource() {
       }
       // 看着像好几条的，拆开以后每条分别做
       if (type !== 'prompt' || batch || batchCount > 1) return;
-      const last = autoFill.current;
-      const next = { title: idea?.title ?? '', summary: idea?.summary ?? '' };
-      autoFill.current = next;
-      setTitle(cur => (!cur.trim() || cur === last.title ? next.title : cur));
-      setSummary(cur => (!cur.trim() || cur === last.summary ? next.summary : cur));
+      // 内容清空了，只清 AI 写的
+      if (idea || autoFill.current.by === 'prompt') {
+        if (!mine.title) setTitle(idea?.title ?? '');
+        if (!mine.summary) setSummary(idea?.summary ?? '');
+        autoFill.current = { by: 'prompt', title: idea?.title ?? '', summary: idea?.summary ?? '' };
+      }
       if (!idea || (marked && content !== marked.after)) return;
       // 交给 AI 的是去掉开头空白的，位置要对上
       const now = markBlanks(plain, idea, taskId, MAX_CONTENT, plain.trimStart().length - plain.length);
@@ -128,6 +132,12 @@ export function NewResource() {
   const aiLook = manualTags ? 'done' : ai.phase === 'failed' ? 'idle' : ai.phase;
 
   const switchType = (next: ResourceType) => {
+    // AI 给 Prompt 写的不带到 Skill 里；切回来会再填上
+    if (next === 'skill' && autoFill.current.by === 'prompt') {
+      if (!mine.title) setTitle('');
+      if (!mine.summary) setSummary('');
+      autoFill.current = { by: '', title: '', summary: '' };
+    }
     setType(next);
     setProblem('');
     if (!manualPaint) setPaint(smartPaintFor(manualTags ? tags : [], next));
@@ -154,7 +164,7 @@ export function NewResource() {
       const info = await readSkill(picked);
       if (mine !== zipTurn.current) return;
       setZipInfo(info);
-      const next = { title: info.name.slice(0, 100), summary: info.description.slice(0, 300) };
+      const next = { by: 'skill' as const, title: info.name.slice(0, 100), summary: info.description.slice(0, 300) };
       const last = autoFill.current;
       autoFill.current = next;
       setTitle(cur => (!cur.trim() || cur === last.title ? next.title : cur));
@@ -370,7 +380,7 @@ export function NewResource() {
                           if (!g) return;
                           // 仓库名是一个字一个字敲出来的，标题没手改过就一直跟着
                           const last = autoFill.current.title;
-                          autoFill.current = { title: g.repo, summary: '' };
+                          autoFill.current = { by: 'skill', title: g.repo, summary: '' };
                           setTitle(cur => (!cur.trim() || cur === last ? g.repo : cur));
                         }}
                       />
@@ -397,7 +407,7 @@ export function NewResource() {
                 maxLength={100}
                 placeholder="给它起个一眼能看懂的名字"
                 value={title}
-                onChange={e => { setTitle(e.target.value); setProblem(''); }}
+                onChange={e => { setTitle(e.target.value); setMine(m => ({ ...m, title: Boolean(e.target.value.trim()) })); setProblem(''); }}
               />
             </div>
 
@@ -412,7 +422,7 @@ export function NewResource() {
                 maxLength={300}
                 placeholder="说说它能帮你解决什么问题，留空也可以"
                 value={summary}
-                onChange={e => setSummary(e.target.value)}
+                onChange={e => { setSummary(e.target.value); setMine(m => ({ ...m, summary: true })); }}
               />
             </div>
 
