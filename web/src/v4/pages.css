@@ -631,7 +631,7 @@ html:has(.v4-trail) { overflow: hidden; }
   --c-shadow: 0 10px 26px -18px rgb(11 27 43 / 0.15); --c-shadow-hover: 0 18px 36px -16px rgb(11 27 43 / 0.22);
 }
 
-.v4-tile-head { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 15px 15px 0 20px; }
+.v4-tile-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 15px 15px 0 20px; }
 .v4-tile-kind { display: inline-flex; align-items: center; gap: 6px; font-family: var(--v4-mono); font-size: 11.5px; line-height: 18px; font-weight: 500; color: var(--c-muted); letter-spacing: 0.01em; }
 .v4-tile-kind-dot { width: 6px; height: 6px; border-radius: 1.5px; background: var(--c-dot); flex: none; }
 .v4-tile.is-skill .v4-tile-kind-dot { transform: rotate(45deg); }
@@ -641,16 +641,16 @@ html:has(.v4-trail) { overflow: hidden; }
 .v4-tile:is(:hover, :focus-within) .v4-tile-fav { opacity: 1; }
 .v4-tile.kept .v4-tile-fav { opacity: 1; color: var(--c-chip-fg); background: var(--c-chip-bg); }
 
-/* Skill 版本 2：清晰渐隐点阵 + 1px 内嵌精密细框与对角微准星 + 右下嵌底虚影 */
-.v4-skill-matrix { position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(var(--c-dot-crisp) 1.25px, transparent 1.25px); background-size: 15px 15px; -webkit-mask-image: linear-gradient(150deg, rgb(0 0 0 / 1) 0%, rgb(0 0 0 / 0.62) 48%, rgb(0 0 0 / 0.26) 100%); mask-image: linear-gradient(150deg, rgb(0 0 0 / 1) 0%, rgb(0 0 0 / 0.62) 48%, rgb(0 0 0 / 0.26) 100%); }
-.v4-skill-frame { position: absolute; inset: 8px; border-radius: 14px; border: 1px solid var(--c-frame); pointer-events: none; z-index: 1; }
-.v4-skill-cm { position: absolute; width: 9px; height: 9px; pointer-events: none; z-index: 2; color: var(--c-dot); opacity: 0.44; }
+/* Skill 版本 2：清晰渐隐点阵 + 1px 内嵌精密细框与对角微准星 + 右下嵌底虚影（均在 z-index: 0，不遮挡内容与全卡点击热区） */
+.v4-skill-matrix { position: absolute; inset: 0; z-index: 0; pointer-events: none; background-image: radial-gradient(var(--c-dot-crisp) 1.25px, transparent 1.25px); background-size: 15px 15px; -webkit-mask-image: linear-gradient(150deg, rgb(0 0 0 / 1) 0%, rgb(0 0 0 / 0.62) 48%, rgb(0 0 0 / 0.26) 100%); mask-image: linear-gradient(150deg, rgb(0 0 0 / 1) 0%, rgb(0 0 0 / 0.62) 48%, rgb(0 0 0 / 0.26) 100%); }
+.v4-skill-frame { position: absolute; inset: 8px; border-radius: 14px; border: 1px solid var(--c-frame); pointer-events: none; z-index: 0; }
+.v4-skill-cm { position: absolute; width: 9px; height: 9px; pointer-events: none; z-index: 0; color: var(--c-dot); opacity: 0.44; }
 .v4-skill-cm.tr { top: 8px; right: 8px; }
 .v4-skill-cm.bl { bottom: 8px; left: 8px; }
-.v4-skill-ghost { position: absolute; right: -14px; bottom: 24px; width: 136px; height: 136px; color: var(--c-ghost); pointer-events: none; -webkit-mask-image: radial-gradient(circle at 75% 65%, rgb(0 0 0 / 1) 20%, rgb(0 0 0 / 0.35) 68%, rgb(0 0 0 / 0) 100%); mask-image: radial-gradient(circle at 75% 65%, rgb(0 0 0 / 1) 20%, rgb(0 0 0 / 0.35) 68%, rgb(0 0 0 / 0) 100%); }
+.v4-skill-ghost { position: absolute; right: -14px; bottom: 24px; z-index: 0; width: 136px; height: 136px; color: var(--c-ghost); pointer-events: none; -webkit-mask-image: radial-gradient(circle at 75% 65%, rgb(0 0 0 / 1) 20%, rgb(0 0 0 / 0.35) 68%, rgb(0 0 0 / 0) 100%); mask-image: radial-gradient(circle at 75% 65%, rgb(0 0 0 / 1) 20%, rgb(0 0 0 / 0.35) 68%, rgb(0 0 0 / 0) 100%); }
 .v4-skill-ghost svg { width: 100%; height: 100%; display: block; }
 
-.v4-tile-visual { position: relative; z-index: 2; padding: 12px 20px 6px; flex: 1; }
+.v4-tile-visual { position: relative; padding: 12px 20px 6px; flex: 1; }
 .v4-tile-quote { display: block; font-family: Georgia, "Times New Roman", serif; font-size: 36px; line-height: 22px; color: var(--c-quote); margin: 2px 0 6px -2px; user-select: none; }
 .v4-tile-spark { display: inline-flex; align-items: center; height: 24px; margin: 2px 0 6px -2px; color: var(--c-dot); opacity: 0.42; user-select: none; }
 .v4-tile-prompt-quote { margin: 0; font-size: 17.5px; line-height: 27.5px; font-weight: 400; letter-spacing: -0.018em; color: var(--c-ink); overflow-wrap: break-word; }
@@ -665,7 +665,7 @@ html:has(.v4-trail) { overflow: hidden; }
 .v4-skill-source-ico { display: inline-flex; align-items: center; color: var(--c-dot); opacity: 0.82; flex: none; }
 .v4-skill-source-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.v4-tile-foot { position: relative; z-index: 2; padding: 12px 20px 15px; display: flex; flex-direction: column; gap: 4px; }
+.v4-tile-foot { position: relative; padding: 12px 20px 15px; display: flex; flex-direction: column; gap: 4px; }
 .v4-tile-skel { display: block; border-radius: 999px; background: currentColor; opacity: 0.14; animation: v4-skel-pulse 1.2s ease-in-out infinite; }
 .v4-tile-skel.title { width: 62%; height: 18px; margin: 4px 0; }
 .v4-tile-skel.sub { width: 84%; height: 12px; margin-top: 4px; }
@@ -680,7 +680,7 @@ html:has(.v4-trail) { overflow: hidden; }
 .v4-tile-meta { margin-top: 8px; min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .v4-tile.is-skill .v4-tile-meta { margin-top: 4px; }
 .v4-tile-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--c-chip-bg); color: var(--c-chip-fg); font-size: 11.5px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 132px; }
-.v4-tile-hit { position: absolute; inset: 0; z-index: 1; }
+.v4-tile-hit { position: absolute; inset: 0; z-index: 1; cursor: pointer; }
 
 /* 一体式取用计数胶囊（静止紧贴 4px；悬停丝滑展开动词；点击纵向机械滚轮翻数） */
 .v4-take-pill { position: relative; z-index: 2; flex: none; height: 26px; padding: 0 2px; border-radius: 999px; display: inline-flex; align-items: center; color: var(--c-body); background: transparent; font-size: 12px; font-weight: 400; transition: background-color 220ms var(--v4-ease), color 220ms var(--v4-ease), padding 240ms var(--v4-ease), transform 160ms var(--v4-ease); }
