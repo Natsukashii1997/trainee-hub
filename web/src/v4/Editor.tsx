@@ -124,11 +124,12 @@ export function NewResource() {
   // 归完了，「正在归类」那句就不留着
   useEffect(() => { if (ai.phase !== 'scanning') setProblem(p => (p === WAIT_TAGS ? '' : p)); }, [ai.phase]);
   const chosen = tags.join('、');
+  const scanning = ai.phase === 'scanning' && !manualTags;
   // 选中的标签下面看得到，这里只说 AI 做到哪了；自己选过就不说
   const aiText = manualTags ? ''
-    : ai.phase === 'scanning' ? 'AI 正在归类…'
+    : ai.phase === 'scanning' ? (type === 'prompt' ? 'AI 正在解析标题、一句话介绍与用途标签' : 'AI 正在归类…')
       : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，${chosen ? `先沿用：${chosen}` : '请自己选标签'}`
-        : ai.phase === 'done' ? (chosen ? 'AI 已归类' : 'AI 没看出用途，请自己选标签')
+        : ai.phase === 'done' ? (chosen ? (type === 'prompt' ? 'AI 已自动填充标题、介绍与标签' : 'AI 已归类') : 'AI 没看出用途，请自己选标签')
           : '';
   const aiLook = ai.phase === 'failed' ? 'idle' : ai.phase;
 
@@ -243,45 +244,62 @@ export function NewResource() {
       <PageHead line back={<Back to="/v4/share">返回分享</Back>} title="上传分享" actions={<Segmented label="类型" options={STUDIO_TYPES} value={type} onChange={switchType} />} />
       {/* 切去看 Skill 再回来，拆好的还在 */}
       {batch && <div hidden={type !== 'prompt'}><BatchStudio modes={modes} text={content} onText={setContent} tags={availableTags} tagsProblem={tagsProblem} start={batch === 'auto'} /></div>}
-      {(!batch || type !== 'prompt') && <div className="v4-studio-grid">
-        <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
-          {type === 'prompt' ? (
-            <div className="v4-studio-field">
-              <div className="v4-studio-field-head">
-                <label className="v4-studio-label" htmlFor="v4-studio-prompt">
-                  Prompt 内容 <span className="v4-note-req">必填</span>
-                </label>
-                {modes}
-              </div>
-              <div className="v4-prompt-canvas">
-                <textarea
-                  id="v4-studio-prompt"
-                  maxLength={MAX_CONTENT}
-                  placeholder="粘贴 Prompt"
-                  value={content}
-                  onPaste={e => {
-                    // 全选了再贴，是换了一条
-                    const { selectionStart, selectionEnd, value } = e.currentTarget;
-                    if (!selectionStart && selectionEnd === value.length) setMarked(null);
-                  }}
-                  onChange={e => { setContent(e.target.value); if (!e.target.value.trim()) setMarked(null); setProblem(''); }}
-                />
-                <div className="v4-prompt-canvas-foot">
-                  {/* AI 刚标的，下面那句已经说了 */}
-                  {vars.length > 0 && content !== marked?.after && (
-                    <span className="v4-var-detected">
-                      已识别 {vars.length} 个变量：{vars.slice(0, 3).map(v => v.name).join('、')}{vars.length > 3 ? '…' : ''}
-                    </span>
+      {(!batch || type !== 'prompt') && (
+        <div className="v4-studio-wrap">
+          <div className="v4-studio-grid">
+            <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
+              {type === 'prompt' ? (
+                <div className="v4-studio-field">
+                  <div className="v4-studio-field-head">
+                    <label className="v4-studio-label" htmlFor="v4-studio-prompt">
+                      Prompt 内容 <span className="v4-note-req">必填</span>
+                    </label>
+                    {modes}
+                  </div>
+                  <div className={`v4-prompt-canvas${scanning ? ' is-scanning' : ''}`}>
+                    <textarea
+                      id="v4-studio-prompt"
+                      maxLength={MAX_CONTENT}
+                      placeholder="粘贴 Prompt"
+                      value={content}
+                      onPaste={e => {
+                        // 全选了再贴，是换了一条
+                        const { selectionStart, selectionEnd, value } = e.currentTarget;
+                        if (!selectionStart && selectionEnd === value.length) setMarked(null);
+                      }}
+                      onChange={e => { setContent(e.target.value); if (!e.target.value.trim()) setMarked(null); setProblem(''); }}
+                    />
+                    <div className={`v4-prompt-canvas-foot${scanning ? ' is-scanning' : ''}`}>
+                      {scanning ? (
+                        <span className="v4-ai-bar-status scanning" role="status">
+                          <span className="v4-ai-spinner" aria-hidden="true" />
+                          <span>{aiText}</span>
+                          <span className="v4-pulse-dots" aria-hidden="true"><i /><i /><i /></span>
+                        </span>
+                      ) : aiText ? (
+                        <span className={`v4-ai-bar-status ${aiLook}`} role="status" title={ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
+                          <span>{ai.phase === 'done' && chosen ? '✓ ' : ''}{aiText}</span>
+                          {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
+                            <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
+                          )}
+                        </span>
+                      ) : source && manualTags ? (
+                        <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
+                      ) : null}
+                      {!scanning && vars.length > 0 && content !== marked?.after && (
+                        <span className="v4-var-detected">
+                          已识别 {vars.length} 个变量：{vars.slice(0, 3).map(v => v.name).join('、')}{vars.length > 3 ? '…' : ''}
+                        </span>
+                      )}
+                      <span className="v4-char-count">{content.trim().length} 字</span>
+                    </div>
+                  </div>
+                  <MarkNote marked={marked} content={content} onChange={setContent} />
+                  {batchCount > 1 && (
+                    <p className="v4-batch-hint">看着像 {batchCount} 条 Prompt。<button type="button" className="v4-btn-retag" onClick={() => setBatch('auto')}>拆成 {batchCount} 条分别录入</button></p>
                   )}
-                  <span className="v4-char-count">{content.trim().length} 字</span>
                 </div>
-              </div>
-              <MarkNote marked={marked} content={content} onChange={setContent} />
-              {batchCount > 1 && (
-                <p className="v4-batch-hint">看着像 {batchCount} 条 Prompt。<button type="button" className="v4-btn-retag" onClick={() => setBatch('auto')}>拆成 {batchCount} 条分别录入</button></p>
-              )}
-            </div>
-          ) : (
+              ) : (
             <div className="v4-studio-field">
               <div className="v4-studio-field-head">
                 <span className="v4-studio-label">
@@ -402,75 +420,95 @@ export function NewResource() {
               <label className="v4-studio-label" htmlFor="v4-studio-title">
                 标题 <span className="v4-note-req">必填</span>
               </label>
-              <input
-                id="v4-studio-title"
-                type="text"
-                className="v4-studio-input"
-                maxLength={100}
-                value={title}
-                onChange={e => { setTitle(e.target.value); setMine(m => ({ ...m, title: Boolean(e.target.value.trim()) })); setProblem(''); }}
-              />
+              <div className={`v4-input-shell${scanning && type === 'prompt' && !mine.title && !title.trim() ? ' is-scanning' : ''}`}>
+                <input
+                  id="v4-studio-title"
+                  type="text"
+                  className="v4-studio-input"
+                  maxLength={100}
+                  value={title}
+                  onChange={e => { setTitle(e.target.value); setMine(m => ({ ...m, title: Boolean(e.target.value.trim()) })); setProblem(''); }}
+                />
+                {scanning && type === 'prompt' && !mine.title && !title.trim() && (
+                  <div className="v4-shimmer-overlay" aria-hidden="true">
+                    <span className="v4-shimmer-bar" style={{ width: '44%' }} />
+                    <span className="v4-shimmer-label">AI 生成标题中…</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="v4-studio-field">
               <label className="v4-studio-label" htmlFor="v4-studio-summary">
                 一句话介绍 <span className="v4-note-opt">选填</span>
               </label>
-              <input
-                id="v4-studio-summary"
-                type="text"
-                className="v4-studio-input"
-                maxLength={300}
-                value={summary}
-                onChange={e => { setSummary(e.target.value); setMine(m => ({ ...m, summary: true })); }}
-              />
+              <div className={`v4-input-shell${scanning && type === 'prompt' && !mine.summary && !summary.trim() ? ' is-scanning' : ''}`}>
+                <input
+                  id="v4-studio-summary"
+                  type="text"
+                  className="v4-studio-input"
+                  maxLength={300}
+                  value={summary}
+                  onChange={e => { setSummary(e.target.value); setMine(m => ({ ...m, summary: true })); }}
+                />
+                {scanning && type === 'prompt' && !mine.summary && !summary.trim() && (
+                  <div className="v4-shimmer-overlay" aria-hidden="true">
+                    <span className="v4-shimmer-bar" style={{ width: '64%' }} />
+                    <span className="v4-shimmer-label">AI 概括介绍中…</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="v4-studio-field">
-              <span className="v4-studio-label">
-                用途标签
-              </span>
-              <div className="v4-ai-tag-box">
-                {(aiText || (source && manualTags)) && (
+              <div className="v4-studio-field-head">
+                <span className="v4-studio-label">用途标签</span>
+                {type === 'skill' && (aiText || (source && manualTags)) && (
                   <div className="v4-ai-status-row">
-                    <span className={`v4-ai-pill ${aiLook}`} role="status" title={ai.phase === 'done' && aiText && ai.result ? traceText(ai.result.trace) : undefined}>
-                      {aiText && <><Sparkle /><span>{aiText}</span></>}
-                    </span>
+                    {aiText && (
+                      <span className={`v4-ai-pill ${aiLook}`} role="status" title={ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
+                        <Sparkle /><span>{aiText}</span>
+                      </span>
+                    )}
                     {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
-                      <button
-                        type="button"
-                        className="v4-btn-retag"
-                        onClick={() => { setManualTags(false); ai.again(); }}
-                      >
-                        重新识别
-                      </button>
+                      <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
                     )}
                   </div>
                 )}
-
+              </div>
+              <div className={`v4-ai-tags-plain${scanning && !manualTags ? ' is-scanning' : ''}`}>
                 {tagsProblem}
                 <TagChips all={availableTags} tags={tags} onToggle={toggleTag} />
               </div>
             </div>
 
             {problem && <p className="v4-studio-error" role="alert">{problem}</p>}
+          </form>
 
+          <StudioPreview onPaint={p => { setPaint(p); setManualPaint(true); }}
+            draft={{
+              type, skillSource, paint, title, summary, content, tags,
+              zipName: file?.name ?? '', zipSize: file ? sizeText(file.size) : '', githubRepo: parsedGh?.display ?? '',
+              scanning: scanning && type === 'prompt',
+            }} />
+          </div>
+
+          <footer className="v4-studio-footer">
+            <span className="v4-studio-footer-status">
+              {scanning ? 'AI 正在解析…' : ''}
+            </span>
             <div className="v4-studio-actions">
+              <Link className="v4-btn-s" to="/v4/share">取消</Link>
               <button type="button" className="v4-studio-publish" disabled={busy} onClick={publish}>
                 <span>{busy ? '正在发布…' : '发布分享'}</span>
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14M13 6l6 6-6 6" />
                 </svg>
               </button>
-              <Link className="v4-btn-s" to="/v4/share">取消</Link>
             </div>
-          </form>
-
-          <StudioPreview onPaint={p => { setPaint(p); setManualPaint(true); }}
-            draft={{
-              type, skillSource, paint, title, summary, content, tags, zipName: file?.name ?? '', zipSize: file ? sizeText(file.size) : '', githubRepo: parsedGh?.display ?? '',
-            }} />
-      </div>}
+          </footer>
+        </div>
+      )}
     </>
   );
 }

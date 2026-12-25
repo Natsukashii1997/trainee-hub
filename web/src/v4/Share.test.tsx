@@ -25,6 +25,23 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const path = decodeURIComponent(input.replace('/api/v4', ''));
     calls.push(`${init?.method ?? 'GET'} ${path}`);
+    if (path.startsWith('/resources/')) {
+      const id = path.slice('/resources/'.length);
+      const item = store.find(r => r.id === id) ?? store[0] ?? make({ id });
+      return new Response(JSON.stringify({
+        resource: {
+          ...item,
+          authorId: 'm',
+          publishedAt: item.publishedAt,
+          version: {
+            no: 1, content: '完整正文内容', exampleInput: '用户输入示例', exampleOutput: 'AI 输出示例', exampleImage: null,
+            changelog: '', variables: [], package: null, githubUrl: item.githubUrl, ai: null, createdAt: item.updatedAt,
+          },
+          versions: [{ no: 1, changelog: '', createdAt: item.updatedAt }],
+          tagsAi: null, collected: null, helped: false, helpers: [], unpublished: null,
+        },
+      }));
+    }
     if (path.startsWith('/resources')) return new Response(JSON.stringify({ resources: path.includes('fav=1') ? store.filter(r => r.favorited) : store, total: path.includes('fav=1') ? favorites : store.length, favorites }));
     if (path === '/tags') return new Response(JSON.stringify({ tags: ['写作与表达', '编程与开发', '品牌与营销'], used: { prompt: ['写作与表达'], skill: ['编程与开发'] } }));
     if (path === '/me') return new Response(JSON.stringify({ me: { id: 'm', name: '林夏', avatarUrl: null, isAdmin: false } }));
@@ -134,6 +151,21 @@ describe('分享页', () => {
     fireEvent.click(screen.getByRole('button', { name: '收藏「已藏Prompt」' }));
     await waitFor(() => expect(screen.queryByRole('link', { name: '已藏Prompt' })).toBeNull());
     expect(button.textContent).toContain('59');
+  });
+
+  test('点卡片在原页展开 920×606 详情弹窗，里面收藏会同步回列表，按 Esc 关闭（#190）', async () => {
+    store = [make({ id: 'r1', title: '周报助手', favorited: false })];
+    open();
+    const link = await screen.findByRole('link', { name: '周报助手' });
+    fireEvent.click(link);
+    const dialog = await screen.findByRole('dialog', { name: '资源详情' });
+    expect(await within(dialog).findByText('完整正文内容')).toBeTruthy();
+    expect(within(dialog).getByText('AI 输出示例')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '收藏「周报助手」' }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '收藏「周报助手」' }).getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: '收藏「周报助手」' }).getAttribute('aria-pressed')).toBe('true');
   });
 });
 

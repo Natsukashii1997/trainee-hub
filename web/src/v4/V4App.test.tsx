@@ -350,7 +350,7 @@ describe('上传', () => {
     await screen.findByRole('heading', { name: '上传分享' });
     fill();
     fireEvent.click(await screen.findByRole('button', { name: '调研与分析' }));
-    click('色卡：云雾丁香');
+    click('色卡：柔雾薰衣草');
     click('发布分享');
     expect(await screen.findByText('已发布，全员可见')).toBeTruthy();
     expect(sent('POST', '/resources')[0].body).toEqual({
@@ -442,15 +442,15 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     open('/v4/share/new');
     await screen.findByRole('button', { name: '品牌与营销' });
     type(/^Prompt 内容/, '做周报');
-    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect(await screen.findByText(/AI 已自动填充/)).toBeTruthy();
     expect([pressed('品牌与营销'), pressed('写作与表达')]).toEqual(['true', 'true']);
-    expect(pressed('色卡：冰川雾蓝')).toBe('true');
+    expect(pressed('色卡：晴空淡蓝')).toBe('true');
     click('重新识别');
     await waitFor(() => expect(asked).toEqual(['做周报', '做周报']));
-    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect(await screen.findByText(/AI 已自动填充/)).toBeTruthy();
     type(/^标题/, '周报');
     await waitFor(() => expect(asked).toHaveLength(3));
-    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect(await screen.findByText(/AI 已自动填充/)).toBeTruthy();
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
     expect(sent('POST', '/resources')[0].body).toMatchObject({ tags: ['品牌与营销', '写作与表达'], tagsTaskId: 't2', paint: 'sky' });
@@ -463,12 +463,12 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     await waitFor(() => expect(asked).toEqual(['旧内容']));
     type(/^Prompt 内容/, '新内容');
     answers = { 旧内容: ['品牌与营销'], 新内容: ['产品与设计'] };
-    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect(await screen.findByText(/AI 已自动填充/)).toBeTruthy();
     expect(pressed('产品与设计')).toBe('true');
     expect(pressed('品牌与营销')).toBe('false');
     click('写作与表达');
     expect([pressed('产品与设计'), pressed('写作与表达')]).toEqual(['true', 'true']);
-    expect(screen.queryByText('AI 已归类')).toBeNull();
+    expect(screen.queryByText(/AI 已自动填充/)).toBeNull();
     type(/^标题/, '标题');
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
@@ -524,7 +524,7 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     };
     const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
     const both = () => [value(/^标题/), value(/^一句话介绍/)];
-    const settle = async (n: number) => { await waitFor(() => expect(given).toHaveLength(n), { timeout: 3000 }); await screen.findByText('AI 已归类'); };
+    const settle = async (n: number) => { await waitFor(() => expect(given).toHaveLength(n), { timeout: 3000 }); await screen.findByText(/AI 已自动填充/); };
     open('/v4/share/new');
     await screen.findByRole('button', { name: '品牌与营销' });
     // 先写标题，再贴正文
@@ -563,7 +563,7 @@ describe('放在 GitHub 上的 Skill（issue #158）', () => {
   const githubUrl = 'https://github.com/obra/superpowers';
   const skill = () => make({ type: 'skill', title: '超能力', githubUrl, isOwner: true, canManage: true, tagsAi: { executor: 'claude', wanted: 'claude', model: 'claude-x', handover: '', at: '2026-12-24T02:00:00Z' }, version: { ...make().version, content: '', exampleOutput: '', githubUrl } });
 
-  test('详情页：按钮去仓库并记一次取用；写明标签是 AI 归的', async () => {
+  test('详情页：按钮去仓库并记一次取用；版本弹层写明标签是 AI 归的', async () => {
     store = [skill()];
     open('/v4/share/r1');
     const go = await screen.findByRole('link', { name: '前往 GitHub 下载「超能力」' });
@@ -571,10 +571,10 @@ describe('放在 GitHub 上的 Skill（issue #158）', () => {
     fireEvent.click(go);
     await waitFor(() => expect(sent('POST', '/resources/r1/use')[0].body).toEqual({ method: 'github' }));
     expect(within(screen.getByRole('region', { name: 'GitHub 仓库' })).getByRole('link').getAttribute('href')).toBe(githubUrl);
-    expect(screen.getByText(/用途标签由 AI 归类：Claude（claude-x）/)).toBeTruthy();
-    // 收在页面最底下，默认不展开
-    const trace = screen.getByText('AI 参与记录').closest('details')!;
-    expect([trace.open, trace.textContent!.includes('用途标签由 AI 归类'), trace.closest('article')!.lastElementChild === trace]).toEqual([false, true, true]);
+    // AI 留痕收在底栏版本弹层里，默认不展开
+    expect(screen.queryByText(/用途标签由 AI 归类/)).toBeNull();
+    click('版本记录');
+    expect(await screen.findByText(/用途标签由 AI 归类：Claude（claude-x）/)).toBeTruthy();
   });
 
   test('发新版本：改的是地址，不要求 ZIP；地址不对当场说明', async () => {
@@ -592,24 +592,27 @@ describe('放在 GitHub 上的 Skill（issue #158）', () => {
 });
 
 describe('详情', () => {
-  test('别人的资源只有取用和收藏；自己的能改信息、发新版本、下架并写原因、再恢复', async () => {
+  test('别人的资源只有取用和收藏；自己的能编辑、发新版本、下架并写原因、再恢复', async () => {
     store = [make()];
     const other = open('/v4/share/r1');
     await screen.findByRole('heading', { name: '周报助手' });
-    for (const name of ['改信息', '发新版本']) expect(screen.queryByRole('link', { name })).toBeNull();
-    expect(screen.queryByRole('button', { name: '下架' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull();
     other.unmount();
 
     store = [make({ isOwner: true, canManage: true })];
     open('/v4/share/r1');
-    expect((await screen.findByRole('link', { name: '改信息' })).getAttribute('href')).toBe('/v4/share/r1/edit');
-    click('下架');
+    expect((await screen.findByRole('link', { name: '编辑' })).getAttribute('href')).toBe('/v4/share/r1/edit');
+    click('更多操作');
+    expect(screen.getByRole('menuitem', { name: '发新版本' }).getAttribute('href')).toBe('/v4/share/r1/version');
+    fireEvent.click(screen.getByRole('menuitem', { name: '下架' }));
     expect(sent('POST', '/resources/r1/unpublish')).toHaveLength(0);
     type('下架原因（可不填）', '内容过期');
     click('确认下架');
     expect(await screen.findByText(/原因：内容过期/)).toBeTruthy();
-    click('恢复上架');
-    expect(await screen.findByRole('button', { name: '下架' })).toBeTruthy();
+    click('更多操作');
+    fireEvent.click(screen.getByRole('menuitem', { name: '恢复上架' }));
+    await waitFor(() => expect(screen.queryByText(/原因：内容过期/)).toBeNull());
   });
 
   test('看旧版本时写明拿到的还是当前版本，能回到当前版本', async () => {
@@ -617,7 +620,8 @@ describe('详情', () => {
     store = [make({ version: { ...make().version, no: 2, content: '正文第二版' }, versions: [{ no: 2, changelog: '更短', createdAt: at }, { no: 1, changelog: '', createdAt: at }] })];
     open('/v4/share/r1');
     const body = await screen.findByRole('region', { name: '正文' });
-    click('第 1 版');
+    click('版本记录');
+    fireEvent.click(screen.getByRole('button', { name: /第 1 版/ }));
     await waitFor(() => expect(body.textContent).toContain('正文第一版'));
     expect(screen.getByText(/拿到的是当前的第 2 版/)).toBeTruthy();
     click('回到当前版本');
@@ -668,21 +672,12 @@ describe('填表、帮到我了、Skill 自动读信息（issue #116）', () => 
     expect(screen.queryByRole('region', { name: '生成结果' })).toBeNull();
   });
 
-  test('帮到我了：点一下记上、留心得、能撤回；自己的资源没有这个按钮', async () => {
+  test('详情面板已移除「帮到我了」与「帮到了谁」（issue #190）', async () => {
     store = [make()];
-    const other = open('/v4/share/r1');
-    fireEvent.click(await screen.findByRole('button', { name: '帮到我了' }));
-    fireEvent.change(await screen.findByLabelText('心得（可不填）'), { target: { value: ' 省了半天 ' } });
-    click('保存心得');
-    expect(await screen.findByText('省了半天')).toBeTruthy();
-    expect(screen.getByText('本周帮助了 1 位朋友，其中 1 位留了心得，累计 1 位。')).toBeTruthy();
-    click('帮到我了');
-    await waitFor(() => expect(screen.queryByLabelText('心得（可不填）')).toBeNull());
-    other.unmount();
-    store = [make({ isOwner: true, canManage: true })];
     open('/v4/share/r1');
-    expect(await screen.findByText('还没有人点「帮到我了」。')).toBeTruthy();
+    await screen.findByRole('heading', { name: '周报助手' });
     expect(screen.queryByRole('button', { name: '帮到我了' })).toBeNull();
+    expect(screen.queryByText(/帮到了谁/)).toBeNull();
   });
 
   test('放进 Skill 包：自动填标题和介绍、列出文件；换包时作者改过的不覆盖', async () => {
@@ -741,7 +736,8 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
     expect((await screen.findByAltText('效果样例截图，点开看原图')).getAttribute('src')).toBe(image);
     expect(screen.getByText('包里有 2 个文件')).toBeTruthy();
     expect(screen.getByText('a/run.py')).toBeTruthy();
-    expect(screen.getByText(/使用说明由 AI 起草：Codex（gpt-x），经本机 CLI，.*原定 Claude，因「额度用尽」转交.*上传的人确认后保存/)).toBeTruthy();
+    click('版本记录');
+    expect(await screen.findByText(/使用说明由 AI 起草：Codex（gpt-x），经本机 CLI，.*原定 Claude，因「额度用尽」转交.*上传的人确认后保存/)).toBeTruthy();
     cleanup();
     open('/v4/share');
     expect(await screen.findByRole('link', { name: '周报助手' })).toBeTruthy();
@@ -1299,7 +1295,7 @@ describe('从飞书收录（issue #128）', () => {
     expect(sent('POST', '/captures/c1/dismiss')).toHaveLength(1);
   });
 
-  test('详情写明来历；原作者撤下的，所有者看到原因、没有恢复按钮；署我名字的不能点「帮到我了」', async () => {
+  test('详情写明来历；原作者撤下的，所有者看到原因、没有恢复按钮；署我名字的有下架权限', async () => {
     const collected = { messageUrl: 'https://applink.feishu.cn/m/1', agent: '亚古兽', model: 'gpt', by: '林夏', at, ofOthers: true };
     store = [
       make({ isOwner: true, status: 'unpublished', collected, unpublished: { by: '许诺', reason: '', at, byAuthor: true } }),
@@ -1307,11 +1303,14 @@ describe('从飞书收录（issue #128）', () => {
     ];
     const view = open('/v4/share/r1');
     expect(await screen.findByText(/这是原作者撤下的，只有原作者能恢复。/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '恢复上架' })).toBeNull();
+    click('更多操作');
+    expect(screen.queryByRole('menuitem', { name: '恢复上架' })).toBeNull();
     expect(screen.getByRole('link', { name: '飞书原消息' }).getAttribute('href')).toBe('https://applink.feishu.cn/m/1');
     view.unmount();
     open('/v4/share/r2');
-    expect(await screen.findByRole('button', { name: '下架' })).toBeTruthy();
+    await screen.findByRole('heading', { name: '署我名字' });
+    click('更多操作');
+    expect(screen.getByRole('menuitem', { name: '下架' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '帮到我了' })).toBeNull();
   });
 });

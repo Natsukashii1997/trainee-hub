@@ -18,8 +18,8 @@ export class ApiError extends Error {
   }
 }
 
-/** 卡片底色，名字和 web/src/v4/cover.ts 的 PAINTS 一致 */
-export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow'] as const;
+/** 卡片底色，名字和 web/src/v4/api.ts 的 PAINTS 一致 */
+export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow', 'peach', 'white'] as const;
 export interface ResourceInput {
   title: string;
   /** 可以空着 */

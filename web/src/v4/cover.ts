@@ -31,14 +31,16 @@ export function promptStyleOf(text: string): PromptStyle {
   return 'long';
 }
 
-/** 底色取自 v4 的主色、深墨色和点阵四色（2 深锚点 + 4 清透粉彩），样式在 pages.css 的 .v4-tile[data-paint] */
+/** 底色取自 v4 的主色、深墨色和点阵色系（2 深锚点 + 6 清透粉彩，共 8 色），样式在 pages.css 的 .v4-tile[data-paint] */
 export const PAINT_META: { id: Paint; name: string; dot: string }[] = [
   { id: 'yellow', name: '暖阳柔米', dot: '#f8eab9' },
-  { id: 'blue', name: '晴空蓝', dot: '#0070e0' },
+  { id: 'blue', name: '品牌钴蓝', dot: '#0070e0' },
   { id: 'ink', name: '深海墨蓝', dot: '#0b1b2b' },
-  { id: 'sky', name: '冰川雾蓝', dot: '#d8edff' },
-  { id: 'violet', name: '云雾丁香', dot: '#eadcff' },
-  { id: 'green', name: '嫩芽浅绿', dot: '#def2cd' },
+  { id: 'sky', name: '晴空淡蓝', dot: '#d8edff' },
+  { id: 'violet', name: '柔雾薰衣草', dot: '#eadcff' },
+  { id: 'green', name: '清露薄荷', dot: '#def2cd' },
+  { id: 'peach', name: '朝霞柔杏', dot: '#fbd9c2' },
+  { id: 'white', name: '纯净瓷白', dot: '#ffffff' },
 ];
 
 /** 上传的人选过底色就用选的；没选过的（以前上传的）按编号定，和前面三张不重复，避免相邻撞色 */

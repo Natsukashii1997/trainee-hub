@@ -59,27 +59,40 @@ const search = (label: string, text: string) => {
   fireEvent.submit(screen.getByRole('search'));
 };
 
-test('详情：标题、介绍、标签、作者、样例、正文、版本都在；能回分享', async () => {
+test('详情：标题、介绍、标签、作者、样例、正文、版本都在；关闭回分享', async () => {
   replies = { '/resources/r1': { resource: resource() }, '/resources/r1/versions/1': { version: { ...resource().version, no: 1, content: '正文第一版' } } };
   open('/v4/share/r1');
   expect(await screen.findByRole('heading', { level: 1, name: '周报助手' })).toBeTruthy();
-  for (const text of ['一句话介绍', 'Prompt', '原创', '林夏 · 2026.12.20 周日 上架 · 写作与表达', '原始记录', '样例全文', '正文第二版', '写短了', '首次上传']) expect(screen.getByText(text)).toBeTruthy();
-  expect(screen.getByRole('link', { name: /分享/ }).getAttribute('href')).toBe('/v4/share');
-  expect(screen.queryByRole('link', { name: '改信息' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '第 1 版' }));
+  for (const text of ['一句话介绍', 'Prompt', '原创', '写作与表达', '林夏 · 2026.12.20', '原始记录', '样例全文', '正文第二版']) expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '版本记录' }));
+  expect(screen.getByText('写短了')).toBeTruthy();
+  expect(screen.getByText('首次上传')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /第 1 版/ }));
   expect(await screen.findByText('正文第一版')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '回到当前版本' }));
   expect(await screen.findByText('正文第二版')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+  expect(where()).toBe('/v4/share');
 });
 
-test('详情：自己的草稿标出来，能改信息、发新版本', async () => {
+test('详情：自己的草稿标出来，右上角能编辑、更多菜单里能改信息和发新版本；非所有者管理者看草稿不画空更多菜单', async () => {
   replies = { '/resources/r1': { resource: resource({ status: 'draft', publishedAt: null, original: false, isOwner: true, canManage: true }) } };
-  open('/v4/share/r1');
+  const own = open('/v4/share/r1');
   expect(await screen.findByText('草稿')).toBeTruthy();
   expect(screen.getByText('这是草稿，其他成员看不到。')).toBeTruthy();
   expect(screen.queryByText('原创')).toBeNull();
-  expect(screen.getByRole('link', { name: '改信息' }).getAttribute('href')).toBe('/v4/share/r1/edit');
-  expect(screen.getByRole('link', { name: '发新版本' }).getAttribute('href')).toBe('/v4/share/r1/version');
+  expect(screen.getByRole('link', { name: '编辑' }).getAttribute('href')).toBe('/v4/share/r1/edit');
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  expect(screen.getByRole('menuitem', { name: '改信息' }).getAttribute('href')).toBe('/v4/share/r1/edit');
+  expect(screen.getByRole('menuitem', { name: '发新版本' }).getAttribute('href')).toBe('/v4/share/r1/version');
+  own.unmount();
+
+  replies = { '/resources/r1': { resource: resource({ status: 'draft', publishedAt: null, original: false, isOwner: false, canManage: true }) } };
+  open('/v4/share/r1');
+  expect(await screen.findByText('这是草稿，其他成员看不到。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull();
 });
 
 test('知识页面：标题、摘要、主题、最近变化、正文、来源都在；普通成员没有编辑和历史版本', async () => {

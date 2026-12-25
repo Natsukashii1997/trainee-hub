@@ -83,6 +83,27 @@
 .v4-logo { flex: none; width: 28px; height: 28px; border-radius: 2px; background: var(--v4-blue); outline: none; transition: opacity 150ms ease; }
 .v4-logo:hover { opacity: 0.85; }
 .v4-logo:focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; }
+/* 归帆灯海（Tide & Sail）品牌图标与克制悬停扬帆微动效 */
+.v4-logo.v4-sail-logo { background: transparent; border-radius: 0; display: inline-flex; align-items: center; justify-content: center; }
+.v4-logo.v4-sail-logo:hover { opacity: 1; }
+.v4-sail-logo svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.v4-sail-logo .ts-sails { transform-origin: 0px 4px; transition: transform 450ms var(--v4-ease); }
+.v4-sail-logo .ts-sun { transform-origin: -16.4px -18.2px; transition: transform 450ms var(--v4-ease); }
+.v4-sail-logo .ts-ripple { transition: transform 550ms ease; }
+.v4-sail-logo:hover .ts-sails { animation: v4-sail-buoyancy 2.6s ease-in-out infinite; }
+.v4-sail-logo:hover .ts-sun { transform: translate(1px, -1.5px) scale(1.1); }
+.v4-sail-logo:hover .ts-ripple { transform: translateX(2.4px); }
+.v4-sail-logo:active .ts-sails { transform: translateY(1.5px) scale(0.96); }
+@keyframes v4-sail-buoyancy {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  35% { transform: translateY(-1.8px) rotate(4.5deg); }
+  70% { transform: translateY(0.6px) rotate(-2.5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v4-sail-logo .ts-sails, .v4-sail-logo .ts-sun, .v4-sail-logo .ts-ripple { transition: none; }
+  .v4-sail-logo:hover .ts-sails { animation: none; }
+  .v4-sail-logo:hover .ts-sun, .v4-sail-logo:hover .ts-ripple, .v4-sail-logo:active .ts-sails { transform: none; }
+}
 .v4-nav { position: absolute; left: 50%; top: 14.8px; translate: -50% 0; display: flex; z-index: 10; }
 .v4-pill { position: absolute; left: 0; top: 0; height: 34.4px; border-radius: 8px; background: var(--v4-pill-bg); backdrop-filter: blur(4px);
   opacity: 0; pointer-events: none; transition: transform 200ms var(--v4-ease), width 200ms var(--v4-ease), opacity 150ms ease; }

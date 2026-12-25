@@ -2,7 +2,7 @@
 // 右上角不放「上传分享」（常浩 2026-12-23）。「分享」没有下拉，点了直接进，上传按钮和 Prompt / Skill 切换都在分享页上；
 // 顺序是首页、分享、发现、知识（常浩 2026-12-25，#176）。
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useV4 } from './session';
 import { SITE_NAME } from './site';
@@ -89,9 +89,25 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
     to.focus();
   };
 
+  const maskId = useId();
   return (
     <header className="v4-header">
-      <Link to="/v4" className="v4-logo" aria-label={`${SITE_NAME} 首页`} />
+      <Link to="/v4" className="v4-logo v4-sail-logo" aria-label={`${SITE_NAME} 首页`}>
+        <svg viewBox="-34 -34 68 68" width="28" height="28" fill="none" aria-hidden="true">
+          <defs>
+            <mask id={maskId}>
+              <rect x="-36" y="-36" width="72" height="72" fill="#ffffff" />
+              <path className="ts-ripple" d="M -18.2 15.8 C -12.6 12.1, -6.2 12.1, -0.4 15.0 C 5.6 18.0, 12.2 18.0, 18.0 14.8 C 18.7 14.4, 19.3 15.1, 18.8 15.8 C 13.0 19.6, 5.4 20.0, -1.0 16.9 C -6.6 14.2, -12.2 14.2, -17.6 17.0 C -18.3 17.3, -18.9 16.3, -18.2 15.8 Z" fill="#000000" />
+            </mask>
+          </defs>
+          <circle className="ts-sun" cx="-16.4" cy="-18.2" r="5.0" fill="#f5c400" />
+          <g className="ts-sails">
+            <path d="M 3.0 -29.6 C 3.6 -30.2, 4.6 -30.0, 5.2 -29.4 C 15.8 -19.0, 21.8 -7.8, 21.6 3.0 C 21.6 4.0, 20.7 4.7, 19.7 4.5 C 13.4 3.2, 7.2 3.3, 2.4 4.6 C 1.5 4.8, 0.8 4.1, 1.0 3.2 C 3.2 -6.8, 3.6 -17.8, 2.5 -28.6 C 2.4 -29.0, 2.6 -29.3, 3.0 -29.6 Z" fill="#0070e0" />
+            <path d="M -2.2 -19.8 C -1.6 -20.5, -0.6 -20.2, -0.5 -19.3 C 0.4 -11.4, 0.2 -3.6, -0.8 3.2 C -0.9 4.0, -1.7 4.5, -2.5 4.3 C -6.2 3.3, -10.0 3.1, -13.6 3.6 C -14.6 3.7, -15.3 2.9, -15.0 2.0 C -13.2 -4.8, -8.8 -12.4, -2.2 -19.8 Z" fill="#0b1b2b" />
+          </g>
+          <path className="ts-sea" d="M -26.6 7.4 C -18.2 4.5, -9.6 5.1, -0.5 8.4 C 8.4 11.6, 17.5 11.8, 26.6 8.3 C 28.2 7.7, 29.2 8.7, 28.4 10.2 A 30.5 30.5 0 0 1 -28.4 10.2 C -29.1 8.7, -28.2 7.9, -26.6 7.4 Z" fill="#0b1b2b" mask={`url(#${maskId})`} />
+        </svg>
+      </Link>
       <nav
         className="v4-nav"
         ref={navRef}

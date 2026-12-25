@@ -217,7 +217,7 @@ test('底色轮着用：同一类的也不堆成一种颜色，换标签不变�
   click('色卡：深海墨蓝');
   click('发布 8 条');
   await screen.findByText('分享页');
-  expect(batch()[0].body.items.map((i: any) => i.paint)).toEqual(['yellow', 'blue', 'ink', 'green', 'ink', 'sky', 'yellow', 'blue']);
+  expect(batch()[0].body.items.map((i: any) => i.paint)).toEqual(['yellow', 'blue', 'ink', 'peach', 'green', 'ink', 'sky', 'white']);
 });
 
 test('直接渲染 BatchStudio：传入 start 直接拆开并展示拆分后的各条标题', async () => {

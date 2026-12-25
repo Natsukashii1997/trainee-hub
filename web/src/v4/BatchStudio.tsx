@@ -31,8 +31,8 @@ interface Item {
 interface Ideas { items: (Idea & { title: string; nameLine: boolean })[] }
 type Ai = { phase: 'idle' | 'scanning' | 'done' | 'failed'; problem: string; task: { id: string; trace: AiTrace } | null };
 
-/** 一批里的底色轮着用，不跟用途走，免得同一类的堆成一片。两种深色隔开三张，在四列的分享页上不挨着 */
-const BATCH_PAINTS: Paint[] = ['yellow', 'blue', 'violet', 'green', 'ink', 'sky'];
+/** 一批里的底色 8 色轮着用，不跟用途走，免得同一类的堆成一片。两种深色隔开三张，在四列的分享页上不挨着 */
+const BATCH_PAINTS: Paint[] = ['yellow', 'blue', 'violet', 'peach', 'green', 'ink', 'sky', 'white'];
 
 let keys = 0;
 const toItems = (way: SplitWay): Item[] => way.parts.map((p, n) => ({
@@ -153,38 +153,43 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
 
   if (!items) {
     return (
-      <div className="v4-studio-grid">
-        <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
-          <div className="v4-studio-field">
-            <div className="v4-studio-field-head">
-              <label className="v4-studio-label" htmlFor="v4-batch-text">Prompt 内容 <span className="v4-note-req">必填</span></label>
-              {modes}
-            </div>
-            <div className="v4-prompt-canvas">
-              <textarea
-                id="v4-batch-text" className="v4-batch-text" maxLength={MAX_TEXT} value={text}
-                placeholder={'1. 第一条 Prompt\n2. 第二条 Prompt\n3. ……'}
-                onPaste={() => { pasted.current = true; }}
-                onChange={e => {
-                  const next = e.target.value;
-                  onText(next);
-                  if (pasted.current) open(splitWays(next));
-                  pasted.current = false;
-                }}
-              />
-              <div className="v4-prompt-canvas-foot">
-                <span className="v4-var-detected">{ways[0] && !wrong ? `认出 ${ways[0].parts.length} 条` : ''}</span>
-                <span className="v4-char-count">{text.trim().length} 字</span>
+      <div className="v4-studio-wrap">
+        <div className="v4-studio-grid">
+          <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
+            <div className="v4-studio-field">
+              <div className="v4-studio-field-head">
+                <label className="v4-studio-label" htmlFor="v4-batch-text">Prompt 内容 <span className="v4-note-req">必填</span></label>
+                {modes}
               </div>
+              <div className="v4-prompt-canvas">
+                <textarea
+                  id="v4-batch-text" className="v4-batch-text" maxLength={MAX_TEXT} value={text}
+                  placeholder={'1. 第一条 Prompt\n2. 第二条 Prompt\n3. ……'}
+                  onPaste={() => { pasted.current = true; }}
+                  onChange={e => {
+                    const next = e.target.value;
+                    onText(next);
+                    if (pasted.current) open(splitWays(next));
+                    pasted.current = false;
+                  }}
+                />
+                <div className="v4-prompt-canvas-foot">
+                  <span className="v4-var-detected">{ways[0] && !wrong ? `认出 ${ways[0].parts.length} 条` : ''}</span>
+                  <span className="v4-char-count">{text.trim().length} 字</span>
+                </div>
+              </div>
+              {text.trim() && !ways.length && <p className="v4-hint">没认出两条以上带序号的内容。每条另起一行、前面写上序号，像「1.」「2、」「（3）」「第 4 条」都行。</p>}
             </div>
-            {text.trim() && !ways.length && <p className="v4-hint">没认出两条以上带序号的内容。每条另起一行、前面写上序号，像「1.」「2、」「（3）」「第 4 条」都行。</p>}
-          </div>
-          {wrong && <p className="v4-studio-error" role="alert">{wrong}</p>}
+            {wrong && <p className="v4-studio-error" role="alert">{wrong}</p>}
+          </form>
+        </div>
+        <footer className="v4-studio-footer">
+          <span className="v4-studio-footer-status">{ways[0] && !wrong ? `已识别 ${ways[0].parts.length} 条` : ''}</span>
           <div className="v4-studio-actions">
-            <button type="button" className="v4-studio-publish" disabled={!ways.length || Boolean(wrong)} onClick={() => open(ways)}>{ways[0] && !wrong ? `拆成 ${ways[0].parts.length} 条` : '拆开'}</button>
             <Link className="v4-btn-s" to="/v4/share">取消</Link>
+            <button type="button" className="v4-studio-publish" disabled={!ways.length || Boolean(wrong)} onClick={() => open(ways)}>{ways[0] && !wrong ? `拆成 ${ways[0].parts.length} 条` : '拆开'}</button>
           </div>
-        </form>
+        </footer>
       </div>
     );
   }
@@ -236,62 +241,74 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
     : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，标题先用了第一行，标签请自己选`
       : untagged ? `AI 已归类，还有 ${untagged} 条没有标签，请自己选` : 'AI 已归类';
   return (
-    <div className="v4-studio-grid">
-      <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
-        <div className="v4-studio-field">
-          <div className="v4-studio-field-head v4-batch-head">
-            <span className="v4-studio-label">拆成 {items.length} 条</span>
-            <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => { turn.current++; setItems(null); }}>重新拆分</button>
-          </div>
-          {ways.length > 1 && (
-            <div className="v4-batch-ways" role="group" aria-label="换个拆法">
-              <span>拆得不对？</span>
-              {ways.map((w, n) => <button key={n} type="button" className="v4-studio-tag" aria-pressed={n === way} disabled={busy || Boolean(wayProblem(w))} onClick={() => { if (n !== way) open(ways, n); }}>{w.label}</button>)}
+    <div className="v4-studio-wrap">
+      <div className="v4-studio-grid">
+        <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
+          <div className="v4-studio-field">
+            <div className="v4-studio-field-head v4-batch-head">
+              <span className="v4-studio-label">已拆分条目 <span className="v4-note-opt">{items.length} 条</span></span>
+              <div className="v4-batch-head-acts">
+                <span className={`v4-ai-pill ${ai.phase === 'failed' ? 'idle' : ai.phase}`} role="status" title={ai.phase === 'done' && ai.task ? traceText(ai.task.trace) : undefined}><Sparkle /><span>{aiText}</span></span>
+                {(ai.phase === 'done' || ai.phase === 'failed') && <button type="button" className="v4-btn-retag" disabled={busy} title="自己改过的不动" onClick={() => void ask(items)}>重新识别</button>}
+                <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => { turn.current++; setItems(null); }}>重新拆分</button>
+              </div>
             </div>
-          )}
-          {ways[way]?.before && <p className="v4-hint">第一个序号前面的「{ways[way].before.replace(/\s+/g, ' ').slice(0, 40)}{ways[way].before.length > 40 ? '…' : ''}」没有录进来。</p>}
-          <div className="v4-ai-status-row v4-batch-status">
-            <span className={`v4-ai-pill ${ai.phase === 'failed' ? 'idle' : ai.phase}`} role="status" title={ai.phase === 'done' && ai.task ? traceText(ai.task.trace) : undefined}><Sparkle /><span>{aiText}</span></span>
-            {(ai.phase === 'done' || ai.phase === 'failed') && <button type="button" className="v4-btn-retag" disabled={busy} title="自己改过的不动" onClick={() => void ask(items)}>重新识别</button>}
-          </div>
-          {tagsProblem}
-          <ol className="v4-batch-list" aria-label="拆好的 Prompt">
-            {items.map((i, n) => {
-              const on = i.key === now.key;
-              return (
-                <li key={i.key} className={on ? 'on' : ''} aria-label={`第 ${n + 1} 条`}>
-                  <div className="v4-batch-row">
-                    <button type="button" className="v4-batch-no" aria-expanded={on} aria-label={`看第 ${n + 1} 条`} onClick={() => setActive(i.key)}>{n + 1}</button>
-                    <input type="text" className="v4-batch-title" aria-label={`第 ${n + 1} 条的标题`} maxLength={100} placeholder="标题还没填" value={i.title} onFocus={() => setActive(i.key)} onChange={e => change(i.key, { title: e.target.value }, { title: true })} />
-                    {!on && i.tags.map(t => <span key={t} className="v4-batch-tag">{t}</span>)}
-                    {items.length > 1 && (
-                      <button type="button" className="v4-batch-drop" aria-label={`去掉第 ${n + 1} 条`} title="去掉这一条" disabled={busy} onClick={() => drop(i.key)}>
-                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            {ways.length > 1 && (
+              <div className="v4-batch-ways" role="group" aria-label="换个拆法">
+                {ways.map((w, n) => <button key={n} type="button" className="v4-studio-tag" aria-pressed={n === way} disabled={busy || Boolean(wayProblem(w))} onClick={() => { if (n !== way) open(ways, n); }}>{w.label}</button>)}
+              </div>
+            )}
+            {ways[way]?.before && <p className="v4-hint">第一个序号前面的「{ways[way].before.replace(/\s+/g, ' ').slice(0, 40)}{ways[way].before.length > 40 ? '…' : ''}」没有录进来。</p>}
+            {tagsProblem}
+            <ol className="v4-batch-bookmarks" aria-label="拆好的 Prompt">
+              {items.map((i, n) => {
+                const on = i.key === now.key;
+                const meta = [...i.tags, `${i.content.trim().length} 字`].join(' · ');
+                return (
+                  <li key={i.key} className={`v4-bm${on ? ' on' : ''}`} data-paint={i.paint} aria-label={`第 ${n + 1} 条`} onClick={() => { if (!on) setActive(i.key); }}>
+                    <div className="v4-bm-head">
+                      <button type="button" className="v4-bm-no" aria-expanded={on} aria-label={`看第 ${n + 1} 条`} onClick={() => setActive(i.key)}>
+                        {String(n + 1).padStart(2, '0')}
+                      </button>
+                      <input type="text" className="v4-bm-title" aria-label={`第 ${n + 1} 条的标题`} maxLength={100} placeholder="标题还没填" value={i.title} onFocus={() => setActive(i.key)} onChange={e => change(i.key, { title: e.target.value }, { title: true })} />
+                      <span className="v4-bm-meta">{meta}</span>
+                      {items.length > 1 && (
+                        <button type="button" className="v4-batch-drop" aria-label={`去掉第 ${n + 1} 条`} title="去掉这一条" disabled={busy} onClick={e => { e.stopPropagation(); drop(i.key); }}>
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                        </button>
+                      )}
+                    </div>
+                    {on ? (
+                      <div className="v4-bm-body">
+                        <input type="text" className="v4-bm-summary" aria-label={`第 ${n + 1} 条的介绍`} maxLength={300} placeholder="一句话介绍" value={i.summary} onChange={e => change(i.key, { summary: e.target.value }, { summary: true })} />
+                        <textarea aria-label={`第 ${n + 1} 条的正文`} value={i.content} onChange={e => change(i.key, { content: e.target.value }, { content: true })} />
+                        <MarkNote marked={i.marked} content={i.content} disabled={busy} onChange={content => change(i.key, { content }, { content: content !== i.marked!.after })} />
+                        <TagChips all={allTags} tags={i.tags} onToggle={t => change(i.key, { tags: toggledTags(i.tags, t) }, { tags: true })} />
+                        {n > 0 && <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => joinUp(n)}>并到第 {n} 条</button>}
+                      </div>
+                    ) : (
+                      <button type="button" className="v4-bm-preview" tabIndex={-1} aria-hidden="true" onClick={() => setActive(i.key)}>
+                        {i.summary.trim() && <span className="v4-bm-sub">{i.summary.trim()}</span>}
+                        <span className="v4-bm-excerpt">{i.content.replace(/\s+/g, ' ').slice(0, 160)}</span>
                       </button>
                     )}
-                  </div>
-                  {on ? (
-                    <div className="v4-batch-body">
-                      <input type="text" className="v4-batch-summary" aria-label={`第 ${n + 1} 条的介绍`} maxLength={300} placeholder="一句话介绍" value={i.summary} onChange={e => change(i.key, { summary: e.target.value }, { summary: true })} />
-                      <textarea aria-label={`第 ${n + 1} 条的正文`} value={i.content} onChange={e => change(i.key, { content: e.target.value }, { content: true })} />
-                      <MarkNote marked={i.marked} content={i.content} disabled={busy} onChange={content => change(i.key, { content }, { content: content !== i.marked!.after })} />
-                      <TagChips all={allTags} tags={i.tags} onToggle={t => change(i.key, { tags: toggledTags(i.tags, t) }, { tags: true })} />
-                      {n > 0 && <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => joinUp(n)}>并到第 {n} 条</button>}
-                    </div>
-                  ) : <button type="button" className="v4-batch-peek" tabIndex={-1} aria-hidden="true" onClick={() => setActive(i.key)}>{i.summary.trim() && <span>{i.summary.trim()}</span>}{i.content.replace(/\s+/g, ' ').slice(0, 160)}</button>}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-        {problem && <p className="v4-studio-error" role="alert">{problem}</p>}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+          {problem && <p className="v4-studio-error" role="alert">{problem}</p>}
+        </form>
+        <StudioPreview title={`卡片预览 · ${at + 1} / ${items.length}`} onPaint={paint => change(now.key, { paint })}
+          draft={{ type: 'prompt', skillSource: 'zip', paint: now.paint, title: now.title, summary: now.summary, content: now.content, zipName: '', zipSize: '', githubRepo: '', tags: now.tags, scanning: ai.phase === 'scanning' }} />
+      </div>
+      <footer className="v4-studio-footer">
+        <span className="v4-studio-footer-status">共 {items.length} 条</span>
         <div className="v4-studio-actions">
-          <button type="button" className="v4-studio-publish" disabled={busy} onClick={publish}>{busy ? '正在发布…' : `发布 ${items.length} 条`}</button>
           <Link className="v4-btn-s" to="/v4/share">取消</Link>
+          <button type="button" className="v4-studio-publish" disabled={busy} onClick={publish}>{busy ? '正在发布…' : `发布 ${items.length} 条`}</button>
         </div>
-      </form>
-      <StudioPreview title={`第 ${at + 1} 条的卡片`} onPaint={paint => change(now.key, { paint })}
-        draft={{ type: 'prompt', skillSource: 'zip', paint: now.paint, title: now.title, summary: now.summary, content: now.content, zipName: '', zipSize: '', githubRepo: '', tags: now.tags }} />
+      </footer>
     </div>
   );
 }
