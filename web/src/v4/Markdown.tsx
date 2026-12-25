@@ -3,31 +3,37 @@
 import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
-/** 最后一段是直接写出来的网址：到空白、括号、引号、中文为止，结尾的标点不算 */
-const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[\[[^[\]\n]+\]\]|!?\[[^[\]\n]*\]\(https?:\/\/[^\s()]+\)|https?:\/\/[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]*[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef.,;:!?])/;
+/**
+ * 依次是：三个、两个、一个反引号的行内代码，加粗，页面链接，链接和图片，直接写出来的网址。
+ * 网址到空白、引号、中文为止，成对的括号算在里面，结尾的标点不算
+ */
+const INLINE = /(`{3}[^`\n]+`{3}|``(?:[^`\n]|`[^`\n])+``|`[^`\n]+`|\*\*[^*\n]+\*\*|\[\[[^[\]\n]+\]\]|!?\[[^[\]\n]*\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))+\)|https?:\/\/(?:[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]|\([^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]*\))*(?:[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef.,;:!?]|\([^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]*\)))/;
+/** 斜体只认整行都在一对星号里的。行中间的星号多半是乘号（流量*转化率*客单价），原样显示 */
+const EM = /^\*([^\s*](?:[^*\n]*[^\s*])?)\*$/;
 
-/** 斜体：星号贴着字才算，前后挨着字母数字的不算（5*3*2） */
-const EM = /(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g;
-function emphasis(text: string): ReactNode {
-  const out: ReactNode[] = [];
-  let from = 0;
-  for (const m of text.matchAll(EM)) {
-    out.push(text.slice(from, m.index) + m[1], <em key={m.index}>{m[2]}</em>);
-    from = m.index + m[0].length;
-  }
-  return out.length ? <>{out}{text.slice(from)}</> : text;
+function inline(text: string, links: Record<string, string>): ReactNode {
+  return text.split('\n').map((line, i) => {
+    const em = line.match(EM);
+    return <Fragment key={i}>{i > 0 && '\n'}{em ? <em>{marks(em[1], links)}</em> : marks(line, links)}</Fragment>;
+  });
 }
 
-function inline(text: string, links: Record<string, string>): ReactNode[] {
-  return text.split(INLINE).map((part, i) => {
-    if (i % 2 === 0) return <Fragment key={i}>{emphasis(part)}</Fragment>;
-    if (part.startsWith('`')) return <code key={i}>{part.slice(1, -1)}</code>;
-    if (part.startsWith('**')) return <strong key={i}>{inline(part.slice(2, -2), links)}</strong>;
+function marks(line: string, links: Record<string, string>): ReactNode[] {
+  return line.split(INLINE).map((part, i, all) => {
+    if (i % 2 === 0) return part;
+    if (part.startsWith('`')) {
+      const n = part.match(/^`+/)![0].length;
+      const code = part.slice(n, -n);
+      return <code key={i}>{n > 1 ? code.trim() : code}</code>;
+    }
+    if (part.startsWith('**')) return <strong key={i}>{marks(part.slice(2, -2), links)}</strong>;
     if (part.startsWith('[[')) {
       const name = part.slice(2, -2).trim();
       return Object.hasOwn(links, name) ? <Link key={i} className="v4-link" to={`/v4/knowledge/${links[name]}`}>{name}</Link> : <Fragment key={i}>{name}</Fragment>;
     }
     const at = part.indexOf('](');
+    // 网址停在「/」「=」这类地方、后面紧跟着中文：后半截多半也是地址，认不全就不做成链接，免得点到别处
+    if (at < 0 && !/[A-Za-z0-9)]$/.test(part) && /^[\u3400-\u9fff]/.test(all[i + 1])) return part;
     const [href, name] = at < 0 ? [part, part]
       : part.startsWith('!') ? [part.slice(at + 2, -1), `图片：${part.slice(2, at) || '没有说明'}`]
         : [part.slice(at + 2, -1), part.slice(1, at) || part.slice(at + 2, -1)];
@@ -39,12 +45,38 @@ const BULLET = /^\s*[-*+]\s+/;
 /** 点和括号后面要有空格、顿号后面不能是数字，不然「3.14 是」「3、4 月」开头的句子会被当成列表 */
 const NUMBER = /^\s*(\d+)(?:[.)]\s+|、(?!\s*\d)\s*)/;
 const HEADING = /^(#{1,6})\s+(.+)$/;
-const FENCE = /^\s*```/;
+/** 代码块开头：三个以上反引号，同一行后面不能再有反引号；写在一行里的（```npm install```）是行内代码 */
+const FENCE = /^\s*(`{3,})[^`]*$/;
 const QUOTE = /^\s*>\s?/;
 const LINE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 const special = (l: string) => !l.trim() || [BULLET, NUMBER, HEADING, FENCE, QUOTE, LINE].some(r => r.test(l));
-/** 列表缩进：两格算一层，最多画三层 */
-const depth = (l: string) => Math.min(3, Math.floor(l.match(/^\s*/)![0].replaceAll('\t', '  ').length / 2));
+const isItem = (l: string) => (BULLET.test(l) || NUMBER.test(l)) && !LINE.test(l);
+const indent = (l: string) => l.match(/^\s*/)![0].replaceAll('\t', '  ').length;
+
+/** 从第 from 行起的一个列表；缩进多两格以上的是上一条的子列表。返回画好的列表和下一个没画的行 */
+function listAt(lines: string[], from: number, links: Record<string, string>): [ReactNode, number] {
+  const own = indent(lines[from]);
+  const bullet = BULLET.test(lines[from]);
+  const items: { text: string; no: number; kids: ReactNode[] }[] = [];
+  let i = from;
+  while (i < lines.length) {
+    const gap = indent(lines[i]) - own;
+    if (gap >= 2) {
+      const [kid, next] = listAt(lines, i, links);
+      items.at(-1)!.kids.push(kid);
+      i = next;
+    } else if (gap <= -2 || BULLET.test(lines[i]) !== bullet) break;
+    else {
+      items.push({ text: lines[i].replace(bullet ? BULLET : NUMBER, ''), no: Number(lines[i].match(NUMBER)?.[1]), kids: [] });
+      i++;
+    }
+  }
+  // 编号照原文；每条都写「1.」的是偷懒写法，按顺序排
+  const start = items[0].no;
+  const lazy = items.every(x => x.no === start);
+  const lis = items.map((x, n) => <li key={n} value={bullet || lazy || x.no === start + n ? undefined : x.no}>{inline(x.text, links)}{x.kids}</li>);
+  return [bullet ? <ul key={from}>{lis}</ul> : <ol key={from} start={start}>{lis}</ol>, i];
+}
 
 /** 表头下面那行：| --- | :-: |，至少有一条竖线，免得把「标题下面一条线」当成表格 */
 const isRule = (l = '') => l.includes('|') && /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/.test(l.trim());
@@ -64,10 +96,11 @@ function cellsOf(line: string): string[] {
 
 function Table({ lines, links }: { lines: string[]; links: Record<string, string> }) {
   const [head, rule, ...body] = lines.map(cellsOf);
-  // 格子数对不上的，按最多的一行补齐，不丢内容
-  const cols = Math.max(head.length, ...body.map(r => r.length));
-  const align = Array.from({ length: cols }, (_, c) => (/^-+:$/.test(rule[c] ?? '') ? 'right' as const : /^:-+:$/.test(rule[c] ?? '') ? 'center' as const : undefined));
-  const row = (cells: string[], Cell: 'th' | 'td') => align.map((textAlign, c) => <Cell key={c} style={{ textAlign }}>{inline(cells[c] ?? '', links)}</Cell>);
+  // 格子数对不上的，按最多的一行补齐，不丢内容；补出来太多的（畸形表格）就不补，免得卡住页面
+  const cols = body.reduce((n, r) => Math.max(n, r.length), head.length);
+  const pad = cols * lines.length <= 5000 ? cols : 0;
+  const alignOf = (c: number) => (/^-+:$/.test(rule[c] ?? '') ? 'right' as const : /^:-+:$/.test(rule[c] ?? '') ? 'center' as const : undefined);
+  const row = (cells: string[], Cell: 'th' | 'td') => Array.from({ length: Math.max(pad, cells.length) }, (_, c) => <Cell key={c} style={{ textAlign: alignOf(c) }}>{inline(cells[c] ?? '', links)}</Cell>);
   return (
     <div className="v4-md-table" role="region" aria-label="表格" tabIndex={0}>
       <table>
@@ -86,9 +119,12 @@ export function Markdown({ text, links = {} }: { text: string; links?: Record<st
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
     const heading = line.match(HEADING);
+    const fence = line.match(FENCE);
     if (!line.trim()) i++;
-    else if (FENCE.test(line)) {
-      const end = run(i + 1, l => !FENCE.test(l));
+    else if (fence) {
+      // 收尾那行的反引号不能比开头少，里面套着的代码块照原样
+      const close = new RegExp(`^\\s*\`{${fence[1].length},}\\s*$`);
+      const end = run(i + 1, l => !close.test(l));
       out.push(<pre key={i}><code>{lines.slice(i + 1, end).join('\n')}</code></pre>);
       i = end + 1;
     } else if (tableAt(lines, i)) {
@@ -104,12 +140,13 @@ export function Markdown({ text, links = {} }: { text: string; links?: Record<st
     } else if (LINE.test(line)) {
       out.push(<hr key={i} />);
       i++;
-    } else if (BULLET.test(line) || NUMBER.test(line)) {
-      const mark = BULLET.test(line) ? BULLET : NUMBER;
-      const end = run(i, l => mark.test(l));
-      const items = lines.slice(i, end).map((l, n) => <li key={n} style={depth(l) ? { marginLeft: depth(l) * 22 } : undefined}>{inline(l.replace(mark, ''), links)}</li>);
-      out.push(mark === BULLET ? <ul key={i}>{items}</ul> : <ol key={i} start={Number(line.match(NUMBER)![1])}>{items}</ol>);
-      i = end;
+    } else if (isItem(line)) {
+      const end = run(i, isItem);
+      const [list, next] = listAt(lines.slice(0, end), i, links);
+      // 前面不是列表、自己却缩进的，照原文往里挪，最多三层
+      const deep = Math.min(3, Math.floor(indent(line) / 2));
+      out.push(deep ? <div key={i} style={{ marginLeft: deep * 22 }}>{list}</div> : list);
+      i = next;
     } else if (QUOTE.test(line)) {
       const end = run(i, l => QUOTE.test(l));
       out.push(<blockquote key={i}>{inline(lines.slice(i, end).map(l => l.replace(QUOTE, '')).join('\n'), links)}</blockquote>);

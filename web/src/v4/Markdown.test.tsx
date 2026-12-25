@@ -33,10 +33,38 @@ test('没有闭合的代码块也能画完', () => {
   expect(draw('```\n**不加粗**').querySelector('pre')!.textContent).toBe('**不加粗**');
 });
 
-test('子列表照原文缩进；单独一行「---」画成分隔线', () => {
-  const box = draw('- 甲\n  - 细节\n- 乙\n\n上面\n---\n下面');
-  expect([...box.querySelectorAll('li')].map(x => [x.textContent, x.style.marginLeft])).toEqual([['甲', ''], ['细节', '22px'], ['乙', '']]);
-  expect([box.querySelectorAll('hr').length, ...[...box.querySelectorAll('p')].map(x => x.textContent)]).toEqual([1, '上面', '下面']);
+describe('列表套列表（issue #188）', () => {
+  /** 浏览器里每条前面显示的号：圆点写「·」，编号按 start 和 value 数 */
+  const marks = (list: Element): unknown[] => {
+    let no = (list as HTMLOListElement).start - 1;
+    return [...list.children].map(li => {
+      no = li.hasAttribute('value') ? (li as HTMLLIElement).value : no + 1;
+      const kids = [...li.children].filter(x => /^[UO]L$/.test(x.tagName));
+      const text = [...li.childNodes].filter(x => !kids.includes(x as Element)).map(x => x.textContent).join('');
+      return [list.tagName === 'UL' ? '·' : no, text, ...kids.map(marks)];
+    });
+  };
+  const first = (text: string) => marks(draw(text).querySelector('ul, ol')!);
+
+  test('编号里套编号：子步骤自己从头数，后面的步骤号不错位', () => {
+    const text = '1. 先对齐目标\n   1. 问清楚谁用\n   2. 问清楚期限\n2. 再拆动作\n3. 复盘';
+    expect(first(text)).toEqual([[1, '先对齐目标', [[1, '问清楚谁用'], [2, '问清楚期限']]], [2, '再拆动作'], [3, '复盘']]);
+  });
+
+  test('圆点和编号互相套、连着退两层，层次都照原文', () => {
+    expect(first('- 甲\n  1. 一\n     - 细节\n  2. 二\n- 乙')).toEqual([['·', '甲', [[1, '一', [['·', '细节']]], [2, '二']]], ['·', '乙']]);
+    expect(first('1. 甲\n  - 细节\n    - 更细\n2. 乙')).toEqual([[1, '甲', [['·', '细节', [['·', '更细']]]]], [2, '乙']]);
+  });
+
+  test('原文跳着编号的照原文；全写「1.」的按顺序排', () => {
+    expect(first('1. 甲\n2. 乙\n5. 戊\n6. 己')).toEqual([[1, '甲'], [2, '乙'], [5, '戊'], [6, '己']]);
+    expect(first('1. 甲\n1. 乙\n1. 丙')).toEqual([[1, '甲'], [2, '乙'], [3, '丙']]);
+  });
+});
+
+test('单独一行「---」画成分隔线，「- - -」也是', () => {
+  const box = draw('- 甲\n- - -\n上面\n---\n下面');
+  expect([box.querySelectorAll('hr').length, box.querySelectorAll('li').length, ...[...box.querySelectorAll('p')].map(x => x.textContent)]).toEqual([2, 1, '上面', '下面']);
 });
 
 describe('表格（issue #188）', () => {
@@ -68,6 +96,11 @@ describe('表格（issue #188）', () => {
     expect(grid('| 甲 | 乙 |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |')).toEqual([['甲', '乙', ''], ['1', '', ''], ['1', '2', '3']]);
   });
 
+  test('一行特别宽的畸形表格不会撑出几十万个格子，内容还在', () => {
+    const box = draw(`|a|\n|-|\n|${'x|'.repeat(800)}\n${'|y|\n'.repeat(400)}`);
+    expect(box.querySelectorAll('td').length).toBe(1200);
+  });
+
   test('没有开头竖线的表格，第一格写着「1. 」也还是表格的一行', () => {
     expect(grid('步骤 | 说明\n--- | ---\n1. 先看 | 目标\n2. 再做 | 动作')).toEqual([['步骤', '说明'], ['1. 先看', '目标'], ['2. 再做', '动作']]);
   });
@@ -79,12 +112,29 @@ describe('表格（issue #188）', () => {
   });
 });
 
-test('斜体：整句的星号不露出来；算式、列表、加粗里的星号不受影响', () => {
-  const box = draw('*先看目标，再动手。*\n\n- 只有*这里*是');
-  expect([...box.querySelectorAll('em')].map(e => e.textContent)).toEqual(['先看目标，再动手。', '这里']);
-  expect(box.textContent).not.toContain('*');
-  for (const text of ['5*3*2 等于 30', '* 没有配对', 'a * b * c']) expect(draw(`见：${text}`).querySelector('em')).toBeNull();
-  expect(draw('**重点**和*提醒*').innerHTML).toContain('<strong>重点</strong>和<em>提醒</em>');
+test('斜体只认整行；算式里的乘号一个不少', () => {
+  expect([...draw('*先看目标，再动手。*\n\n- *注：只看这周*').querySelectorAll('em')].map(e => e.textContent)).toEqual(['先看目标，再动手。', '注：只看这周']);
+  for (const text of ['GMV=流量*转化率*客单价', '提成=单价*1.2，奖金=数量*系数', '（单价*数量）*系数*（1-折扣）', '5*3*2 等于 30', 'a * b * c', '流量*转化率*', '*流量*转化率']) {
+    const box = draw(text);
+    expect([box.querySelector('em'), box.textContent]).toEqual([null, text]);
+  }
+});
+
+describe('代码（issue #188）', () => {
+  test('写在一行里的三个反引号是行内代码，后面的正文照常', () => {
+    const box = draw('安装：\n```npm install```\n然后重启。\n\n**第二步**');
+    expect([box.querySelector('pre'), box.querySelector('code')!.textContent, box.querySelector('strong')!.textContent]).toEqual([null, 'npm install', '第二步']);
+    expect(box.querySelector('p')!.textContent).toBe('安装：\nnpm install\n然后重启。');
+  });
+
+  test('四个反引号里套着三个的，里面照原样，收尾后的正文照常', () => {
+    const box = draw('````md\n```js\nlet a = 1\n```\n````\n后面的话');
+    expect([...box.children].map(x => [x.tagName, x.textContent])).toEqual([['PRE', '```js\nlet a = 1\n```'], ['P', '后面的话']]);
+  });
+
+  test('两个反引号里能写一个反引号', () => {
+    expect(draw('用 `` a`b `` 表示').querySelector('code')!.textContent).toBe('a`b');
+  });
 });
 
 describe('外来内容一律当数据（issue #188）', () => {
@@ -115,5 +165,14 @@ describe('外来内容一律当数据（issue #188）', () => {
     ]);
     expect(box.textContent).toBe('见 https://example.com/wiki/a?b=1，或（https://example.com/c）。');
     expect(draw('`https://example.com`').querySelector('a')).toBeNull();
+  });
+
+  test('网址里成对的括号算在里面；后半截是中文的认不全，就不做成链接', () => {
+    const url = 'https://zh.wikipedia.org/wiki/A_(b)';
+    expect(draw(`见 ${url}。`).querySelector('a')!.getAttribute('href')).toBe(url);
+    expect(draw(`[词条](${url})`).querySelector('a')!.getAttribute('href')).toBe(url);
+    const text = '在 https://example.com/知识/目标 里';
+    expect([draw(text).querySelector('a'), draw(text).textContent]).toEqual([null, text]);
+    expect(draw('见https://example.com/a的说明').querySelector('a')!.getAttribute('href')).toBe('https://example.com/a');
   });
 });

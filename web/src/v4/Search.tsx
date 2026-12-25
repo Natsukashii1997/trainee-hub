@@ -11,8 +11,9 @@ import { Band, PageHead, SearchBox } from './shell';
 export default function Search() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
-  const load = useLoad(async () => (q ? searchAll(q) : { knowledge: [], knowledgeTotal: 0, tools: [], toolTotal: 0, qa: [], qaTotal: 0 }), [q]);
-  const { open, toggle } = useReading(useV4().placeOf(useLocation().key), load.data !== null && !load.loading);
+  const load = useLoad(async () => ({ of: q, ...(q ? await searchAll(q) : { knowledge: [], knowledgeTotal: 0, tools: [], toolTotal: 0, qa: [], qaTotal: 0 }) }), [q]);
+  // 同一个词重新取数时不算没准备好，不然取完会跳回原来的位置
+  const { open, toggle } = useReading(useV4().placeOf(useLocation().key), load.data?.of === q);
   useWake(() => void load.reload());
   const more = (to: string, shown: number, total: number) => total > shown && <Link className="v4-link" to={`${to}?${new URLSearchParams({ q })}`}>看全部 {total} 条</Link>;
 

@@ -175,6 +175,49 @@ describe('问答记录', () => {
     expect(screen.queryByText('周报怎么写？')).toBeNull();
   });
 
+  test('返回时第一次没取到，重试还是恢复原来那几页', async () => {
+    entries = Array.from({ length: 120 }, (_, i) => entry({ id: `n${i}`, question: `第 ${i} 问` }));
+    open('/v4/knowledge/qa');
+    await screen.findByText('共 120 条');
+    click(/更多/);
+    await waitFor(() => expect(document.querySelectorAll('.v4-qa > li')).toHaveLength(100));
+    await act(async () => goTo('/v4/knowledge/featured'));
+    override = c => (c.path === '/qa' ? { status: 502, body: {} } : undefined);
+    await act(async () => goTo(-1));
+    const retry = await screen.findByRole('button', { name: '重试' });
+    override = () => undefined;
+    fireEvent.click(retry);
+    await waitFor(() => expect(document.querySelectorAll('.v4-qa > li')).toHaveLength(100));
+  });
+
+  test('一次取几页的途中总数变了，重取一遍，不混着用', async () => {
+    entries = Array.from({ length: 120 }, (_, i) => entry({ id: `n${i}`, question: `第 ${i} 问` }));
+    open('/v4/knowledge/qa');
+    await screen.findByText('共 120 条');
+    click(/更多/);
+    await waitFor(() => expect(document.querySelectorAll('.v4-qa > li')).toHaveLength(100));
+    let once = true;
+    override = c => {
+      if (c.path !== '/qa' || !c.params.get('offset') || !once) return undefined;
+      once = false;
+      entries = [entry({ id: 'new', question: '刚问的' }), ...entries];
+      return undefined;
+    };
+    await wake();
+    await screen.findByText('刚问的');
+    expect(screen.getByText('共 121 条')).toBeTruthy();
+    expect(document.querySelectorAll('.v4-qa > li')).toHaveLength(100);
+  });
+
+  test('刷新时回 403：不留旧内容', async () => {
+    open('/v4/knowledge/qa');
+    await screen.findByText('周报怎么写？');
+    override = c => (c.path === '/qa' ? { status: 403, body: { error: '没有权限' } } : undefined);
+    await wake();
+    await waitFor(() => expect(page()).not.toContain('周报怎么写？'));
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+  });
+
   test('加载更多、展开、滚动，离开再返回都还在；途中有人提问也不重不漏', async () => {
     entries = Array.from({ length: 120 }, (_, i) => entry({ id: `n${i}`, question: `第 ${i} 问` }));
     open('/v4/knowledge/qa?filter=');
@@ -198,7 +241,21 @@ describe('问答记录', () => {
     expect(screen.getByText('又问的')).toBeTruthy();
   });
 
-  test('站内搜索同一套展示；取不到时不写没有', async () => {
+  test('站内搜索切回来重新取数，不把人拉回原来的位置', async () => {
+    open('/v4/search?q=周报');
+    await screen.findByText('周报怎么写？');
+    window.scrollTo(0, 500);
+    fireEvent.scroll(window);
+    let give = () => {};
+    override = c => (c.path === '/search' ? new Promise(ok => { give = () => ok(backend(c)); }) : undefined);
+    await wake();
+    window.scrollTo(0, 1200);
+    fireEvent.scroll(window);
+    await act(async () => give());
+    expect(window.scrollY).toBe(1200);
+  });
+
+  test('站内搜索同一套展示；不显示拟稿和精选状态', async () => {
     entries = [entry({ delivery: 'pending', answer: '拟稿' }), entry({ id: 'q2', askerName: '', question: '周报的旧记录' })];
     open('/v4/search?q=周报');
     expect(await screen.findByText('许诺 · 12.24 11:00 · 群聊')).toBeTruthy();
@@ -282,6 +339,80 @@ describe('精选问答：谁能看', () => {
     expect(await screen.findByText('没有权限查看这个页面。')).toBeTruthy();
     expect(page()).not.toContain('青鸾计划');
     expect(coach()).toHaveLength(0);
+  });
+
+  test('停在别的页面时换了账号：切回来入口就收起，不会去取专属数据', async () => {
+    me = CHEN;
+    records = [secret];
+    open('/v4/knowledge/qa');
+    await screen.findByRole('link', { name: '精选问答' });
+    await act(async () => goTo('/v4/share'));
+    const bar = within(screen.getByRole('banner'));
+    fireEvent.mouseEnter(bar.getByRole('link', { name: /知识/ }));
+    expect(await screen.findByText('自己确认过的标准答案。')).toBeTruthy();
+    me = LIN;
+    await wake();
+    await waitFor(() => expect(screen.queryByText('自己确认过的标准答案。')).toBeNull());
+    await act(async () => goTo('/v4/knowledge/featured'));
+    expect(await screen.findByText('没有权限查看这个页面。')).toBeTruthy();
+    expect(coach()).toHaveLength(0);
+  });
+
+  test('换了人：上一个人展开到哪、滚到哪都不带过去', async () => {
+    me = CHEN;
+    open('/v4/knowledge/qa');
+    expect((await unfold('周报怎么写？')).getByText('先写结论。')).toBeTruthy();
+    window.scrollTo(0, 900);
+    fireEvent.scroll(window);
+    me = LIN;
+    await wake();
+    await within(screen.getByRole('banner')).findByText('林夏');
+    await screen.findByText('周报怎么写？');
+    expect(document.querySelector('.v4-qa details[open]')).toBeNull();
+    expect(window.scrollY).toBe(0);
+  });
+
+  test('只认明确的 true：字符串不算', async () => {
+    me = CHEN;
+    override = c => (c.path === '/qa' ? { body: { entries: [], total: 0, canReviewCoach: 'true' } } : undefined);
+    open('/v4/knowledge/featured');
+    expect(await screen.findByText('没有权限查看这个页面。')).toBeTruthy();
+    expect(coach()).toHaveLength(0);
+  });
+
+  test('上一个人问的权限晚回来，不算到下一个人头上', async () => {
+    me = CHEN;
+    let give = () => {};
+    override = c => (c.path === '/qa' ? new Promise(ok => { give = () => ok({ body: { entries: [], total: 0, canReviewCoach: true } }); }) : undefined);
+    open('/v4/share');
+    const bar = within(await screen.findByRole('banner'));
+    await bar.findByText('陈一舟');
+    fireEvent.mouseEnter(bar.getByRole('link', { name: /知识/ }));
+    await waitFor(() => expect(sentTo('/qa')).toHaveLength(1));
+    const late = give;
+    // 换成另一个管理者：问答页切回来时核对出换了人
+    await act(async () => goTo('/v4/knowledge/qa'));
+    me = ZHOU;
+    await wake();
+    await bar.findByText('周颖');
+    await act(async () => late());
+    fireEvent.mouseEnter(bar.getByRole('link', { name: /知识/ }));
+    expect(screen.queryByText('精选问答')).toBeNull();
+    expect(coach()).toHaveLength(0);
+  });
+
+  test('核对的途中退出了：晚回来的核对不会把人又登进来', async () => {
+    me = CHEN;
+    records = [secret];
+    open('/v4/knowledge/featured');
+    await screen.findByText('青鸾计划怎么排？');
+    let give = () => {};
+    override = c => (c.path === '/me' ? new Promise(ok => { give = () => ok({ body: { me: CHEN } }); }) : c.path.startsWith('/coach') ? { status: 401, body: { error: '登录过期' } } : undefined);
+    await wake();
+    click('刷新');
+    await waitFor(() => expect(where()).toBe('/v4'));
+    await act(async () => give());
+    expect(page()).not.toMatch(/青鸾计划|陈一舟/);
   });
 
   test('还是同一个人：切回来只重新取一次', async () => {

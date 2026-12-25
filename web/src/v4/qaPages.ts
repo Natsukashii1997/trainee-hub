@@ -42,8 +42,10 @@ export function useQaPages<T extends { id: string }, P extends Page<T>>(
       const status = e instanceof V4Error ? e.status : 0;
       if (status === 401) return expire();
       if (status === 403 && latest.current.onDenied) return latest.current.onDenied();
-      if (keep) say(messageOf(e));
-      setState(s => (keep ? { ...s, busy: '' } : { of: key, data: null, error: messageOf(e), busy: '' }));
+      // 没有权限（403）的不留旧内容
+      const stay = keep && status !== 403;
+      if (stay) say(messageOf(e));
+      setState(s => (stay ? { ...s, busy: '' } : { of: key, data: null, error: messageOf(e), busy: '' }));
     } finally {
       if (job.current === mine) job.current = null;
     }
@@ -54,7 +56,8 @@ export function useQaPages<T extends { id: string }, P extends Page<T>>(
     return () => job.current?.abort();
   }, [run]);
 
-  const loaded = () => Math.max(1, Math.ceil((latest.current.data?.rows.length ?? 0) / SIZE));
+  /** 现在有几页；还没取到过的，算要恢复的那几页 */
+  const loaded = () => (latest.current.data ? Math.max(1, Math.ceil(latest.current.data.rows.length / SIZE)) : latest.current.pages);
   const more = () => run('more', true, async ask => {
     const old = latest.current.data!;
     const next = await ask(old.rows.length);

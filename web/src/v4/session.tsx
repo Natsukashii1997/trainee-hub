@@ -66,16 +66,32 @@ export function V4Provider({ children }: { children: ReactNode }) {
       enter(e instanceof V4Error && e.status === 401 ? ANON : { status: 'error', me: null, error: messageOf(e) });
     }
   }, [enter]);
+  /** 现在登录的是谁：同时要问的合成一次 */
+  const looking = useRef<Promise<Me> | null>(null);
+  const look = useCallback(() => looking.current ??= fetchMe().finally(() => { looking.current = null; }), []);
   const checking = useRef<Promise<boolean> | null>(null);
   const recheck = useCallback(() => {
     const before = who.current;
     const mine = turn.current;
-    return checking.current ??= fetchMe().then(
+    return checking.current ??= look().then(
       me => { if (mine === turn.current) enter({ status: 'in', me, error: '' }); },
       // 没连上不算换人，接着取数时会报错
       e => { if (mine === turn.current && e instanceof V4Error && e.status === 401) enter(ANON); },
     ).then(() => who.current === before && before !== null).finally(() => { checking.current = null; });
-  }, [enter]);
+  }, [enter, look]);
+  // 能看精选的人切回任何一页，都先确认还是他；不是就收起入口。只收权限不换页，免得别的页面填到一半的内容丢了
+  const { canReview } = session;
+  useEffect(() => {
+    if (!canReview) return;
+    const forget = () => setSession(s => ({ ...s, canReview: undefined }));
+    const wake = () => {
+      if (document.visibilityState === 'hidden') return;
+      look().then(me => { if (me.id !== who.current) forget(); }, e => { if (e instanceof V4Error && e.status === 401) forget(); });
+    };
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', wake);
+    return () => { window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake); };
+  }, [canReview, look]);
   const learnReview = useCallback((can: boolean) => setSession(s => (s.status === 'in' && s.canReview !== can ? { ...s, canReview: can } : s)), []);
   const askReview = useCallback(() => {
     const before = who.current;

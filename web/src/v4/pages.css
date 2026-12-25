@@ -982,7 +982,7 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 .v4-md ul, .v4-sources { padding-left: 22px; list-style: disc; }
 .v4-md li::marker, .v4-sources li::marker { color: var(--v4-faint); }
 .v4-md ol { padding-left: 24px; list-style: decimal; }
-.v4-md li + li, .v4-sources li + li { margin-top: 6px; }
+.v4-md li + li, .v4-sources li + li, .v4-md li > :is(ul, ol) { margin-top: 6px; }
 .v4-md strong { font-weight: 600; }
 .v4-md blockquote { margin-left: 0; margin-right: 0; padding: 12px 18px; border-radius: 12px; background: var(--v4-mist); border: 1px solid var(--v4-hair); color: var(--v4-fg-2); }
 .v4-md code { padding: 2px 6px; border-radius: 6px; background: var(--v4-well); font-family: var(--v4-mono); font-size: 0.86em; }
