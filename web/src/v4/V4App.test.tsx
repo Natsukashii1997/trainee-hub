@@ -862,14 +862,18 @@ describe('问答、搜索、管理（issue #119）', () => {
     override = c => (c.path.startsWith('/qa?') || c.path === '/qa' ? { body: { entries: [qa], total: 1 } }
       : c.path === '/qa/q1/resolution' ? { body: { entry: { ...qa, resolution: { text: c.body.text, by: '周颖', at } } } } : undefined);
     const member = open('/v4/knowledge/qa');
+    fireEvent.click(await screen.findByText('退费流程怎么走'));
     expect((await screen.findByRole('link', { name: '退费手册' })).getAttribute('href')).toBe('https://example.com/a');
-    expect(screen.getByText('AI 回答：亚古兽 · gpt · 12.21 10:30')).toBeTruthy();
+    // 问答接口不核实实际模型，不写（issue #188）
+    expect(screen.getByText('提问人未记录 · 12.21 10:30')).toBeTruthy();
+    expect(screen.getByText('机器人原答 · 亚古兽')).toBeTruthy();
     expect(screen.queryByLabelText('处理结果', { selector: 'input' })).toBeNull();
     click('答得没用');
     await waitFor(() => expect(calls.at(-1)!.path).toBe('/qa?filter=useless'));
     member.unmount();
     me = ZHOU;
     open('/v4/knowledge/qa');
+    fireEvent.click(await screen.findByText('退费流程怎么走'));
     fireEvent.change(await screen.findByLabelText('处理结果', { selector: 'input' }), { target: { value: '已补进手册' } });
     click('保存');
     expect(await screen.findByText('已处理')).toBeTruthy();

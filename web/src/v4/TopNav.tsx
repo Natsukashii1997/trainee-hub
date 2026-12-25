@@ -4,9 +4,11 @@
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { useV4 } from './session';
 import { SITE_NAME } from './site';
 
-interface MenuItem { title: string; desc: string; to: string; icon: ReactNode }
+/** review：只给带教负责人本人，权限结果没回来之前不显示 */
+interface MenuItem { title: string; desc: string; to: string; icon: ReactNode; review?: boolean }
 interface NavItem { label: string; to: string; menu?: MenuItem[] }
 
 const ico = (d: string) => (
@@ -28,6 +30,7 @@ export const NAV: NavItem[] = [
     label: '知识', to: '/v4/knowledge', menu: [
       { title: '知识库', desc: '整理过、互相链接的笔记。', to: '/v4/knowledge', icon: ico('M5 4h10l4 4v12H5zM14 4v5h5') },
       { title: '问答记录', desc: '大家问过、答过的问题。', to: '/v4/knowledge/qa', icon: ico('M5 5h14v10H9l-4 4z') },
+      { title: '精选问答', desc: '自己确认过的标准答案。', to: '/v4/knowledge/featured', icon: ico('M5 5h14v10H9l-4 4zM9 10l2 2 4-4'), review: true },
     ],
   },
 ];
@@ -37,6 +40,7 @@ interface Rect { left: number; width: number }
 /** account：右上角放什么——没登录是「登录」，登录后是头像和名字 */
 export function TopNav({ account }: { account?: ReactNode } = {}) {
   const { pathname } = useLocation();
+  const v4 = useV4() as ReturnType<typeof useV4> | null; // 单独画顶栏时没有登录状态
   const navRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
@@ -58,16 +62,19 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
 
   const enter = (i: number) => {
     window.clearTimeout(leaveTimer.current);
+    // 负责人一定是管理者，其他人不用问；没问到就当没有，下次打开再问
+    if (v4?.me?.isAdmin && v4.canReview === undefined && NAV[i].menu?.some(m => m.review)) v4.askReview().catch(() => {});
     setInstant(hover === null);
     setHover(i);
   };
   const leave = () => {
     leaveTimer.current = window.setTimeout(() => setHover(null), 120);
   };
-  const menu = hover === null ? undefined : NAV[hover].menu;
+  const menuOf = (i: number | null) => (i === null ? undefined : NAV[i].menu?.filter(m => !m.review || v4?.canReview));
+  const menu = menuOf(hover);
   // 收起时面板要淡出 150ms：这段时间里继续显示上一次的内容，不闪一个空框
-  const lastMenu = useRef<MenuItem[]>([]);
-  if (menu) lastMenu.current = menu;
+  const lastMenu = useRef<number | null>(null);
+  if (menu) lastMenu.current = hover;
   // 只用键盘时：四项共用一个面板，在页面结构里排在四项后面。按 Tab 从当前项走进它的下拉，走完到下一项；Shift+Tab 从第一条退回当前项
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Tab' || hover === null || !menu) return;
@@ -128,7 +135,7 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
           role="menu"
           aria-hidden={!menu}
         >
-          {(menu ?? lastMenu.current).map(m => (
+          {(menu ?? menuOf(lastMenu.current) ?? []).map(m => (
             <Link key={m.title} to={m.to} className="v4-menu-item" role="menuitem" onClick={() => setHover(null)}>
               <span className="v4-menu-icon">{m.icon}</span>
               <span className="v4-menu-text">

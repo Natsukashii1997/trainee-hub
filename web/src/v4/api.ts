@@ -115,7 +115,7 @@ export class V4Error extends Error {
 }
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : '出错了，请重试');
 
-async function request(path: string, method = 'GET', body?: unknown): Promise<Response> {
+async function request(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(`/api/v4${path}`, {
@@ -123,6 +123,7 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<Re
       credentials: 'same-origin',
       headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
   } catch {
     throw new V4Error(0, '连不上服务，请稍后重试');
@@ -132,7 +133,7 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<Re
   // 代理在后端没起来时回 5xx 且没有 JSON 说明
   throw new V4Error(res.status, typeof data.error === 'string' ? data.error : `服务出错（${res.status}），请稍后重试`);
 }
-const json = async <T>(path: string, method?: string, body?: unknown) => (await (await request(path, method, body)).json()) as T;
+const json = async <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal) => (await (await request(path, method, body, signal)).json()) as T;
 const list = (path: string) => json<{ resources: ResourceSummary[] }>(path).then(r => r.resources);
 const one = (path: string, method?: string, body?: unknown) => json<{ resource: ResourceDetail }>(path, method, body).then(r => r.resource);
 
@@ -204,9 +205,30 @@ export interface QaEntry {
   feedback: 'useful' | 'useless' | null; askedAt: string; resolution: { text: string; by: string; at: string } | null;
   /** 从飞书收录的：谁确认的、原话是谁说的；null 是 Agent 答的 */
   collected: { by: string; author: string } | null;
+  /** 以下四项只有带教问答才有，早先的记录没有 */
+  askerName?: string; channel?: Channel; answeredAt?: string | null; delivery?: Delivery;
 }
-export const fetchQa = (q: string, filter: string, offset: number): Promise<Page<QaEntry>> =>
-  json<{ entries: QaEntry[]; total: number }>(`/qa${query({ q, filter, offset })}`).then(r => ({ rows: r.entries, total: r.total }));
+export type Channel = 'p2p' | 'group';
+export type Delivery = 'pending' | 'sent' | 'failed' | 'uncertain';
+/** canReviewCoach：当前登录的是不是带教负责人，只有他能看精选问答 */
+export interface QaPage extends Page<QaEntry> { canReviewCoach: boolean }
+export const fetchQa = (q: string, filter: string, offset: number, signal?: AbortSignal): Promise<QaPage> =>
+  json<{ entries: QaEntry[]; total: number; canReviewCoach?: boolean }>(`/qa${query({ q, filter, offset })}`, 'GET', undefined, signal)
+    .then(r => ({ rows: r.entries, total: r.total, canReviewCoach: r.canReviewCoach === true }));
+/** 带教问答的管理记录，只给负责人本人；和 QaEntry 分开，管理字段不进成员页面 */
+export interface CoachRecord {
+  id: string; question: string; answer: string; sources: { title: string; url: string }[];
+  askerName: string; /** 提问人和话题的编号，只用来取数，不显示 */ askerId: string; threadId: string;
+  askedAt: string; answeredAt: string | null; channel: Channel; delivery: Delivery;
+  approvedAt: string | null; reactions: string[];
+  model: string; effort: string; /** true 是没拿到实际模型、用配置里的名字顶上的 */ modelConfigured: boolean; elapsedMs: number | null;
+  revision: string; private: boolean; recalled: boolean;
+}
+export interface CoachFilter { q?: string; asker?: string; thread?: string; channel?: string }
+export const fetchCoach = (view: 'featured' | 'records', filter: CoachFilter, offset: number, signal?: AbortSignal): Promise<Page<CoachRecord>> =>
+  json<{ entries: CoachRecord[]; total: number }>(`/coach/${view}${query({ q: '', asker: '', thread: '', channel: '', ...filter, offset })}`, 'GET', undefined, signal)
+    // 撤回了的后端仍带着正文，进页面之前就去掉
+    .then(r => ({ rows: r.entries.map(e => (e.recalled ? { ...e, question: '', answer: '', sources: [], reactions: [] } : e)), total: r.total }));
 export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
 /** 知识库的一页（列表里的样子） */
 export interface KnowledgeCard { id: string; title: string; summary: string; topic: string; status: 'draft' | 'published'; updatedAt: string }

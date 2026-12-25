@@ -1,16 +1,19 @@
 // v4 全局搜索结果（PRD v4.0 第 5.5 节）：知识库、历史问答、工具三组。
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { searchAll } from './api';
 import { KnowledgeGrid } from './Knowledge';
 import { Loaded, ResourceCard } from './parts';
 import { QaList } from './Qa';
-import { useLoad } from './session';
+import { useReading, useWake } from './qaPages';
+import { useLoad, useV4 } from './session';
 import { Band, PageHead, SearchBox } from './shell';
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
   const load = useLoad(async () => (q ? searchAll(q) : { knowledge: [], knowledgeTotal: 0, tools: [], toolTotal: 0, qa: [], qaTotal: 0 }), [q]);
+  const { open, toggle } = useReading(useV4().placeOf(useLocation().key), load.data !== null && !load.loading);
+  useWake(() => void load.reload());
   const more = (to: string, shown: number, total: number) => total > shown && <Link className="v4-link" to={`${to}?${new URLSearchParams({ q })}`}>看全部 {total} 条</Link>;
 
   return (
@@ -34,7 +37,7 @@ export default function Search() {
                 </section>
                 <section className="v4-section" aria-label="历史问答">
                   <div className="v4-section-head"><h2 className="v4-h2">历史问答</h2>{more('/v4/knowledge/qa', qa.length, qaTotal)}</div>
-                  {qa.length ? <QaList entries={qa} /> : <p className="v4-hint">没有相关的问答。</p>}
+                  {qa.length ? <QaList entries={qa} open={open} onToggle={toggle} /> : <p className="v4-hint">没有相关的问答。</p>}
                 </section>
                 <section className="v4-section" aria-label="工具">
                   <div className="v4-section-head"><h2 className="v4-h2">工具</h2>{more('/v4/share', tools.length, toolTotal)}</div>

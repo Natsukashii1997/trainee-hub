@@ -6,6 +6,7 @@ import Admin from './Admin';
 import { FEISHU_LOGIN_URL, fetchLoginOptions, type LoginOptions } from './api';
 import Detail from './Detail';
 import Discover from './Discover';
+import Featured from './Featured';
 import { EditInfo, NewResource, NewVersion } from './Editor';
 import HomeV4 from './HomeV4';
 import Projects from './Projects';
@@ -39,6 +40,7 @@ export default function V4App() {
           <Route path="discover/github" element={<Projects />} />
           <Route path="knowledge" element={<Knowledge />} />
           <Route path="knowledge/qa" element={<Qa />} />
+          <Route path="knowledge/featured" element={<Featured />} />
           <Route path="knowledge/updates" element={<Updates />} />
           <Route path="knowledge/new" element={<NewPage />} />
           <Route path="knowledge/:id" element={<KnowledgePage />} />
@@ -84,7 +86,7 @@ function Back() {
 
 /** 门口：没登录（或登录过期）先记下要去哪，再送回首页；自己退出的不记。从飞书跳回来没登上的，带着原因回首页 */
 function Gate() {
-  const { status, error, left, refresh } = useV4();
+  const { status, me, error, left, refresh } = useV4();
   const { pathname, search } = useLocation();
   if (status === 'anon') {
     const back = pathname === '/v4/login';
@@ -102,7 +104,8 @@ function Gate() {
             <button type="button" className="v4-btn-s" onClick={() => void refresh()}>重试</button>
           </div>
         )}
-        {status === 'in' && <PageFrame><Outlet /></PageFrame>}
+        {/* 换了人整页重来，上一个人的内容不留 */}
+        {status === 'in' && <PageFrame key={me!.id}><Outlet /></PageFrame>}
       </main>
     </div>
   );
