@@ -1,11 +1,24 @@
 // v4 登录状态、一句话提示和取数（issue #114）。只管 /v4 下的页面，和 v3 的 SessionProvider 互不相干。
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { fetchMe, logout, type Me, messageOf, type Page, V4Error } from './api';
+import { fetchMe, fetchQa, logout, type Me, messageOf, type Page, V4Error } from './api';
 
 /** left：自己点的退出。下一个登录的可能是别人，不送回上一个人的页面 */
-type Session = { status: 'loading' | 'in' | 'anon' | 'error'; me: Me | null; error: string; left?: boolean };
+type Session = {
+  status: 'loading' | 'in' | 'anon' | 'error'; me: Me | null; error: string; left?: boolean;
+  /** 能不能看精选问答：只认问答接口给的结果，没问过是 undefined，跟着这次登录走 */
+  canReview?: boolean;
+};
+/** 一条浏览记录看到哪了：加载了几页、展开了哪几条、滚到哪。只记编号，不留问答内容 */
+export interface Place { pages: number; open: Set<string>; y: number }
 interface Ctx extends Session {
   refresh: () => Promise<void>;
+  /** 核对还是不是同一个人登录着；换了人或过期就转过去，返回 false */
+  recheck: () => Promise<boolean>;
+  learnReview: (can: boolean) => void;
+  /** 还不知道能不能看精选问答时，向问答接口问一次 */
+  askReview: () => Promise<void>;
+  /** 这一条浏览记录上次看到哪，没有就从头 */
+  placeOf: (key: string) => Place;
   /** 取数时发现登录过期：转成未登录，由门口送回首页 */
   expire: () => void;
   signOut: () => Promise<void>;
@@ -31,18 +44,74 @@ export function V4Provider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>({ status: 'loading', me: null, error: '' });
   const [notice, setNotice] = useState('');
   const timer = useRef(0);
+  const who = useRef<string | null>(null);
+  /** 每换一次登录状态加一；比它早发出去的核对，回来了也不算 */
+  const turn = useRef(0);
+  const places = useRef(new Map<string, Place>());
+  const asking = useRef<Promise<void> | null>(null);
 
+  /** 登录状态只从这里改：换了人，上一个人的权限结果和看到哪一起清掉 */
+  const enter = useCallback((next: Session) => {
+    turn.current++;
+    const id = next.me?.id ?? null;
+    const same = id !== null && id === who.current;
+    if (!same) { places.current.clear(); asking.current = null; }
+    who.current = id;
+    setSession(old => (same ? { ...next, canReview: old.canReview } : next));
+  }, []);
   const refresh = useCallback(async () => {
     try {
-      setSession({ status: 'in', me: await fetchMe(), error: '' });
+      enter({ status: 'in', me: await fetchMe(), error: '' });
     } catch (e) {
-      setSession(e instanceof V4Error && e.status === 401 ? ANON : { status: 'error', me: null, error: messageOf(e) });
+      enter(e instanceof V4Error && e.status === 401 ? ANON : { status: 'error', me: null, error: messageOf(e) });
     }
+  }, [enter]);
+  /** 现在登录的是谁：同时要问的合成一次 */
+  const looking = useRef<Promise<Me> | null>(null);
+  const look = useCallback(() => looking.current ??= fetchMe().finally(() => { looking.current = null; }), []);
+  const checking = useRef<Promise<boolean> | null>(null);
+  const recheck = useCallback(() => {
+    const before = who.current;
+    const mine = turn.current;
+    return checking.current ??= look().then(
+      me => { if (mine === turn.current) enter({ status: 'in', me, error: '' }); },
+      // 没连上不算换人，接着取数时会报错
+      e => { if (mine === turn.current && e instanceof V4Error && e.status === 401) enter(ANON); },
+    ).then(() => who.current === before && before !== null).finally(() => { checking.current = null; });
+  }, [enter, look]);
+  // 能看精选的人切回任何一页，都先确认还是他；不是就收起入口。只收权限不换页，免得别的页面填到一半的内容丢了
+  const { canReview } = session;
+  useEffect(() => {
+    if (!canReview) return;
+    const forget = () => setSession(s => ({ ...s, canReview: undefined }));
+    const wake = () => {
+      if (document.visibilityState === 'hidden') return;
+      look().then(me => { if (me.id !== who.current) forget(); }, e => { if (e instanceof V4Error && e.status === 401) forget(); });
+    };
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', wake);
+    return () => { window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake); };
+  }, [canReview, look]);
+  const learnReview = useCallback((can: boolean) => setSession(s => (s.status === 'in' && s.canReview !== can ? { ...s, canReview: can } : s)), []);
+  const askReview = useCallback(() => {
+    const before = who.current;
+    if (asking.current) return asking.current;
+    const job: Promise<void> = fetchQa('', '', 0)
+      .then(r => { if (who.current === before) learnReview(r.canReviewCoach); })
+      .finally(() => { if (asking.current === job) asking.current = null; });
+    return asking.current = job;
+  }, [learnReview]);
+  const placeOf = useCallback((key: string) => {
+    const old = places.current.get(key);
+    if (old) return old;
+    const place: Place = { pages: 1, open: new Set(), y: 0 };
+    places.current.set(key, place);
+    return place;
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const expire = useCallback(() => setSession(ANON), []);
+  const expire = useCallback(() => enter(ANON), [enter]);
   const say = useCallback((message: string) => {
     window.clearTimeout(timer.current);
     setNotice(message);
@@ -52,14 +121,14 @@ export function V4Provider({ children }: { children: ReactNode }) {
     try {
       await logout();
       forgetReturn();
-      setSession({ ...ANON, left: true });
+      enter({ ...ANON, left: true });
     } catch (e) {
       say(`没退出成功：${messageOf(e)}`);
     }
-  }, [say]);
+  }, [enter, say]);
 
   return (
-    <SessionContext.Provider value={{ ...session, refresh, expire, signOut, say }}>
+    <SessionContext.Provider value={{ ...session, refresh, recheck, learnReview, askReview, placeOf, expire, signOut, say }}>
       {children}
       <p className={`v4-notice${notice ? ' on' : ''}`} role="status">{notice}</p>
     </SessionContext.Provider>

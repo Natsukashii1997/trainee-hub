@@ -20,6 +20,7 @@ const dayIndex = (p: Parts) => Math.floor(Date.UTC(p.y, p.mo - 1, p.d) / 8640000
 export const fmtDate = (iso: string) => { const p = parts(iso); return `${pad(p.mo)}.${pad(p.d)}`; };
 export const fmtTime = (iso: string) => { const p = parts(iso); return `${pad(p.h)}:${pad(p.mi)}`; };
 export const fmtDateTime = (iso: string) => `${fmtDate(iso)} ${fmtTime(iso)}`;
+export const fmtYear = (iso: string) => String(parts(iso).y);
 export const fmtWeekday = (iso: string) => WEEK[parts(iso).wd];
 export const fmtFull = (iso: string) => { const p = parts(iso); return `${p.y}.${pad(p.mo)}.${pad(p.d)} ${WEEK[p.wd]}`; };
 export const fmtCn = (iso: string) => { const p = parts(iso); return `${p.mo} 月 ${p.d} 日`; };
