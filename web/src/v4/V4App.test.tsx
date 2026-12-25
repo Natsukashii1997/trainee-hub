@@ -97,7 +97,7 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const sent = (method: string, path: string) => calls.filter(c => c.method === method && c.path === path);
 
-/** 右上角（顶栏）里的东西；页面标题、下拉菜单里的「上传资源」不算 */
+/** 右上角（顶栏）里的东西；页面标题不算 */
 const corner = () => within(screen.getByRole('banner'));
 
 describe('登录', () => {
@@ -157,8 +157,8 @@ describe('登录', () => {
     };
     goes(() => fireEvent.click(screen.getByRole('link', { name: '发现' })), '/v4/discover');
     goes(() => fireEvent.click(screen.getByRole('link', { name: '逛逛分享' })), '/v4/share');
-    fireEvent.mouseEnter(screen.getByRole('link', { name: '分享' }));
-    goes(() => fireEvent.click(screen.getByRole('menuitem', { name: /上传资源/ })), '/v4/share/new');
+    goes(() => fireEvent.click(screen.getByRole('link', { name: '分享' })), '/v4/share');
+    goes(() => fireEvent.click(screen.getByRole('link', { name: '上传一个' })), '/v4/share/new');
     const input = screen.getByLabelText('搜索 Prompt、Skill 或知识');
     fireEvent.change(input, { target: { value: '周报' } });
     goes(() => fireEvent.submit(input.closest('form')!), `/v4/search?q=${encodeURIComponent('周报')}`);
@@ -183,13 +183,13 @@ describe('登录', () => {
     expect(same.textContent).toBe('林林夏');
   });
 
-  test('所有页面右上角都没有「上传分享」（常浩 2026-12-23）；上传从「分享」下拉菜单进', async () => {
+  test('所有页面右上角都没有「上传分享」（常浩 2026-12-23）；上传从分享页的按钮进，在分享里时顶栏「分享」是当前栏', async () => {
     for (const path of ['/v4', '/v4/share', '/v4/discover/github', '/v4/knowledge', '/v4/me']) {
       const view = open(path);
       await screen.findByRole('button', { name: '账号：林夏' });
       expect(corner().queryByRole('link', { name: /^上传分享/ }), path).toBeNull();
-      fireEvent.mouseEnter(corner().getByRole('link', { name: '分享' }));
-      expect(corner().getByRole('menuitem', { name: /上传资源/ }).getAttribute('href')).toBe('/v4/share/new');
+      expect(corner().getByRole('link', { name: '分享' }).getAttribute('aria-current'), path).toBe(path === '/v4/share' ? 'true' : null);
+      if (path === '/v4/share') expect(screen.getByRole('link', { name: '上传分享' }).getAttribute('href')).toBe('/v4/share/new');
       view.unmount();
     }
   });
