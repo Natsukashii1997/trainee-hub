@@ -3,7 +3,8 @@
 import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type pg from 'pg';
-import { send } from '../http.ts';
+import { readJson, send } from '../http.ts';
+import { coachList, coachingReferences, isCoachOwner, saveCoach } from './coachQa.ts';
 import { agentAi } from './ai.ts';
 import { agentCaptures } from './captures.ts';
 import { allow, bad, type Body, bodyOf, jsonOf, needAdmin, text } from './input.ts';
@@ -71,12 +72,23 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
     const key = rows[0];
     const forAi = url.pathname.startsWith('/api/v4/agent/ai/');
     if (forAi !== (key.purpose === 'ai')) throw new ApiError(403, forAi ? '这把密钥不是给 AI 助手用的' : '这把密钥只能给 AI 助手用');
-    if (url.pathname === '/api/v4/agent/search') {
+    if (url.pathname === '/api/v4/agent/coach/turn') {
+      allow(req,'POST');
+      const data=await readJson(req,1024*1024);
+      if(!data) throw bad('需要完整的问答数据');
+      send(res,200,await saveCoach(pool,key,data));
+    } else if (url.pathname === '/api/v4/agent/coach/standards') {
+      allow(req,'GET');
+      send(res,200,await coachingReferences(pool,key,url));
+    } else if (url.pathname === '/api/v4/agent/search') {
       allow(req, 'GET');
       send(res, 200, await searchForAgent(pool, url, key.owner));
     } else if (url.pathname === '/api/v4/agent/qa') {
       allow(req, 'POST');
       const b = await bodyOf(req);
+      if (text(b,'externalId','编号',200,true).startsWith('coach-v1-')) throw bad('编号由答疑程序保留');
+      if ((await pool.query('select 1 from coach_binding where key_id=$1',[key.id])).rowCount)
+        throw new ApiError(403,'请使用答疑专用接口');
       const values = [
         key.name, text(b, 'externalId', '编号', 200, true), key.id, text(b, 'model', '模型', 100), text(b, 'question', '提问', 5000, true), text(b, 'answer', '答案', 20000),
         jsonOf(sourcesOf(b.sources)), text(b, 'askerOpenId', '提问人', 100), feedbackOf(b.feedback), timeOf(b.askedAt),
@@ -88,15 +100,23 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
          on conflict (agent_name, external_id) do update set key_id = excluded.key_id, model = excluded.model, question = excluded.question, answer = excluded.answer,
            sources = excluded.sources, asker_open_id = excluded.asker_open_id, feedback = coalesce(excluded.feedback, qa_entry.feedback),
            asked_at = excluded.asked_at, updated_at = now()
+         where qa_entry.key_id = excluded.key_id
          returning id, (xmax = 0) as created`,
         values,
       );
+      if (!saved.rowCount) throw new ApiError(409, '编号已被其他接入端使用');
       send(res, saved.rows[0].created ? 201 : 200, { id: saved.rows[0].id });
     } else if (url.pathname === '/api/v4/agent/qa/feedback') {
       allow(req, 'POST');
       const b = await bodyOf(req);
       const feedback = feedbackOf(b.feedback);
-      const done = await pool.query('update qa_entry set feedback = $3, updated_at = now() where agent_name = $1 and external_id = $2', [key.name, text(b, 'externalId', '编号', 200, true), feedback]);
+      const externalId = text(b, 'externalId', '编号', 200, true);
+      const target = externalId.startsWith('coach-v1-') ? 'coach_entry' : 'qa_entry';
+      const done = await pool.query(
+        `update ${target} set feedback=$3, updated_at=now()
+          where agent_name=$1 and external_id=$2 and key_id=$4
+            and ($5 or exists (select 1 from coach_binding where key_id=$4 and owner_id=$6))`,
+        [key.name, externalId, feedback, key.id, target==='qa_entry',key.owner]);
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');
       send(res, 200, { ok: true });
     } else if (!(await agentCaptures(pool, req, res, url, key)) && !(await agentAi(pool, req, res, url, key))) throw new ApiError(404, '没有这个接口');
@@ -112,9 +132,10 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
 type QaRow = {
   id: string; agent_name: string; model: string; question: string; answer: string; sources: { title: string; url: string }[];
   feedback: string | null; resolution: string; resolved_by: string | null; resolved_at: Date | null; asked_at: Date;
-  author_name: string; collected_by: string | null;
+  channel: string | null; delivery: string|null; answered_at: Date|null; author_name: string; collected_by: string | null;
 };
 const toQa = (r: QaRow) => ({
+  ...(r.delivery ? { delivery:r.delivery, answeredAt:r.answered_at, channel:r.channel, askerName:r.author_name }:{}),
   id: r.id, agent: r.agent_name, model: r.model, question: r.question, answer: r.answer, sources: r.sources, feedback: r.feedback, askedAt: r.asked_at,
   resolution: r.resolution ? { text: r.resolution, by: r.resolved_by, at: r.resolved_at } : null,
   // 从飞书收录的：原话是谁说的、谁确认的
@@ -123,12 +144,13 @@ const toQa = (r: QaRow) => ({
 const FILTERS: Record<string, string> = { '': 'true', useless: `e.feedback = 'useless'`, unanswered: `e.answer = ''` };
 
 export async function listQa(pool: pg.Pool, f: { words?: string[]; filter?: string; id?: string; limit: number; offset?: number }) {
-  const from = `from qa_entry e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
-      where ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
+  const from = `from visible_qa e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
+      left join coach_turn ct on ct.qa_id=e.id
+      where (ct.qa_id is null or (not ct.private and not ct.recalled)) and ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
   const params = [f.words ?? [], f.id ?? null];
   const [page, all] = await Promise.all([
     pool.query<QaRow>(
-      `select e.id, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at, e.author_name, cm.name as collected_by
+      `select e.id, ct.delivery, ct.answered_at, ct.channel, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at, coalesce(ct.asker_name,e.author_name) as author_name, cm.name as collected_by
          ${from} order by e.asked_at desc, e.id limit $3 offset $4`,
       [...params, f.limit, f.offset ?? 0],
     ),
@@ -153,8 +175,8 @@ export async function usage(pool: pg.Pool) {
             (select count(*)::int from resource_help h where ${week('h.created_at')}) as helps,
             (select count(*)::int from resource r where ${week('r.published_at')}) as published,
             (select count(distinct owner_id)::int from resource r where ${week('r.published_at')}) as publishers,
-            (select count(*)::int from qa_entry e where ${week('e.asked_at')} and e.collected_by is null) as asked,
-            (select count(*)::int from qa_entry e where ${week('e.asked_at')} and e.feedback = 'useless') as useless
+            (select count(*)::int from visible_qa e where ${week('e.asked_at')} and e.collected_by is null) as asked,
+            (select count(*)::int from visible_qa e where ${week('e.asked_at')} and e.feedback = 'useless') as useless
        from w order by w.week desc`,
   );
   const members = await pool.query<{ n: number }>('select count(*)::int as n from member where disabled_at is null');
@@ -176,11 +198,14 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
   const resolve = pathname.match(/^\/api\/v4\/qa\/([0-9a-f-]{36})\/resolution$/);
   const key = pathname.match(/^\/api\/v4\/admin\/agent-keys\/([0-9a-f-]{36})$/);
   try {
-    if (pathname === '/api/v4/qa') {
+    if (pathname === '/api/v4/coach/records' || pathname === '/api/v4/coach/featured') {
+      allow(req,'GET');
+      send(res,200,await coachList(pool,member,url,pathname.endsWith('/featured')));
+    } else if (pathname === '/api/v4/qa') {
       allow(req, 'GET');
       const filter = url.searchParams.get('filter') ?? '';
       if (!Object.hasOwn(FILTERS, filter)) throw bad('筛选只能是 useless 或 unanswered');
-      send(res, 200, await listQa(pool, { words: wordsOf(url), filter, limit: LIMIT, offset: offsetOf(url) }));
+      send(res, 200, {...await listQa(pool, { words: wordsOf(url), filter, limit: LIMIT, offset: offsetOf(url) }),canReviewCoach:await isCoachOwner(pool,member)});
     } else if (pathname === '/api/v4/search') {
       allow(req, 'GET');
       const words = wordsOf(url);
@@ -193,8 +218,10 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
       allow(req, 'PUT');
       needAdmin(member);
       const note = text(await bodyOf(req), 'text', '处理结果', 2000);
+      const target = (await pool.query('select 1 from coach_turn where qa_id=$1',[resolve[1]])).rowCount
+        ? 'coach_entry' : 'qa_entry';
       const done = await pool.query(
-        `update qa_entry set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1`,
+        `update ${target} set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1 and not exists (select 1 from coach_turn t where t.qa_id=$1 and (t.private or t.recalled))`,
         [resolve[1], note, member.id],
       );
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');

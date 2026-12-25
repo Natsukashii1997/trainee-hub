@@ -108,7 +108,7 @@ async function refsOf(c: Db, page: { id: string; content: string }): Promise<{ r
     `with mine as (select s.id, s.doc_id from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = $1)
      select o.id, o.title, o.content, o.place, to_char(coalesce(o.edited_at, o.created_at) at time zone 'Asia/Shanghai', 'YYYY-MM-DD') as "on",
             o.id in (select id from mine) as own, o.id in (select id from mine) or coalesce(o.doc_id in (select doc_id from mine where doc_id is not null), false) as used
-       from wiki_source o where not ${dead('o')} and not ${TOUCHED('$1')} order by o.id`, [page.id]);
+       from wiki_source o where not ${coachSource('o')} and not ${dead('o')} and not ${TOUCHED('$1')} order by o.id`, [page.id]);
   const rows = all.filter(r => r.used);
   if (!rows.length) return null;
   const said = units(page.content);
@@ -255,6 +255,9 @@ export const GONE = '这份文档已经从知识库里删掉或作废，不能�
 /** 有处理结果的，原来的答案只用来找出要改掉的地方 */
 const WRONG = '原来的答案被标成「没用」，是错的，以处理结果为准；已经写进页面的要改掉：';
 /** 作废了的原料：文档删掉了，或回答没用又没有处理结果 */
+// 历史问答保留溯源与版本，不能再进入整理、周核对或合并的依据。
+const coachSource = (alias: string) => `exists (select 1 from qa_entry ce join coach_binding cb on cb.key_id=ce.key_id
+  where ce.id=${alias}.qa_id and ce.collected_by is null)`;
 export const dead = (alias: string) => `(right(${alias}.content, ${FLAG.length}) = '${FLAG}' or right(${alias}.content, ${GONE.length}) = '${GONE}')`;
 /** 只靠这一份原料（其他的都作废了）、没有人改过的页面 */
 const SOLE = `select ps.page_id as id from wiki_page_source ps join wiki_page p on p.id = ps.page_id and (p.status = 'published' or p.withdrawn)
@@ -268,7 +271,9 @@ const takeQa = (c: Db, tenant: string) => c.query(
                   concat_ws(E'\\n\\n', '问题：' || e.question, case when e.feedback = 'useless' and e.resolution <> '' then $3 else '答案：' end || nullif(e.answer, ''), '处理结果：' || nullif(e.resolution, ''), case when not g.good then $2 end) as content
              from qa_entry e join agent_key k on k.id = e.key_id join member m on m.id = coalesce(e.collected_by, k.created_by),
                   lateral (select e.resolution <> '' or (e.answer <> '' and e.feedback is distinct from 'useless') as good) g
-            where m.tenant_key = $1 and e.updated_at < now() - ${QA_SETTLE}) q
+            where m.tenant_key = $1 and e.updated_at < now() - ${QA_SETTLE}
+              and not exists (select 1 from coach_turn t where t.qa_id=e.id)
+              and not exists (select 1 from coach_binding b where b.key_id=k.id and e.collected_by is null)) q
      left join wiki_source s on s.qa_id = q.id
     where (s.id is null and q.good) or (s.content <> q.content and s.status <> 'running')
    on conflict (qa_id) do update set title = excluded.title, content = excluded.content, status = 'waiting', score = 0, next_at = now(), wanted = '{}', note = ''`, [tenant, FLAG, WRONG]);
@@ -293,12 +298,12 @@ interface Used { held: boolean; named: boolean; id: string; title: string; statu
 async function usedPages(c: Db, docId: string, removed: Mark[], added: Mark[]): Promise<Used[]> {
   const { rows: pages } = await c.query<{ id: string; title: string; content: string; status: string; version: number; hand: boolean; direct: boolean }>(
     `select p.id, p.title, p.content, p.status, p.version, exists (select 1 from wiki_page_version v where v.page_id = p.id and v.saved_by is not null) as hand,
-            exists (select 1 from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = p.id and not ${dead('s')}) as direct
+            exists (select 1 from wiki_page_source ps join wiki_source s on s.id = ps.source_id where ps.page_id = p.id and not ${coachSource('s')} and not ${dead('s')}) as direct
        from wiki_page p where (p.status = 'published' or p.withdrawn) and p.id in (select ps.page_id from wiki_page_source ps join wiki_source s on s.id = ps.source_id where s.doc_id = $1) order by p.id`, [docId]);
   // 每页现在还能靠什么：它用过的文档（整篇，不只那一段）和问答，作废的不算
   const { rows: refs } = await c.query<{ page: string; id: string; own: boolean }>(
     `select distinct ps.page_id as page, o.id, o.doc_id is not distinct from $2 as own from wiki_page_source ps join wiki_source s on s.id = ps.source_id join wiki_source o on o.id = s.id or o.doc_id = s.doc_id
-      where ps.page_id = any($1) and not ${dead('o')} order by 1, 2`, [pages.map(p => p.id), docId]);
+      where ps.page_id = any($1) and not ${coachSource('o')} and not ${dead('o')} order by 1, 2`, [pages.map(p => p.id), docId]);
   const texts = new Map((await c.query<{ id: string; title: string; content: string }>('select id, title, content from wiki_source where id = any($1)', [[...new Set(refs.map(x => x.id))]])).rows.map(x => [x.id, x]));
   const cache = new Map<string, Live>();
   const liveFrom = (ids: string[]) => {
@@ -353,7 +358,7 @@ export async function queueWiki(pool: pg.Pool, tenant: string, plan: Plan): Prom
     for (;;) {
       const { rows: [source] } = await c.query<{ id: string; title: string; content: string; added_by: string; qa_id: string | null; wanted: string[]; doc_id: string | null; place: string; before: string; pending: Partial<Pending>; edited: string | null }>(
         `select s.id, s.title, s.content, s.added_by, s.qa_id, s.wanted, s.doc_id, s.place, s.before, s.pending, to_char(s.edited_at at time zone 'Asia/Shanghai', 'YYYY-MM-DD') as edited from wiki_source s join member m on m.id = s.added_by
-          where s.status = 'waiting' and s.next_at <= now() and m.tenant_key = $1 order by coalesce(s.edited_at, s.created_at), s.id limit 1`, [tenant]);
+          where s.status = 'waiting' and not ${coachSource('s')} and s.next_at <= now() and m.tenant_key = $1 order by coalesce(s.edited_at, s.created_at), s.id limit 1`, [tenant]);
       if (!source) break;
       // 上次撞上的同名页面（并掉的算到并进的那一页），和以前用过这份原料的页面
       const { rows } = await c.query<{ id: string }>(
@@ -434,14 +439,14 @@ export async function applyWiki(c: pg.PoolClient, task: string, input: Body, res
     : c.query('update wiki_page set checked_version = case when version = $2 then 0 else checked_version end, check_task = null where id = $1', [str(input.focus), Number(obj((input.pages as unknown[])[0]).version)]);
   if (sourceId) {
     // 整理期间飞书里又改了：这次的作废，拿新的再来。原料已经删掉的，结果直接丢掉
-    const { rows: [src] } = await c.query<{ content: string; pending: Partial<Pending> }>('select content, pending from wiki_source where id = $1 for update', [sourceId]);
+    const { rows: [src] } = await c.query<{ content: string; pending: Partial<Pending> }>(`select content, pending from wiki_source s where id = $1 and not ${coachSource('s')} for update`, [sourceId]);
     if (!src) return;
     const same = (a: Mark[] | undefined, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
     if (src.content !== input.content || (input.doc === true && !(same(src.pending.removed, input.removed) && same(src.pending.added, input.added)))) return void await later('整理期间文档有改动，重新整理');
   }
   // 核对期间原文又变了：拿新的再核对一次
   if (!sourceId && refs(input).length) {
-    const { rows } = await c.query<{ id: string; content: string }>(`select id, content from wiki_source s where id = any($1) and not ${dead('s')}`, [refs(input).map(r => str(r.id))]);
+    const { rows } = await c.query<{ id: string; content: string }>(`select id, content from wiki_source s where id = any($1) and not ${coachSource('s')} and not ${dead('s')}`, [refs(input).map(r => str(r.id))]);
     const now = new Map(rows.map(r => [r.id, r.content]));
     const same = (r: Body) => { const text = now.get(str(r.id)); return Array.isArray(r.lines) ? strings(r.lines).every(l => marksOf(text ?? '').some(m => m[1] === l)) : text === r.content; };
     if (!refs(input).every(same)) return void await later('');
@@ -595,7 +600,7 @@ async function bringSources(c: pg.PoolClient, input: Body, id: string, content: 
   const fresh = freshIn(plain(str(given.find(p => p.id === id)?.content)), plain(content));
   const { rows } = await c.query<{ id: string; content: string }>(
     `select distinct s.id, s.content from wiki_page_source ps join wiki_source s on s.id = ps.source_id
-      where ps.page_id = any($1) and not ${dead('s')} and not exists (select 1 from wiki_page_source x where x.page_id = $2 and x.source_id = s.id)`, [given.map(p => str(p.id)), id]);
+      where ps.page_id = any($1) and not ${coachSource('s')} and not ${dead('s')} and not exists (select 1 from wiki_page_source x where x.page_id = $2 and x.source_id = s.id)`, [given.map(p => str(p.id)), id]);
   for (const s of rows) if (drawnFrom(fresh, finder([s.content])) >= 0.3) await c.query('insert into wiki_page_source (page_id, source_id) values ($1, $2) on conflict do nothing', [id, s.id]);
 }
 /** 变化记哪天：拿几份原文核对的，取新写的话出自的那一份；看不出来的取最晚的 */
