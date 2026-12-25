@@ -329,183 +329,179 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
   return (
     <>
       <div className="v4-news-hero-deck">
-        <div className="v4-news-inner">
-          <div className="v4-deck">
-            <div className="v4-deck-stage-wrap">
-              <div
-                className="v4-deck-glow"
-                style={{ '--active-glow': glowColor } as CSSProperties}
-                aria-hidden="true"
-              />
-              <section className="v4-deck-stage" aria-label="速读" ref={stageRef}>
-                {total > 2 && (
-                  <div
-                    className="v4-deck-card v4-deck-next-2"
-                    data-paint={kindOf(top[wrap(at + 2)].category).paint}
-                    aria-hidden="true"
-                  />
-                )}
-                {total > 1 && (
-                  <div
-                    className="v4-deck-card v4-deck-next-1"
-                    data-paint={kindOf(top[wrap(at + 1)].category).paint}
-                    aria-hidden="true"
-                  />
-                )}
+        <div className="v4-deck">
+          <div className="v4-deck-stage-wrap">
+            <div
+              className="v4-deck-glow"
+              style={{ '--active-glow': glowColor } as CSSProperties}
+              aria-hidden="true"
+            />
+            <section className="v4-deck-stage" aria-label="速读" ref={stageRef}>
+              {total > 2 && (
+                <div
+                  className="v4-deck-card v4-deck-next-2"
+                  data-paint={kindOf(top[wrap(at + 2)].category).paint}
+                  aria-hidden="true"
+                />
+              )}
+              {total > 1 && (
+                <div
+                  className="v4-deck-card v4-deck-next-1"
+                  data-paint={kindOf(top[wrap(at + 1)].category).paint}
+                  aria-hidden="true"
+                />
+              )}
 
+              <article
+                key={`${current.id}-${motion.gen}`}
+                className={`v4-deck-card ${activeAnimCls}`}
+                data-paint={currentPaint}
+                aria-live="polite"
+              >
+                <DeckCardInner
+                  item={current}
+                  index={at}
+                  total={total}
+                  interactive
+                  onJump={i => go(i)}
+                  onStep={step => go(at + step, step)}
+                />
+              </article>
+
+              {departing && (
                 <article
-                  key={`${current.id}-${motion.gen}`}
-                  className={`v4-deck-card ${activeAnimCls}`}
-                  data-paint={currentPaint}
-                  aria-live="polite"
+                  key={`exit-${departing.gen}`}
+                  className={`v4-deck-card ${departing.dir > 0 ? 'v4-deck-exit-fwd' : 'v4-deck-exit-bwd'}`}
+                  data-paint={kindOf(departing.item.category).paint}
+                  aria-hidden="true"
                 >
                   <DeckCardInner
-                    item={current}
-                    index={at}
+                    item={departing.item}
+                    index={departing.index}
                     total={total}
-                    interactive
-                    onJump={i => go(i)}
-                    onStep={step => go(at + step, step)}
+                    interactive={false}
+                    onJump={() => {}}
+                    onStep={() => {}}
                   />
                 </article>
+              )}
+            </section>
+          </div>
 
-                {departing && (
-                  <article
-                    key={`exit-${departing.gen}`}
-                    className={`v4-deck-card ${departing.dir > 0 ? 'v4-deck-exit-fwd' : 'v4-deck-exit-bwd'}`}
-                    data-paint={kindOf(departing.item.category).paint}
-                    aria-hidden="true"
-                  >
-                    <DeckCardInner
-                      item={departing.item}
-                      index={departing.index}
-                      total={total}
-                      interactive={false}
-                      onJump={() => {}}
-                      onStep={() => {}}
-                    />
-                  </article>
-                )}
-              </section>
-            </div>
-
-            <div className="v4-deck-queue-wrap">
-              <div className="v4-deck-rail" ref={railRef} aria-hidden="true" />
-              <ol className="v4-deck-queue" ref={queueRef} aria-label="先看这几条">
-                {top.map((x, i) => {
-                  const isCur = i === at;
-                  const paint = kindOf(x.category).paint;
-                  return (
-                    <li key={x.id}>
-                      <button
-                        type="button"
-                        className={seen.has(x.id) && !isCur ? 'seen' : undefined}
-                        data-paint={paint}
-                        aria-current={isCur || undefined}
-                        onClick={() => go(i)}
-                      >
-                        <i aria-hidden="true" />
-                        <span><Phrases>{x.title}</Phrases></span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
+          <div className="v4-deck-queue-wrap">
+            <div className="v4-deck-rail" ref={railRef} aria-hidden="true" />
+            <ol className="v4-deck-queue" ref={queueRef} aria-label="先看这几条">
+              {top.map((x, i) => {
+                const isCur = i === at;
+                const paint = kindOf(x.category).paint;
+                return (
+                  <li key={x.id}>
+                    <button
+                      type="button"
+                      className={seen.has(x.id) && !isCur ? 'seen' : undefined}
+                      data-paint={paint}
+                      aria-current={isCur || undefined}
+                      onClick={() => go(i)}
+                    >
+                      <i aria-hidden="true" />
+                      <span><Phrases>{x.title}</Phrases></span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
         </div>
       </div>
 
       {rest.length > 0 && (
-        <section className="v4-archive-band" aria-label="更多资讯">
-          <div className="v4-news-inner">
-            <div className="v4-archive-head">
-              <div className="v4-archive-title-group">
-                <h2 className="v4-archive-h2">更多资讯</h2>
-                <span className="v4-archive-count">{`${filteredRest.length} 条`}</span>
-              </div>
-
-              {filterOptions.length > 2 && (
-                <div className="v4-archive-filter" ref={filterRef} role="group" aria-label="按类别筛选">
-                  <span className="v4-archive-filter-thumb" ref={filterThumbRef} aria-hidden="true" />
-                  {filterOptions.map(opt => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      data-paint={opt.paint ?? undefined}
-                      aria-pressed={activeFilter === opt.key}
-                      onClick={() => {
-                        if (opt.key === activeFilter) return;
-                        setActiveFilter(opt.key);
-                        setFilterGen(g => g + 1);
-                      }}
-                    >
-                      {opt.paint && <span className="v4-archive-filter-dot" aria-hidden="true" />}
-                      <span>{opt.label}</span>
-                      <span className="v4-archive-filter-n">{opt.count}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+        <section className="v4-band v4-archive-band" aria-label="更多资讯">
+          <div className="v4-archive-head">
+            <div className="v4-archive-title-group">
+              <h2 className="v4-archive-h2">更多资讯</h2>
+              <span className="v4-archive-count">{`${filteredRest.length} 条`}</span>
             </div>
 
-            <ul className="v4-ed-grid" key={filterGen}>
-              {filteredRest.map((x, idx) => {
-                const k = kindOf(x.category);
-                const body = pureSummary(x);
-                const src = cleanSource(x.source);
-                const ts = x.publishedAt ? fmtDateTime(x.publishedAt) : '';
-                const animDelay = filterGen > 0 ? Math.min(idx * 16, 110) : 0;
-
-                return (
-                  <li
-                    key={x.id}
-                    className={filterGen > 0 ? 'v4-ed-cell anim-in' : 'v4-ed-cell'}
-                    style={filterGen > 0 ? { animationDelay: `${animDelay}ms` } : undefined}
+            {filterOptions.length > 2 && (
+              <div className="v4-archive-filter" ref={filterRef} role="group" aria-label="按类别筛选">
+                <span className="v4-archive-filter-thumb" ref={filterThumbRef} aria-hidden="true" />
+                {filterOptions.map(opt => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    data-paint={opt.paint ?? undefined}
+                    aria-pressed={activeFilter === opt.key}
+                    onClick={() => {
+                      if (opt.key === activeFilter) return;
+                      setActiveFilter(opt.key);
+                      setFilterGen(g => g + 1);
+                    }}
                   >
-                    <article className="v4-ed-item" data-paint={k.paint}>
-                      <div className="v4-ed-meta-row">
-                        <div className="v4-ed-meta-left">
-                          <span className="v4-ed-cat">
-                            <span className="v4-ed-cat-dot" aria-hidden="true" />
-                            {k.label}
-                          </span>
-                          {src && (
-                            <>
-                              <span className="v4-ed-sep" aria-hidden="true">·</span>
-                              <span className="v4-ed-source" translate="no">{src}</span>
-                            </>
-                          )}
-                          {ts && (
-                            <>
-                              <span className="v4-ed-sep" aria-hidden="true">·</span>
-                              <time className="v4-ed-time" dateTime={x.publishedAt ?? undefined}>{ts}</time>
-                            </>
-                          )}
-                        </div>
-                        {x.original && (
-                          <a
-                            className="v4-ed-orig"
-                            href={x.original}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={`看原文：${x.title}`}
-                          >
-                            看原文
-                            <ArrowUpRight />
-                          </a>
+                    {opt.paint && <span className="v4-archive-filter-dot" aria-hidden="true" />}
+                    <span>{opt.label}</span>
+                    <span className="v4-archive-filter-n">{opt.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <ul className="v4-ed-grid" key={filterGen}>
+            {filteredRest.map((x, idx) => {
+              const k = kindOf(x.category);
+              const body = pureSummary(x);
+              const src = cleanSource(x.source);
+              const ts = x.publishedAt ? fmtDateTime(x.publishedAt) : '';
+              const animDelay = filterGen > 0 ? Math.min(idx * 16, 110) : 0;
+
+              return (
+                <li
+                  key={x.id}
+                  className={filterGen > 0 ? 'v4-ed-cell anim-in' : 'v4-ed-cell'}
+                  style={filterGen > 0 ? { animationDelay: `${animDelay}ms` } : undefined}
+                >
+                  <article className="v4-ed-item" data-paint={k.paint}>
+                    <div className="v4-ed-meta-row">
+                      <div className="v4-ed-meta-left">
+                        <span className="v4-ed-cat">
+                          <span className="v4-ed-cat-dot" aria-hidden="true" />
+                          {k.label}
+                        </span>
+                        {src && (
+                          <>
+                            <span className="v4-ed-sep" aria-hidden="true">·</span>
+                            <span className="v4-ed-source" translate="no">{src}</span>
+                          </>
+                        )}
+                        {ts && (
+                          <>
+                            <span className="v4-ed-sep" aria-hidden="true">·</span>
+                            <time className="v4-ed-time" dateTime={x.publishedAt ?? undefined}>{ts}</time>
+                          </>
                         )}
                       </div>
-                      <h3 className="v4-ed-title">
-                        <a href={x.aihot} target="_blank" rel="noreferrer" title={fullSource(x.source)}><Phrases>{x.title}</Phrases></a>
-                      </h3>
-                      {body && <p className="v4-ed-summary">{body}</p>}
-                    </article>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                      {x.original && (
+                        <a
+                          className="v4-ed-orig"
+                          href={x.original}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`看原文：${x.title}`}
+                        >
+                          看原文
+                          <ArrowUpRight />
+                        </a>
+                      )}
+                    </div>
+                    <h3 className="v4-ed-title">
+                      <a href={x.aihot} target="_blank" rel="noreferrer" title={fullSource(x.source)}><Phrases>{x.title}</Phrases></a>
+                    </h3>
+                    {body && <p className="v4-ed-summary">{body}</p>}
+                  </article>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
     </>

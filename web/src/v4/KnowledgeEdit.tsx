@@ -5,6 +5,7 @@ import { fmtDateTime } from '../lib/time';
 import { fetchKnowledgePage, fetchWikiAuto, fetchWikiScan, fetchWikiSources, type KnowledgePage, type PageInput, pauseWiki, restoreVersion, retryWikiSource, savePage, startWikiScan, type WikiAction, type WikiAuto, type WikiScan, type WikiSource } from './api';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
+import { Back, Band, PageHead } from './shell';
 
 const MAX = 40000;
 const POLL_MS = 5000;
@@ -32,21 +33,26 @@ function Feed() {
   }, [moving, reload]);
   return (
     <>
-      <p className="v4-crumb"><Link to="/v4/knowledge">知识库</Link></p>
-      <h1 className="v4-h1">更新记录</h1>
-      <p className="v4-hint">内容来自飞书知识库。每晚 22 点扫一遍，新增、改动、删除的文档由 AI 更新对应的页面并发布，不用确认；改得不对可以在「最近变动」里退回。也可以<Link className="v4-link" to="/v4/knowledge/new">自己写一页</Link>。</p>
-      <Loaded load={load}>
-        {({ sources, auto, scan }) => (
-          <>
-            <Scan scan={scan} reload={reload} />
-            <Progress auto={auto} reload={reload} />
-            <section className="v4-section" aria-label="来源">
-              <h2 className="v4-h2">来源</h2>
-              {sources.length === 0 ? <p className="v4-hint">还没有扫到文档。</p> : <ul className="v4-source-list">{sources.map(s => <Source key={s.id} source={s} reload={reload} />)}</ul>}
-            </section>
-          </>
-        )}
-      </Loaded>
+      <PageHead
+        back={<Back to="/v4/knowledge">返回知识库</Back>}
+        title="更新记录"
+        actions={<Link className="v4-btn-s" to="/v4/knowledge/new">自己写一页</Link>}
+        sub={<p className="v4-hint">每晚 22 点扫一遍飞书知识库，有新增、改动、删除就由 AI 更新页面并发布，不用确认；改得不对可以在「最近变动」里退回。</p>}
+      />
+      <Band panels>
+        <Loaded load={load}>
+          {({ sources, auto, scan }) => (
+            <>
+              <Scan scan={scan} reload={reload} />
+              <Progress auto={auto} reload={reload} />
+              <section className="v4-section" aria-label="来源">
+                <h2 className="v4-h2">来源</h2>
+                {sources.length === 0 ? <p className="v4-hint">还没有扫到文档。</p> : <ul className="v4-source-list">{sources.map(s => <Source key={s.id} source={s} reload={reload} />)}</ul>}
+              </section>
+            </>
+          )}
+        </Loaded>
+      </Band>
     </>
   );
 }
@@ -155,8 +161,7 @@ function PageForm({ page }: { page: KnowledgePage | null }) {
   });
   return (
     <>
-      <p className="v4-crumb">{page ? <Link to={`/v4/knowledge/${page.id}`}>{page.title}</Link> : <Link to="/v4/knowledge">知识库</Link>}</p>
-      <h1 className="v4-h1">{page ? '编辑页面' : '写一页'}</h1>
+      <PageHead line back={page ? <Back to={`/v4/knowledge/${page.id}`}>返回页面</Back> : <Back to="/v4/knowledge">返回知识库</Back>} title={page ? '编辑页面' : '写一页'} />
       {/* 输入框里按回车不提交，免得没写完就发布 */}
       <form className="v4-form" onSubmit={e => e.preventDefault()}>
         <div className="v4-field"><label htmlFor="page-title">标题</label><input id="page-title" className="v4-input" maxLength={100} value={form.title} onChange={set('title')} /></div>

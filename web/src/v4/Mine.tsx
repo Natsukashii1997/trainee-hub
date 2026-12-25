@@ -4,6 +4,7 @@ import Captures from './Captures';
 import { changeStatus, fetchAuthored, fetchCommon, fetchMine, fetchUnpublished, type Help, type ResourceSummary } from './api';
 import { Empty, helpText, Loaded, ResourceCard } from './parts';
 import { useAct, useLoad, useV4 } from './session';
+import { Band, PageHead, Segmented } from './shell';
 
 type Rows = { resources: ResourceSummary[]; helped?: Help['week'] };
 const rowsOf = (load: () => Promise<ResourceSummary[]>) => async (): Promise<Rows> => ({ resources: await load() });
@@ -16,6 +17,14 @@ const TABS = {
 type List = keyof typeof TABS;
 type Tab = List | 'captures';
 const ORDER: Tab[] = ['mine', 'common', 'captures', 'authored', 'unpublished'];
+/** 页头第二行的一句说明 */
+const ABOUT: Record<Tab, string> = {
+  mine: '草稿和已下架的也在这里。',
+  common: '收藏的在前，其次是最近取用过的。',
+  captures: '从飞书收录来的，你确认了才写进网站。',
+  authored: '别人从飞书收录你说的话，你可以随时撤下。',
+  unpublished: '下架的资源都在这里，可以恢复。',
+};
 const labelOf = (t: Tab) => (t === 'captures' ? '待确认' : TABS[t].label);
 
 export default function Mine() {
@@ -25,12 +34,13 @@ export default function Mine() {
   const tab = tabs.find(t => t === params.get('tab')) ?? 'mine';
   return (
     <>
-      <h1 className="v4-h1">我的资源</h1>
-      <div className="v4-filter" role="group" aria-label="分类">
-        {tabs.map(t => <button key={t} type="button" className="v4-chip" aria-pressed={t === tab} onClick={() => setParams(t === 'mine' ? {} : { tab: t })}>{labelOf(t)}</button>)}
-      </div>
+      <PageHead
+        title="我的资源"
+        beside={<Segmented label="分类" options={tabs.map(t => [t, labelOf(t)] as const)} value={tab} onChange={t => setParams(t === 'mine' ? {} : { tab: t })} />}
+        sub={<p className="v4-hint">{ABOUT[tab]}</p>}
+      />
       {/* 换一栏就重建，不让上一栏的内容留在下一栏里 */}
-      {tab === 'captures' ? <Captures /> : <TabList key={tab} tab={tab} />}
+      <Band>{tab === 'captures' ? <Captures /> : <TabList key={tab} tab={tab} />}</Band>
     </>
   );
 }
@@ -47,7 +57,7 @@ function TabList({ tab }: { tab: List }) {
           : tab === 'common' ? <Link className="v4-btn-s primary" to="/v4/share">逛逛分享</Link> : undefined}>{TABS[tab].empty}</Empty>
       ) : (
         <>
-        {helped && helped.people > 0 && <p className="v4-lead">你分享的资源{helpText(helped)}</p>}
+        {helped && helped.people > 0 && <p className="v4-helped">你分享的资源{helpText(helped)}</p>}
         <div className="v4-grid">
           {rows.map(r => (
             <ResourceCard key={r.id} resource={r} showStatus={tab === 'mine' || r.status !== 'published'}

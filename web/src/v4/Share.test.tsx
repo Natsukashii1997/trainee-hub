@@ -59,6 +59,16 @@ describe('分享页', () => {
     await waitFor(() => expect(calls.at(-1)).toBe('GET /resources'));
   });
 
+  test('没有结果时「清空条件」连没提交的字一起清掉', async () => {
+    store = [];
+    open('/v4/share?q=没有的词');
+    const clear = await screen.findByRole('button', { name: '清空条件' });
+    fireEvent.change(screen.getByLabelText('搜索资源'), { target: { value: 'abc' } });
+    fireEvent.click(clear);
+    await waitFor(() => expect(calls.at(-1)).toBe('GET /resources'));
+    expect(screen.getByLabelText<HTMLInputElement>('搜索资源').value).toBe('');
+  });
+
   test('卡片：Prompt 带引号文摘、Skill 工具铭牌、不显示上传人、只留 AI 标签与一体取用计数', async () => {
     store = [make({ fillable: true, useCount: 7, paint: 'violet' }), make({ id: 'r2', type: 'skill', title: '数据清洗包', summary: '丢进表格自动清洗', example: '', tags: ['数据处理'], useCount: 5, packageName: 'clean-v2.zip', packageSize: 20480 })];
     open();
