@@ -1,6 +1,7 @@
 // 分享页卡片的原有行为（issue #158 改结构之前先记下来）。
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ResourceSummary } from './api';
 import { V4Provider } from './session';
@@ -80,4 +81,29 @@ test('Skill 版本二：点阵背景、精密内框、菱星符、右下角虚�
   expect(card.querySelector('.v4-tile-spark svg')).toBeTruthy();
   expect(card.querySelector('.v4-skill-source-line')?.textContent).toContain('skill-pack.zip');
   expect(card.querySelector('.v4-skill-source-line')?.textContent).toContain('2 KB');
+});
+
+test('全卡热区可点开详情弹窗，内容三层不得用 z-index 盖住 .v4-tile-hit（#192）', async () => {
+  const onOpen = vi.fn();
+  const { container } = render(
+    <MemoryRouter>
+      <V4Provider>
+        <ShareCard resource={CARD} paint="sky" onFavorite={() => {}} onOpen={onOpen} />
+      </V4Provider>
+    </MemoryRouter>,
+  );
+  const hit = container.querySelector('.v4-tile-hit')!;
+  fireEvent.click(hit);
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
+
+  // 防止内容层声明数值 z-index 建立堆叠上下文，把 z-index: 1 的全卡热区压在底下
+  const cssPath = existsSync('web/src/v4/pages.css') ? 'web/src/v4/pages.css' : 'src/v4/pages.css';
+  const css = readFileSync(cssPath, 'utf8');
+  for (const cls of ['.v4-tile-head', '.v4-tile-visual', '.v4-tile-foot']) {
+    const rule = css.match(new RegExp(`^\\${cls}\\s*\\{[^}]*\\}`, 'm'))?.[0] ?? '';
+    expect(rule).toContain('{');
+    expect(rule).not.toMatch(/z-index\s*:/);
+  }
+  expect(css).toMatch(/^\.v4-tile-hit\s*\{[^}]*z-index:\s*1;/m);
 });

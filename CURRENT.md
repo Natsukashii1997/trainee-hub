@@ -38,6 +38,19 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 修复分享页卡片 z-index 遮挡导致无法点击展开详情弹窗（2026-12-26，Claude，常浩反馈「不能点击 prompt 卡片的弹出面板」；已提交待合并部署）
+
+- 时间：开工 `2026-12-26 00:04`。来由：上线 #190 后常浩反馈分享页 Prompt 卡片点不开弹窗，定位到 `.v4-tile-head` / `.v4-tile-visual` / `.v4-tile-foot` 新增了 `z-index: 2` 盖住了全卡点击热区 `.v4-tile-hit`（`z-index: 1`）。#192。
+- 改了哪些文件：
+  - `web/src/v4/pages.css`：移除 `.v4-tile-head` / `.v4-tile-visual` / `.v4-tile-foot` 的数值 `z-index`（保留 `position: relative` 压过 `z-index: 0` 的 Skill 装饰层而不建堆叠上下文），让 `.v4-tile-hit`（`z-index: 1`）恢复整卡点击，收藏和取用按钮（`z-index: 2`）继续浮在最上层。
+  - `web/src/v4/ShareCard.test.tsx`：新增回归测试，校验全卡热区点击触发 `onOpen` 且内容三层不得声明 `z-index` 压过 `.v4-tile-hit`。
+- 测试：`npx vitest run` 原样结果 `Test Files  42 passed (42)` / `Tests  537 passed (537)`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 28` / `ℹ fail 0`；`npm run typecheck` 与 `npm run build` 无报错；`check-rules.mjs` 输出 `通用规则检查通过`。
+- 验证：本机编译 `dist/` 后用 Playwright `chrome-headless-shell` 真实浏览器点击 Prompt 卡片正文中心坐标（`document.elementFromPoint` 确认命中 `.v4-tile-hit`），实测成功展开 `920 × 606` 详情弹窗，且收藏/复制按钮独立可点。
+- 截图：本机实拍验证弹窗展开态（合成数据，未新增仓库截图）。
+- 发布与回读：待 PR 合并后执行 `bash scripts/deploy.sh` 发布并线上回读。
+- 与授权不一致之处、遗留问题、范围外发现：已排查 `pages.css` 其余覆盖层（`.v4-ed-title a::after` 等），无同类遮挡。
+- 本轮新坑：无
+
 ## v4 视觉升级：品牌图标、详情弹窗、8 色与 Skill 精密卡、上传与柔色书签批量上传（2026-12-25，Claude，常浩逐项确认四块方案后回复「合并」；PR #191 已合并，23:54 已发布回读通过，等常浩看过回「验收」）
 
 - 时间：开工 `2026-12-25 23:12`。来由：常浩在本会话依次定稿「归帆灯海」品牌图标与图标套组、920×606 双栏资源详情弹窗、上传页细节与柔色书签批量上传、8 色卡片色板与 Skill 版本二精密卡，并指令本批全部上线。#190。已登记 DECIDED.md。
