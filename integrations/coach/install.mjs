@@ -5,7 +5,7 @@
 // 被改的文件先备份成 .bak-<时间>。切换后有机器人连不上，自动退回原配置。
 // 程序装到「~/Library/Application Support」下，因为 launchd 读不了「文稿」文件夹。
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -47,6 +47,13 @@ function put(path, text, mode = 0o600) {
   return true;
 }
 
+/** 角色和方法由本机受管发布时，正式位置是指向已发布版本的链接：不覆盖，重建 app 时原样保留 */
+function managed(path) {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return null;
+  console.log(`受管 ${path}（不改，走受管发布）`);
+  return readlinkSync(path);
+}
+
 /** 卸载要等它真的没了再装回去，马上装会报 5（全局坑 G-18） */
 async function reload() {
   const loaded = () => {
@@ -77,7 +84,8 @@ async function restart(toml) {
   return missing;
 }
 
-put(join(workspace, 'AGENTS.md'), read('AGENTS.md'));
+const role = join(workspace, 'AGENTS.md');
+if (!managed(role)) put(role, read('AGENTS.md'));
 put(join(codexHome, 'config.toml'), fill(read('codex-config.toml')));
 put(claudeCommand, fill(read('claude.mjs')), 0o700);
 put(plist, `<?xml version="1.0" encoding="UTF-8"?>
@@ -94,6 +102,7 @@ put(plist, `<?xml version="1.0" encoding="UTF-8"?>
 </dict></plist>
 `);
 
+const skills = managed(join(home, 'app/skills'));
 console.log(`更新 ${home}/app`);
 if (apply) {
   const next = join(home, `app.${process.pid}`);
@@ -101,7 +110,8 @@ if (apply) {
   writeFileSync(join(next, 'package.json'), '{ "type": "module" }\n');
   cpSync(join(repo, 'server/src/coach'), join(next, 'coach'), { recursive: true, filter: f => !f.endsWith('.test.ts') });
   for (const f of ['feishuApp.ts', 'feishuIm.ts', 'mcp.ts', 'wiki.ts']) copyFileSync(join(repo, 'server/src/v4', f), join(next, 'v4', f));
-  cpSync(join(here, 'skills'), join(next, 'skills'), { recursive: true });
+  if (skills) symlinkSync(skills, join(next, 'skills'));
+  else cpSync(join(here, 'skills'), join(next, 'skills'), { recursive: true });
   const old = join(home, 'app.old');
   rmSync(old, { recursive: true, force: true });
   if (existsSync(join(home, 'app'))) renameSync(join(home, 'app'), old);
