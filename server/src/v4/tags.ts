@@ -17,13 +17,28 @@ export async function checkTags(c: pg.PoolClient, tags: string[]) {
 }
 
 const names = async (pool: pg.Pool) => (await pool.query<{ name: string }>('select name from resource_tag order by sort, name')).rows.map(r => r.name);
+/** 每种资源的哪些标签下有已上架的内容，分享页只显示这些 */
+async function inUse(pool: pg.Pool) {
+  const { rows } = await pool.query<{ type: 'prompt' | 'skill'; tag: string }>(`select distinct r.type, u.tag from resource r, unnest(r.tags) u (tag) where r.status = 'published'`);
+  const of = (type: string) => rows.filter(r => r.type === type).map(r => r.tag);
+  return { prompt: of('prompt'), skill: of('skill') };
+}
+/** 归类时给 AI 看的：一行一个，名字后面跟着这一类放什么 */
+export const tagsForAi = async (pool: pg.Pool) =>
+  (await pool.query<{ name: string; about: string }>('select name, about from resource_tag order by sort, name')).rows.map(t => `- ${t.name}${t.about && `：${t.about}`}`).join('\n');
 const withUse = async (pool: pg.Pool) =>
-  (await pool.query('select t.name, (select count(*)::int from resource r where t.name = any (r.tags)) as used from resource_tag t order by t.sort, t.name')).rows;
+  (await pool.query('select t.name, t.about, (select count(*)::int from resource r where t.name = any (r.tags)) as used from resource_tag t order by t.sort, t.name')).rows;
 
 function nameOf(raw: unknown, label = '标签名'): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) throw bad(`${label}不能为空`);
   if (s.length > 20) throw bad(`${label}最多 20 个字`);
+  return s;
+}
+function aboutOf(raw: unknown): string | null {
+  if (raw === undefined) return null;
+  const s = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : null;
+  if (s === null || s.length > 200) throw bad('「放什么」要是文字，最多 200 个字');
   return s;
 }
 const missing = (name: string) => new ApiError(404, `没有「${name}」这个用途标签`);
@@ -45,13 +60,13 @@ async function add(pool: pg.Pool, name: string) {
   });
 }
 
-async function rename(pool: pg.Pool, from: string, to: string) {
-  if (from === to) return;
+/** about 不传就不动 */
+async function rename(pool: pg.Pool, from: string, to: string, about: string | null) {
   await tx(pool, async c => {
     await c.query('lock table resource_tag in share row exclusive mode');
-    if ((await c.query('select 1 from resource_tag where name = $1', [to])).rowCount) throw new ApiError(409, `已经有「${to}」了。想合成一个，就删除「${from}」并选择并入「${to}」`);
-    if (!(await c.query('update resource_tag set name = $2 where name = $1', [from, to])).rowCount) throw missing(from);
-    await replaceOnResources(c, from, to);
+    if (from !== to && (await c.query('select 1 from resource_tag where name = $1', [to])).rowCount) throw new ApiError(409, `已经有「${to}」了。想合成一个，就删除「${from}」并选择并入「${to}」`);
+    if (!(await c.query('update resource_tag set name = $2, about = coalesce($3, about) where name = $1', [from, to, about])).rowCount) throw missing(from);
+    if (from !== to) await replaceOnResources(c, from, to);
   });
 }
 
@@ -90,14 +105,14 @@ export async function handleTags(pool: pg.Pool, req: http.IncomingMessage, res: 
   try {
     if (!action) {
       if (method !== 'GET') throw new ApiError(405, '只支持 GET');
-      send(res, 200, { tags: await names(pool) });
+      send(res, 200, { tags: await names(pool), used: await inUse(pool) });
       return true;
     }
     if (!member.isAdmin) throw new ApiError(403, '只有管理者能用');
     if (method === 'POST') {
       const body = await readJson(req);
       if (!body) throw bad('请求体要是 JSON 对象');
-      if (action[1] === 'rename') await rename(pool, nameOf(body.from, '原来的标签名'), nameOf(body.to, '新的标签名'));
+      if (action[1] === 'rename') await rename(pool, nameOf(body.from, '原来的标签名'), nameOf(body.to, '新的标签名'), aboutOf(body.about));
       else if (action[1] === 'remove') await remove(pool, nameOf(body.name), body.into === undefined || body.into === null ? null : nameOf(body.into, '并入的标签'));
       else if (action[1] === 'order') await reorder(pool, body.names);
       else await add(pool, nameOf(body.name));

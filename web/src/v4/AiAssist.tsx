@@ -9,6 +9,17 @@ import { useAct, useLoad } from './session';
 export const traceText = (t: AiTrace) =>
   `${EXECUTOR_TEXT[t.executor]}${t.model ? `（${t.model}）` : ''}，经本机 CLI，${fmtDateTime(t.at)}${t.handover ? `；原定 ${EXECUTOR_TEXT[t.wanted]}，因「${t.handover}」转交` : ''}`;
 
+/** 哪些内容是 AI 做的，收在页面最底下，点开才看到（常浩 2026-12-25，#176）；没有就不出现 */
+export function AiTraces({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <details className="v4-ai-trace">
+      <summary>AI 参与记录</summary>
+      {lines.map(l => <p key={l}>{l}</p>)}
+    </details>
+  );
+}
+
 const POLL_MS = 2000;
 
 export function AiAssist<T>({ feature, label, input, disabled, children }: {
@@ -55,7 +66,7 @@ export function AiAssist<T>({ feature, label, input, disabled, children }: {
     <div className="v4-ai" role="group" aria-label="AI 辅助">
       <div className="v4-row">
         <button type="button" className="v4-btn-s" disabled={disabled || busy || Boolean(id) || Boolean(state.problem)} onClick={() => void start()}>{id ? 'AI 正在看，约半分钟…' : label}</button>
-        <span className="v4-hint">{state.problem ? `${state.problem}，可以先自己填。` : `内容会交给 ${EXECUTOR_TEXT[state.executor]} 处理。`}</span>
+        {state.problem && <span className="v4-hint">{state.problem}，可以先自己填。</span>}
       </div>
       {problem && <p className="v4-alert" role="alert">{problem}</p>}
       {task?.status === 'done' && (

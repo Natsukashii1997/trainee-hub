@@ -25,7 +25,6 @@ export function ProjectBoards({ boards }: { boards: Board[] }) {
     <section className="v4-band v4-ranks-band" aria-label="热门榜单">
       <div className="v4-ranks-intro">
         <h2>热门榜单</h2>
-        <p>近期增速与长期装机口碑</p>
       </div>
       <div ref={host} className={`v4-ranks${seen ? ' seen' : ''}`}>
         <Rank

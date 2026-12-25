@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import './styles/fonts.css';
 import './styles/app.css';
-import { AppLayout, PageFrame } from './components/Layout';
+import { AppLayout } from './components/Layout';
 import { SessionProvider, ToastProvider } from './components/ui';
 import { ScheduleEvents, ScheduleIndex, ScheduleMentees, ScheduleRotation, ScheduleWeek } from './pages/Schedule';
 import { Todo } from './pages/Todo';
@@ -13,7 +13,6 @@ const Picks = lazy(() => import('./pages/dev/Picks'));
 const V4App = lazy(() => import('./v4/V4App'));
 
 /* 业务页面按需加载：各页面由不同 agent 并行重写，一个页面出错不拖垮整个应用（错误边界见 Layout 的 PageFrame）。 */
-const Home = lazy(() => import('./pages/Home'));
 const PathOverview = lazy(() => import('./pages/Growth').then(m => ({ default: m.PathOverview })));
 const MyPath = lazy(() => import('./pages/Growth').then(m => ({ default: m.MyPath })));
 const TaskDetail = lazy(() => import('./pages/Growth').then(m => ({ default: m.TaskDetail })));
@@ -32,7 +31,6 @@ const RotationAdmin = lazy(() => import('./pages/Admin').then(m => ({ default: m
 const WorkdayCalendar = lazy(() => import('./pages/Admin').then(m => ({ default: m.WorkdayCalendar })));
 const RulesAdmin = lazy(() => import('./pages/Admin').then(m => ({ default: m.RulesAdmin })));
 const AIAccess = lazy(() => import('./pages/Admin').then(m => ({ default: m.AIAccess })));
-const Login = lazy(() => import('./pages/Misc').then(m => ({ default: m.Login })));
 const Soon = lazy(() => import('./pages/Misc').then(m => ({ default: m.Soon })));
 const Pending = lazy(() => import('./pages/Misc').then(m => ({ default: m.Pending })));
 const MilestoneDetail = lazy(() => import('./pages/Milestone').then(m => ({ default: m.MilestoneDetail })));
@@ -51,12 +49,12 @@ createRoot(document.getElementById('root')!).render(
       <SessionProvider>
         <ToastProvider>
           <Routes>
-            <Route path="/login" element={<PageFrame><Login /></PageFrame>} />
+            {/* 打开网站就是首页；没有登录页，旧的登录地址也回首页（#150、#176） */}
+            {['/', '/login'].map(path => <Route key={path} path={path} element={<Navigate to="/v4" replace />} />)}
             {/* 不套 PageFrame：它按地址重建，会让登录状态每次换页都重取；V4App 里面自己套（#114） */}
             <Route path="/v4/*" element={<Suspense fallback={null}><V4App /></Suspense>} />
             <Route element={<AppLayout />}>
-              {/* 工作台：W1–W2 首页、W3 待办、W4 日程 */}
-              <Route index element={<Home />} />
+              {/* 工作台：W3 待办、W4 日程 */}
               <Route path="todo" element={<Todo />} />
               <Route path="schedule" element={<ScheduleIndex />} />
               <Route path="schedule/week" element={<ScheduleWeek />} />

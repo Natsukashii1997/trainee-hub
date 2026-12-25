@@ -26,7 +26,7 @@ beforeEach(() => {
     const path = decodeURIComponent(input.replace('/api/v4', ''));
     calls.push(`${init?.method ?? 'GET'} ${path}`);
     if (path.startsWith('/resources')) return new Response(JSON.stringify({ resources: path.includes('fav=1') ? store.filter(r => r.favorited) : store, total: path.includes('fav=1') ? favorites : store.length, favorites }));
-    if (path === '/tags') return new Response(JSON.stringify({ tags: ['写作与表达', '数据处理'] }));
+    if (path === '/tags') return new Response(JSON.stringify({ tags: ['写作与表达', '编程与开发', '品牌与营销'], used: { prompt: ['写作与表达'], skill: ['编程与开发'] } }));
     if (path === '/me') return new Response(JSON.stringify({ me: { id: 'm', name: '林夏', avatarUrl: null, isAdmin: false } }));
     return new Response(JSON.stringify({ ok: true }));
   }));
@@ -37,14 +37,26 @@ const open = (path = '/v4/share') => render(<MemoryRouter initialEntries={[path]
 
 describe('分享页', () => {
   test('地址里的条件进请求；空列表按有没有条件给不同的出口；工具栏常驻上传入口', async () => {
-    open('/v4/share?type=skill&tag=数据处理&q=清洗');
+    open('/v4/share?type=skill&tag=品牌与营销&q=清洗');
     expect(await screen.findByText('没有符合条件的资源。')).toBeTruthy();
-    expect(calls).toContain('GET /resources?type=skill&tag=数据处理&q=清洗');
+    expect(calls).toContain('GET /resources?type=skill&tag=品牌与营销&q=清洗');
     expect(screen.getByRole('link', { name: '上传分享' }).getAttribute('href')).toBe('/v4/share/new?type=skill');
     cleanup();
     open();
     expect((await screen.findByRole('link', { name: '上传第一个' })).getAttribute('href')).toBe('/v4/share/new');
     expect(screen.getByRole('link', { name: '上传分享' }).getAttribute('href')).toBe('/v4/share/new');
+  });
+
+  test('用途只显示有内容的，跟着 Prompt / Skill 走；正选着的一直在（常浩 2026-12-25，#176）', async () => {
+    const shown = () => within(screen.getByRole('group', { name: '用途标签' })).getAllByRole('button').map(b => b.textContent);
+    store = [make()];
+    open();
+    await waitFor(() => expect(shown()).toEqual(['全部用途', '写作与表达', '编程与开发']));
+    fireEvent.click(screen.getByRole('button', { name: 'Skill' }));
+    await waitFor(() => expect(shown()).toEqual(['全部用途', '编程与开发']));
+    cleanup();
+    open('/v4/share?tag=品牌与营销');
+    await waitFor(() => expect(shown()).toEqual(['全部用途', '写作与表达', '编程与开发', '品牌与营销']));
   });
 
   test('搜索提交进请求，清空按钮取消搜索', async () => {
@@ -70,7 +82,7 @@ describe('分享页', () => {
   });
 
   test('卡片：Prompt 带引号文摘、Skill 工具铭牌、不显示上传人、只留 AI 标签与一体取用计数', async () => {
-    store = [make({ fillable: true, useCount: 7, paint: 'violet' }), make({ id: 'r2', type: 'skill', title: '数据清洗包', summary: '丢进表格自动清洗', example: '', tags: ['数据处理'], useCount: 5, packageName: 'clean-v2.zip', packageSize: 20480 })];
+    store = [make({ fillable: true, useCount: 7, paint: 'violet' }), make({ id: 'r2', type: 'skill', title: '数据清洗包', summary: '丢进表格自动清洗', example: '', tags: ['品牌与营销'], useCount: 5, packageName: 'clean-v2.zip', packageSize: 20480 })];
     open();
     const [prompt, skill] = await screen.findAllByRole('article');
     expect(within(prompt).getByRole('link', { name: '周报助手' }).getAttribute('href')).toBe('/v4/share/r1');
@@ -86,7 +98,7 @@ describe('分享页', () => {
     expect(skill.textContent).toContain('clean-v2.zip');
     expect(skill.textContent).toContain('20 KB');
     expect(skill.textContent).toContain('丢进表格自动清洗');
-    expect(skill.textContent).toContain('数据处理');
+    expect(skill.textContent).toContain('品牌与营销');
     expect(skill.textContent).not.toContain('林夏');
 
     fireEvent.click(within(prompt).getByRole('button', { name: '收藏「周报助手」' }));
@@ -139,7 +151,7 @@ describe('瀑布流卡片（issue #140）', () => {
   test('加载更多接在同一片后面，已经在页面上的卡片不重建', async () => {
     const all = [make(), make({ id: 'r2', title: '第二个', publishedAt: '2026-11-21T01:00:00Z' })];
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-      if (!input.includes('/resources')) return new Response(JSON.stringify({ tags: [], me: null }));
+      if (!input.includes('/resources')) return new Response(JSON.stringify({ tags: [], used: { prompt: [], skill: [] }, me: null }));
       return new Response(JSON.stringify({ resources: input.includes('offset') ? all.slice(1) : all.slice(0, 1), total: 2 }));
     }));
     open();

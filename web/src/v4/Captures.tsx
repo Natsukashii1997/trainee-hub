@@ -96,7 +96,7 @@ function Decide({ capture: c, onDone, onClose }: { capture: Capture; onDone: () 
             {id => <textarea id={id} className="v4-input" rows={8} maxLength={faq ? 20000 : 50000} value={content} onChange={e => setContent(e.target.value)} />}
           </Field>
           {shareable && (
-            <Field label="效果样例" hint="上架必须有，别人先看效果再决定用不用">
+            <Field label="效果样例" hint="上架必填">
               {id => <textarea id={id} className="v4-input" rows={5} maxLength={20000} value={exampleOutput} onChange={e => setExample(e.target.value)} />}
             </Field>
           )}

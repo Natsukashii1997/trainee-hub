@@ -66,17 +66,17 @@ class PageBoundary extends Component<{ children: ReactNode }, { error: Error | n
     );
   }
 }
-/** 套在独立页面（如登录）外面：错误边界 + 按需加载的等待态 */
+/** 套在单个页面外面：错误边界 + 按需加载的等待态 */
 export function PageFrame({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   return <PageBoundary key={pathname}><Suspense fallback={<main className="main" aria-busy="true" />}>{children}</Suspense></PageBoundary>;
 }
 
-/** 登录后的外壳：没登录（或非演示模式）转去登录页；连不上后端时说明怎么启动 */
+/** 老版页面的外壳：没登录（或非演示模式）转去首页；连不上后端时说明怎么启动 */
 export function AppLayout() {
   const { status } = useSession();
   if (status === 'loading') return <div className="app" aria-busy="true" />;
-  if (status === 'anon' || status === 'closed') return <Navigate to="/login" replace />;
+  if (status === 'anon' || status === 'closed') return <Navigate to="/v4" replace />;
   if (status === 'offline') {
     return (
       <div className="app" style={{ gridTemplateColumns: '1fr' }}>

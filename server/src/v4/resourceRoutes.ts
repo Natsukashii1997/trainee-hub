@@ -3,10 +3,11 @@ import type http from 'node:http';
 import { finished } from 'node:stream/promises';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
+import { MAX_BATCH } from './ai.ts';
 import { imageHeaders, parseImage } from './exampleImage.ts';
 import { githubUrlOf } from './github.ts';
 import {
-  addVersion, ApiError, changeStatus, createResource, downloadPackage, editResource, getExampleImage, getResource, getVersion, helpedThisWeek, listAuthored, listCommon, listMine, listPublished,
+  addVersion, ApiError, changeStatus, createPrompts, createResource, downloadPackage, editResource, getExampleImage, getResource, getVersion, helpedThisWeek, listAuthored, listCommon, listMine, listPublished,
   listUnpublished, PAINTS, removeHelp, type ResourceInput, setFavorite, setHelp, useResource, type VersionInput,
 } from './resources.ts';
 import { offsetOf, wordsOf } from './paging.ts';
@@ -74,6 +75,21 @@ function versionInput(body: Body): VersionInput {
   };
 }
 
+/** 批量上传：每条是标题、介绍、标签、底色、正文；tagsAt 是 AI 归类时的第几条；正文里的空是 AI 标的，另带 aiTaskId */
+function promptInput(raw: unknown, no: number, tagsTaskId: string): { info: ResourceInput; version: VersionInput } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(`第 ${no} 条要是 JSON 对象`);
+  const body = raw as Body;
+  try {
+    const { tagsAt } = body;
+    if (tagsAt !== undefined && !(Number.isInteger(tagsAt) && (tagsAt as number) >= 0 && (tagsAt as number) < MAX_BATCH)) throw bad('AI 归类的序号不对');
+    const version = versionInput({ content: body.content, aiTaskId: body.aiTaskId });
+    if (!version.content.trim()) throw bad('正文不能为空');
+    return { info: { ...resourceInput(body), ...(tagsAt === undefined ? { tagsTaskId: '' } : { tagsTaskId, tagsAt: tagsAt as number }) }, version };
+  } catch (e) {
+    throw e instanceof ApiError ? new ApiError(e.status, `第 ${no} 条：${e.message}`) : e;
+  }
+}
+
 /** 带文件包的请求（新建、发版本）最大 19 MB（10 MB 的 ZIP 加 3 MB 的截图，转 base64 约 17.4 MB；deploy/Caddyfile 的上限要比它大），其余 256 KB */
 async function bodyOf(req: http.IncomingMessage, big = false): Promise<Body> {
   const body = await readJson(req, big ? 19 * 1024 * 1024 : 256 * 1024);
@@ -110,6 +126,7 @@ function leaving(res: http.ServerResponse): AbortSignal {
 const ID = '([0-9a-f-]{36})';
 const ROUTES: [string, RegExp][] = [
   ['list', /^\/api\/v4\/resources$/],
+  ['batch', /^\/api\/v4\/resources\/batch$/],
   ['mine', /^\/api\/v4\/resources\/mine$/],
   ['latest', /^\/api\/v4\/home\/latest$/],
   ['authored', /^\/api\/v4\/me\/authored$/],
@@ -147,7 +164,7 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
     if (!methods.includes(method)) throw new ApiError(405, `只支持 ${methods.join('、')}`);
   };
   // 带文件包的请求（新建、发版本）、下载先占名额，满了回 503；截图满了排队等
-  const upload = method === 'POST' && (name === 'list' || (name === 'action' && match[2] === 'versions'));
+  const upload = method === 'POST' && (name === 'list' || name === 'batch' || (name === 'action' && match[2] === 'versions'));
   const release = upload ? takeUploadSlot(member.id)
     : name === 'action' && match[2] === 'download' ? takeSendSlot(member.id)
     : name === 'image' ? await waitImageSlot(member.id, leaving(res))
@@ -169,6 +186,14 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
         allow('GET');
         send(res, 200, await listPublished(pool, member, await listFilter(pool, url, 50)));
         break;
+      case 'batch': {
+        allow('POST');
+        const body = await bodyOf(req, true);
+        if (!Array.isArray(body.items) || !body.items.length || body.items.length > MAX_BATCH) throw bad(`一次要有 1 到 ${MAX_BATCH} 条`);
+        const task = text(body, 'tagsTaskId', 'AI 归类的编号', 36, false);
+        send(res, 201, { ids: await createPrompts(pool, member, body.items.map((x, i) => promptInput(x, i + 1, task))) });
+        break;
+      }
       case 'mine':
         allow('GET');
         send(res, 200, { resources: await listMine(pool, member), helped: await helpedThisWeek(pool, member) });

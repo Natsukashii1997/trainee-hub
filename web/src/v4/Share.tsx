@@ -2,7 +2,7 @@
 // 条件都在地址里，能分享、能后退；工具栏自带「我的收藏」筛选与「+ 上传分享」主入口。
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fetchResources, fetchTags, type ResourcePage, type ResourceSummary } from './api';
+import { fetchResources, fetchTagUse, type ResourcePage, type ResourceSummary, type ResourceType } from './api';
 import { paintsOf } from './cover';
 import { Masonry } from './Masonry';
 import { Empty, Loaded, More } from './parts';
@@ -21,7 +21,10 @@ export default function Share() {
   const q = params.get('q') ?? '';
   const onlyFav = params.get('fav') === '1';
   const load = usePages<ResourceSummary, ResourcePage>(offset => fetchResources({ type, tag, q, fav: onlyFav ? '1' : '' }, offset), [type, tag, q, onlyFav ? '1' : '']);
-  const tags = useLoad(fetchTags, []).data ?? (tag ? [tag] : []);
+  // 只显示有内容的用途，跟着上面选的 Prompt / Skill 走；正选着的一直在
+  const all = useLoad(fetchTagUse, []).data;
+  const inUse = all ? all.used[type as ResourceType] ?? [...all.used.prompt, ...all.used.skill] : [];
+  const tags = all ? all.tags.filter(t => t === tag || inUse.includes(t)) : tag ? [tag] : [];
 
   const set = (key: string, value: string) => setParams(old => {
     const next = new URLSearchParams(old);

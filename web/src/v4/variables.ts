@@ -66,3 +66,18 @@ export function applyIdeas(content: string, ideas: VariableIdea[]): string {
     return out;
   }).join('');
 }
+
+/** 上传时 AI 一次给出的：标题、介绍、标签、占位的名字（at 是从正文第几个字开始）。Skill 只有标签 */
+export interface Idea { title?: string; summary?: string; tags: string[]; blanks?: { at: number; text: string; name: string; multiline: boolean }[] }
+/** 标过空的正文：before 是原来的，after 是标好的；notes 说明每一处改了什么 */
+export interface Marked { before: string; after: string; notes: string[]; taskId: string }
+
+/** 把占位换成变量，别的字不动。shift：正文前面去掉了几个字；没有可换的、换完太长的返回 null */
+export function markBlanks(content: string, idea: Idea, taskId: string, max: number, shift = 0): Marked | null {
+  const blanks = (idea.blanks ?? []).filter(b => b.at >= shift && content.startsWith(b.text, b.at - shift)).sort((a, b) => a.at - b.at);
+  const after = blanks.reduceRight((all, b) => `${all.slice(0, b.at - shift)}{{${b.name}${b.multiline ? ' | textarea' : ''}}}${all.slice(b.at - shift + b.text.length)}`, content);
+  return blanks.length && after.length <= max ? { before: content, after, notes: blanks.map(b => `「${b.text}」换成 ${b.name}`), taskId } : null;
+}
+
+/** 卡片上只看名字：{{名称 | textarea}} 显示成 {{名称}} */
+export const shortVars = (content: string) => content.replace(VARIABLE, (_, name: string, options?: string) => `{{${read(name, options).name}}}`);

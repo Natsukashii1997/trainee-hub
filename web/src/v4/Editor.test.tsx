@@ -22,7 +22,7 @@ beforeEach(() => {
     const method = init.method ?? 'GET';
     if (method !== 'GET') sent.push({ method, path, body: JSON.parse(String(init.body ?? '{}')) });
     const body = path === '/me' ? { me: { id: 'm1', name: '林夏', avatarUrl: null, isAdmin: false } }
-      : path === '/tags' ? { tags: ['写作与表达', '调研与分析', '数据处理', '产品与设计'] }
+      : path === '/tags' ? { tags: ['写作与表达', '调研与分析', '品牌与营销', '产品与设计'] }
         : path.endsWith('/versions') ? { version: { no: 3 } } : { resource };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   });
@@ -61,7 +61,7 @@ describe('改信息', () => {
     open(<EditInfo />);
     await screen.findByRole('heading', { name: '改信息' });
     fireEvent.click(await screen.findByRole('button', { name: '调研与分析' }));
-    fireEvent.click(screen.getByRole('button', { name: '数据处理' }));
+    fireEvent.click(screen.getByRole('button', { name: '品牌与营销' }));
     expect((screen.getByRole('button', { name: '产品与设计' }) as HTMLButtonElement).disabled).toBe(true);
     type(/^标题/, '  ');
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
@@ -84,6 +84,7 @@ test('发新版本：从现在的正文改起，写上更新说明', async () =>
   open(<NewVersion />);
   expect(await screen.findByRole('heading', { name: '发新版本' })).toBeTruthy();
   expect(screen.getByText('周报助手')).toBeTruthy();
+  expect(screen.getByText(/保存后全员拿到的就是新版本，旧版本会保留。$/)).toBeTruthy(); // 提醒后果的话要留着（#176）
   expect(value(/^Prompt 正文/)).toBe('写周报：{{本周}}');
   type(/^Prompt 正文/, '写周报：{{本周}}，分三点');
   type(/^更新说明/, '改成三点');

@@ -23,7 +23,7 @@ export default function Qa() {
         beside={<Segmented label="筛选" options={FILTERS} value={FILTERS.find(([v]) => v === filter)?.[0] ?? ''} onChange={v => go({ q, filter: v })} />}
         actions={<SearchBox label="搜索问题和答案" placeholder="搜索问题和答案" value={q} onSearch={v => go({ q: v, filter })} />}
         sub={<>
-          <p className="v4-hint">大家问过、答过的问题，点开看答案。</p>
+          <span />
           {load.data && <p className="v4-count">共 {load.data.total} 条</p>}
         </>}
       />

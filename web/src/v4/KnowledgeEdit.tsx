@@ -37,7 +37,7 @@ function Feed() {
         back={<Back to="/v4/knowledge">返回知识库</Back>}
         title="更新记录"
         actions={<Link className="v4-btn-s" to="/v4/knowledge/new">自己写一页</Link>}
-        sub={<p className="v4-hint">每晚 22 点扫一遍飞书知识库，有新增、改动、删除就由 AI 更新页面并发布，不用确认；改得不对可以在「最近变动」里退回。</p>}
+        sub={<span />}
       />
       <Band panels>
         <Loaded load={load}>
@@ -117,7 +117,6 @@ function Progress({ auto, reload }: { auto: WikiAuto; reload: () => Promise<void
       </div>
       <p>{progressText(auto)}</p>
       {auto.stuck.map(p => <p key={p.id} className="v4-hint">自查没做成：<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link>（{p.note}），这一页再有变化或到了下次核对的时间会重查。</p>)}
-      <p className="v4-hint">AI 每周拿飞书原文把每一页核对一遍，对不上的按原文改，有人改过的页面不盖；顺带合并重复的、修好断掉的链接、拆开太长的。机器人写进来的问答也会自动整理进来。</p>
       {auto.log.length > 0 && (
         <>
           <h3 className="v4-h3">最近变动</h3>

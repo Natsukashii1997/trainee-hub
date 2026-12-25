@@ -27,6 +27,7 @@ const make = (over: Partial<ResourceDetail> = {}): ResourceDetail => ({
   versions: [{ no: 1, changelog: '', createdAt: '2026-12-20T02:00:00Z' }], unpublished: null, ...over,
 });
 
+const TAGS = ['写作与表达', '调研与分析', '品牌与营销', '产品与设计', '编程与开发'];
 function backend({ method, path, body }: Call): Reply {
   const [route, query = ''] = path.split('?');
   if (route === '/auth/options') return { body: { feishu: false, demo: [{ key: 'lin', name: '林夏', isAdmin: false }, { key: 'zhou', name: '周颖', isAdmin: true }] } };
@@ -41,7 +42,7 @@ function backend({ method, path, body }: Call): Reply {
     return { body: { resources: hit.slice(from, from + 50), total: hit.length, favorites: hit.filter(r => r.favorited).length } };
   }
   if (route === '/ai/tasks') return { status: 503, body: { error: 'AI 助手不在线。可以先自己填' } };
-  if (route === '/tags') return { body: { tags: ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发'] } };
+  if (route === '/tags') return { body: { tags: TAGS, used: { prompt: TAGS, skill: TAGS } } };
   if (route === '/admin/tags') return { body: { tags: [] } };
   if (route === '/resources') {
     const made = make({ ...(body as object), id: 'r9', status: 'draft', publishedAt: null, isOwner: true, canManage: true });
@@ -97,7 +98,7 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const sent = (method: string, path: string) => calls.filter(c => c.method === method && c.path === path);
 
-/** 右上角（顶栏）里的东西；页面标题、下拉菜单里的「上传资源」不算 */
+/** 右上角（顶栏）里的东西；页面标题不算 */
 const corner = () => within(screen.getByRole('banner'));
 
 describe('登录', () => {
@@ -157,8 +158,8 @@ describe('登录', () => {
     };
     goes(() => fireEvent.click(screen.getByRole('link', { name: '发现' })), '/v4/discover');
     goes(() => fireEvent.click(screen.getByRole('link', { name: '逛逛分享' })), '/v4/share');
-    fireEvent.mouseEnter(screen.getByRole('link', { name: '分享' }));
-    goes(() => fireEvent.click(screen.getByRole('menuitem', { name: /上传资源/ })), '/v4/share/new');
+    goes(() => fireEvent.click(screen.getByRole('link', { name: '分享' })), '/v4/share');
+    goes(() => fireEvent.click(screen.getByRole('link', { name: '上传一个' })), '/v4/share/new');
     const input = screen.getByLabelText('搜索 Prompt、Skill 或知识');
     fireEvent.change(input, { target: { value: '周报' } });
     goes(() => fireEvent.submit(input.closest('form')!), `/v4/search?q=${encodeURIComponent('周报')}`);
@@ -183,13 +184,13 @@ describe('登录', () => {
     expect(same.textContent).toBe('林林夏');
   });
 
-  test('所有页面右上角都没有「上传分享」（常浩 2026-12-23）；上传从「分享」下拉菜单进', async () => {
+  test('所有页面右上角都没有「上传分享」（常浩 2026-12-23）；上传从分享页的按钮进，在分享里时顶栏「分享」是当前栏', async () => {
     for (const path of ['/v4', '/v4/share', '/v4/discover/github', '/v4/knowledge', '/v4/me']) {
       const view = open(path);
       await screen.findByRole('button', { name: '账号：林夏' });
       expect(corner().queryByRole('link', { name: /^上传分享/ }), path).toBeNull();
-      fireEvent.mouseEnter(corner().getByRole('link', { name: '分享' }));
-      expect(corner().getByRole('menuitem', { name: /上传资源/ }).getAttribute('href')).toBe('/v4/share/new');
+      expect(corner().getByRole('link', { name: '分享' }).getAttribute('aria-current'), path).toBe(path === '/v4/share' ? 'true' : null);
+      if (path === '/v4/share') expect(screen.getByRole('link', { name: '上传分享' }).getAttribute('href')).toBe('/v4/share/new');
       view.unmount();
     }
   });
@@ -268,11 +269,11 @@ describe('分享列表', () => {
     await screen.findByRole('link', { name: '周报助手' });
     click('Skill');
     expect(await screen.findByText('没有符合条件的资源。')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: '数据处理' }));
+    fireEvent.click(await screen.findByRole('button', { name: '品牌与营销' }));
     type('搜索资源', ' 周报 ');
     fireEvent.submit(screen.getByRole('search'));
-    await waitFor(() => expect(decodeURIComponent(calls.at(-1)!.path)).toBe('/resources?type=skill&tag=数据处理&q=周报'));
-    expect(decodeURIComponent(where()!)).toBe('/v4/share?type=skill&tag=数据处理&q=周报');
+    await waitFor(() => expect(decodeURIComponent(calls.at(-1)!.path)).toBe('/resources?type=skill&tag=品牌与营销&q=周报'));
+    expect(decodeURIComponent(where()!)).toBe('/v4/share?type=skill&tag=品牌与营销&q=周报');
     fireEvent.click(await screen.findByRole('button', { name: '清空条件' }));
     expect(await screen.findByRole('link', { name: '周报助手' })).toBeTruthy();
   });
@@ -396,7 +397,7 @@ describe('上传', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     type(/^标题/, '周报');
     type(/^一句话介绍/, '写周报');
-    click('数据处理');
+    click('品牌与营销');
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
     expect(sent('POST', '/resources')[0].body.package).toEqual({ name: '周报.zip', data: btoa('PK-test') });
@@ -406,7 +407,7 @@ describe('上传', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'GitHub 地址' }));
     type('GitHub 仓库地址', 'https://github.com/vercel-labs/agent-skills');
     expect(await screen.findByText('vercel-labs/agent-skills', { selector: 'code' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /点击直达 GitHub 下载/ }).getAttribute('href')).toBe('https://github.com/vercel-labs/agent-skills');
+    expect(screen.getByRole('link', { name: /在 GitHub 打开/ }).getAttribute('href')).toBe('https://github.com/vercel-labs/agent-skills');
     // 标题跟着仓库名走，手改过就不动
     type('GitHub 仓库地址', 'https://github.com/obra/superpowers.git');
     expect((screen.getByLabelText(/^标题/) as HTMLInputElement).value).toBe('superpowers');
@@ -437,41 +438,125 @@ describe('用途标签由 AI 归类（issue #158）', () => {
   const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
 
   test('归好的标签自己选上，底色跟着走，发布时带上是哪次归的；点「重新识别」再问一次', async () => {
-    answers = { 做周报: ['数据处理', '写作与表达'] };
+    answers = { 做周报: ['品牌与营销', '写作与表达'] };
     open('/v4/share/new');
-    await screen.findByRole('button', { name: '数据处理' });
+    await screen.findByRole('button', { name: '品牌与营销' });
     type(/^Prompt 内容/, '做周报');
-    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
-    expect(pressed('数据处理')).toBe('true');
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect([pressed('品牌与营销'), pressed('写作与表达')]).toEqual(['true', 'true']);
     expect(pressed('色卡：冰川雾蓝')).toBe('true');
     click('重新识别');
     await waitFor(() => expect(asked).toEqual(['做周报', '做周报']));
-    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
     type(/^标题/, '周报');
     await waitFor(() => expect(asked).toHaveLength(3));
-    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
-    expect(sent('POST', '/resources')[0].body).toMatchObject({ tags: ['数据处理', '写作与表达'], tagsTaskId: 't2', paint: 'sky' });
+    expect(sent('POST', '/resources')[0].body).toMatchObject({ tags: ['品牌与营销', '写作与表达'], tagsTaskId: 't2', paint: 'sky' });
   });
 
   test('内容改了，旧内容迟到的结果不算；自己选了标签，AI 不再改，发布也不算 AI 归的', async () => {
     open('/v4/share/new');
-    await screen.findByRole('button', { name: '数据处理' });
+    await screen.findByRole('button', { name: '品牌与营销' });
     type(/^Prompt 内容/, '旧内容');
     await waitFor(() => expect(asked).toEqual(['旧内容']));
     type(/^Prompt 内容/, '新内容');
-    answers = { 旧内容: ['数据处理'], 新内容: ['产品与设计'] };
-    expect(await screen.findByText('AI 已自动归类：产品与设计')).toBeTruthy();
-    expect(pressed('数据处理')).toBe('false');
+    answers = { 旧内容: ['品牌与营销'], 新内容: ['产品与设计'] };
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect(pressed('产品与设计')).toBe('true');
+    expect(pressed('品牌与营销')).toBe('false');
     click('写作与表达');
-    expect(screen.getByText('已选标签：产品与设计、写作与表达')).toBeTruthy();
+    expect([pressed('产品与设计'), pressed('写作与表达')]).toEqual(['true', 'true']);
+    expect(screen.queryByText('AI 已归类')).toBeNull();
     type(/^标题/, '标题');
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
     expect(sent('POST', '/resources')[0].body.tagsTaskId).toBeUndefined();
     expect(asked).toHaveLength(2);
   });
+
+  test('Prompt：AI 一起写标题、介绍，占位换成空；自己写过的不动；AI 填的不会让它再问一遍（#176）', async () => {
+    const idea = (over: object) => ({ title: '近期 PR 分析', summary: '找出最慢的几个', tags: ['品牌与营销'], blanks: [], ...over });
+    const results: Record<string, object> = {
+      '看最近XX天的 PR': idea({ blanks: [{ at: 3, text: 'XX', name: '天数', multiline: false }] }), 换了一条: idea({ title: '另一条', summary: '另一句' }) };
+    const plain = override;
+    override = c => {
+      const id = c.path.match(/^\/ai\/tasks\/t(\d)$/)?.[1];
+      return id ? { body: { task: { id: `t${id}`, status: 'done', error: '', result: results[asked[Number(id)]] ?? idea({ title: '改过以后的' }), trace } } } : plain(c);
+    };
+    const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    open('/v4/share/new');
+    await screen.findByRole('button', { name: '品牌与营销' });
+    // 贴进来的前面有空行，位置照样对得上
+    type(/^Prompt 内容/, '\n看最近XX天的 PR');
+    await waitFor(() => expect(value(/^Prompt 内容/)).toBe('\n看最近{{天数}}天的 PR'));
+    expect([value(/^标题/), value(/^一句话介绍/)]).toEqual(['近期 PR 分析', '找出最慢的几个']);
+    click('还原');
+    expect(value(/^Prompt 内容/)).toBe('\n看最近XX天的 PR');
+    click('重新标上');
+    await new Promise(done => setTimeout(done, 1500));
+    expect(asked).toEqual(['看最近XX天的 PR']);
+    type(/^一句话介绍/, '我写的');
+    type(/^Prompt 内容/, '换了一条');
+    await waitFor(() => expect(value(/^标题/)).toBe('另一条'));
+    expect(value(/^一句话介绍/)).toBe('我写的');
+    type(/^Prompt 内容/, '');
+    await waitFor(() => expect(value(/^标题/)).toBe(''));
+    type(/^Prompt 内容/, '看最近XX天的 PR');
+    await waitFor(() => expect(value(/^Prompt 内容/)).toBe('看最近{{天数}}天的 PR'));
+    click('发布分享');
+    await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
+    const { body } = sent('POST', '/resources')[0];
+    expect(body).toMatchObject({ title: '近期 PR 分析', summary: '我写的', content: '看最近{{天数}}天的 PR' });
+    expect(body.aiTaskId).toMatch(/^t\d$/);
+  }, 15000);
+
+  test('Prompt：自己写的标题、介绍，AI 照抄一遍也不会变成它的；清空正文、切去 Skill 只清 AI 写的（#176）', async () => {
+    const given: { title: string; summary: string; type: string }[] = [];
+    const plain = override;
+    override = c => {
+      if (c.path === '/ai/tasks') given.push(c.body as (typeof given)[number]);
+      const id = c.path.match(/^\/ai\/tasks\/t(\d+)$/)?.[1];
+      if (!id) return plain(c);
+      const about = given[Number(id)];
+      return { body: { task: { id: `t${id}`, status: 'done', error: '', result: about.type === 'skill' ? { tags: [] } : { title: about.title || 'AI 起的', summary: about.summary || 'AI 写的', tags: ['品牌与营销'], blanks: [] }, trace } } };
+    };
+    const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    const both = () => [value(/^标题/), value(/^一句话介绍/)];
+    const settle = async (n: number) => { await waitFor(() => expect(given).toHaveLength(n), { timeout: 3000 }); await screen.findByText('AI 已归类'); };
+    open('/v4/share/new');
+    await screen.findByRole('button', { name: '品牌与营销' });
+    // 先写标题，再贴正文
+    type(/^标题/, '我的标题');
+    type(/^Prompt 内容/, '写周报');
+    await settle(1);
+    expect(both()).toEqual(['我的标题', 'AI 写的']);
+    // AI 写过之后再改
+    type(/^标题/, '又改了');
+    type(/^一句话介绍/, '我的介绍');
+    await settle(2);
+    await new Promise(done => setTimeout(done, 1500));
+    expect(both()).toEqual(['又改了', '我的介绍']);
+    expect(given.map(g => [g.title, g.summary])).toEqual([['我的标题', ''], ['又改了', '我的介绍']]);
+    // 介绍不想要就空着，改正文也不再填
+    type(/^一句话介绍/, '');
+    type(/^Prompt 内容/, '写月报');
+    await settle(3);
+    expect(both()).toEqual(['又改了', '']);
+    type(/^Prompt 内容/, '');
+    expect(value(/^标题/)).toBe('又改了');
+    // 标题删空了，AI 再起；切去 Skill 不带过去
+    type(/^标题/, '');
+    type(/^Prompt 内容/, '写季报');
+    await settle(4);
+    expect(value(/^标题/)).toBe('AI 起的');
+    click('Skill');
+    expect(value(/^标题/)).toBe('');
+    click('Prompt');
+    await waitFor(() => expect(value(/^标题/)).toBe('AI 起的'));
+    expect(given).toHaveLength(4);
+  }, 20000);
 });
 
 describe('放在 GitHub 上的 Skill（issue #158）', () => {
@@ -487,6 +572,9 @@ describe('放在 GitHub 上的 Skill（issue #158）', () => {
     await waitFor(() => expect(sent('POST', '/resources/r1/use')[0].body).toEqual({ method: 'github' }));
     expect(within(screen.getByRole('region', { name: 'GitHub 仓库' })).getByRole('link').getAttribute('href')).toBe(githubUrl);
     expect(screen.getByText(/用途标签由 AI 归类：Claude（claude-x）/)).toBeTruthy();
+    // 收在页面最底下，默认不展开
+    const trace = screen.getByText('AI 参与记录').closest('details')!;
+    expect([trace.open, trace.textContent!.includes('用途标签由 AI 归类'), trace.closest('article')!.lastElementChild === trace]).toEqual([false, true, true]);
   });
 
   test('发新版本：改的是地址，不要求 ZIP；地址不对当场说明', async () => {
@@ -707,7 +795,7 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
     fireEvent.click(await screen.findByRole('button', { name: '让 AI 起草使用说明' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Codex 没跑成：额度用尽');
     expect(sent('POST', '/ai/tasks')[0].body).toEqual({ feature: 'skill_info', skill, needs: ['pandas'], files: ['weekly/SKILL.md', 'weekly/run.py'] });
-    reply = done({ usage: '适合什么时候用：写周报', tags: ['数据处理'] });
+    reply = done({ usage: '适合什么时候用：写周报', tags: ['品牌与营销'] });
     click('让 AI 起草使用说明');
     fireEvent.click(await screen.findByRole('button', { name: '用这份' }));
     expect((screen.getByLabelText(/^使用说明/) as HTMLTextAreaElement).value).toBe('适合什么时候用：写周报');
@@ -894,36 +982,40 @@ describe('翻页、标签管理、GitHub 项目（issue #123）', () => {
     const retry = await screen.findByRole('button', { name: '标签没取到，重试' });
     override = () => undefined;
     fireEvent.click(retry);
-    expect(await screen.findByRole('button', { name: '数据处理' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '品牌与营销' })).toBeTruthy();
   });
 
   test('标签管理：新增、改名、排序；在用的要选并入哪个才能删', async () => {
     me = ZHOU;
-    let rows: TagRow[] = [{ name: '写作', used: 2 }, { name: '数据', used: 0 }];
+    let rows: TagRow[] = [{ name: '写作', about: '写文章', used: 2 }, { name: '数据', about: '算数', used: 0 }];
     override = c => {
       if (c.path === '/admin/usage') return { body: { members: 1, weeks: [] } };
       if (c.path === '/admin/agent-keys') return { body: { keys: [] } };
       if (!c.path.startsWith('/admin/tags')) return undefined;
-      if (c.path.endsWith('/rename')) rows = rows.map(r => (r.name === c.body.from ? { ...r, name: String(c.body.to) } : r));
+      if (c.path.endsWith('/rename')) rows = rows.map(r => (r.name === c.body.from ? { ...r, name: String(c.body.to), about: String(c.body.about) } : r));
       else if (c.path.endsWith('/remove')) rows = rows.filter(r => r.name !== c.body.name);
       else if (c.path.endsWith('/order')) rows = (c.body.names as string[]).map(n => rows.find(r => r.name === n)!);
-      else if (c.method === 'POST') rows = [...rows, { name: String(c.body.name), used: 0 }];
+      else if (c.method === 'POST') rows = [...rows, { name: String(c.body.name), about: '', used: 0 }];
       return { body: { tags: rows } };
     };
     open('/v4/admin');
-    await screen.findByRole('button', { name: '改名「写作」' });
+    await screen.findByRole('button', { name: '修改「写作」' });
     expect((screen.getByRole('button', { name: '上移「写作」' }) as HTMLButtonElement).disabled).toBe(true);
     type('新标签', ' 留学 ');
     click('新增标签');
-    await screen.findByRole('button', { name: '改名「留学」' });
+    await screen.findByRole('button', { name: '修改「留学」' });
     expect((screen.getByLabelText('新标签') as HTMLInputElement).value).toBe('');
     click('上移「留学」');
     await waitFor(() => expect(sent('POST', '/admin/tags/order').at(-1)?.body).toEqual({ names: ['写作', '留学', '数据'] }));
-    await waitFor(() => expect((screen.getByRole('button', { name: '改名「写作」' }).closest('table')!.textContent)).toMatch(/写作.*留学.*数据/));
-    click('改名「数据」');
-    type('新的标签名', '表格');
+    await waitFor(() => expect((screen.getByRole('button', { name: '修改「写作」' }).closest('table')!.textContent)).toMatch(/写作.*留学.*数据/));
+    click('修改「数据」');
+    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/这一类放什么/) as HTMLTextAreaElement).value).toBe('算数');
+    type(/这一类放什么/, ' 整理表格 ');
+    type('标签名', '表格');
     click('保存');
-    await screen.findByRole('button', { name: '改名「表格」' });
+    await waitFor(() => expect(sent('POST', '/admin/tags/rename').at(-1)?.body).toEqual({ from: '数据', to: '表格', about: '整理表格' }));
+    await screen.findByRole('button', { name: '修改「表格」' });
 
     click('删除「写作」');
     expect((screen.getByRole('button', { name: '确认删除' }) as HTMLButtonElement).disabled).toBe(true);
@@ -972,6 +1064,10 @@ describe('知识库', () => {
     await waitFor(() => expect(asked()).toBe('/knowledge?q=目标&topic=方法'));
     expect(screen.queryByRole('link', { name: '更新记录' })).toBeNull();
     expect(screen.queryByRole('button', { name: '草稿' })).toBeNull();
+    cleanup();
+    me = ZHOU;
+    open('/v4/knowledge?status=draft');
+    expect(await screen.findByText('草稿只有管理者看得到。')).toBeTruthy(); // 说明谁看得到的话要留着（#176）
   });
 
   test('页面：标题互链、列表照样显示；没有的页只留文字；夹带的标签和脚本链接不生效', async () => {
@@ -986,6 +1082,19 @@ describe('知识库', () => {
     expect(within(screen.getByRole('region', { name: '最近变化' })).getByText('2026.12.20 周日 价格从 2000 元改成 1000 元')).toBeTruthy();
     expect(screen.getByRole('link', { name: '公开文章' }).getAttribute('href')).toBe('https://example.com/a');
     expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
+  });
+
+  test('AI 整理的页面：署名收在页面最底下，默认不展开；不是 AI 整理的不出现（#176）', async () => {
+    let ai: KnowledgePage['ai'] = { executor: 'claude', wanted: 'claude', model: 'claude-x', handover: '', at };
+    wiki(c => (c.path === '/knowledge/pages/p1' ? { body: { page: { ...page, ai } } } : undefined));
+    open('/v4/knowledge/p1');
+    const trace = (await screen.findByText('AI 参与记录')).closest('details')!;
+    expect([trace.open, /由 AI 整理：Claude（claude-x）.*自动发布/.test(trace.textContent!), trace.closest('article')!.lastElementChild === trace]).toEqual([false, true, true]);
+    cleanup();
+    ai = null;
+    open('/v4/knowledge/p1');
+    await screen.findByRole('link', { name: '给材料' });
+    expect(screen.queryByText('AI 参与记录')).toBeNull();
   });
 
   const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, failed: 0, stuck: [], restUntil: null, problem: '', log: [], ...over });
@@ -1049,7 +1158,7 @@ describe('知识库', () => {
     });
     open('/v4/knowledge/updates');
     expect(await screen.findByText('AI 助手不在线，恢复后会接着做：2 页等着自查。1 段内容没整理成，在下面点「再试一次」。')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toContain('返回的内容不合格式');
+    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toMatch(/返回的内容不合格式）.*下次核对的时间会重查。$/);
     expect(screen.getByText(/^AI · .* · 补了一条$/)).toBeTruthy();
     expect(screen.getByText(/并进「怎样提问」/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '退回「如何提问」的上一版' })).toBeNull();

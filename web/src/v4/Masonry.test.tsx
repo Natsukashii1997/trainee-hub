@@ -25,6 +25,8 @@ describe('封面', () => {
   test('有样例放样例，没有放介绍；去掉 Markdown 记号，截断的加省略号', () => {
     expect(coverText({ example: '## 目标\n**30 秒内** 用 `SQL` 查完', excerpt: '正文', summary: '介绍' })).toBe('目标\n30 秒内 用 SQL 查完');
     expect(coverText({ example: ' \n', excerpt: '正文开头', summary: '介绍' })).toBe('正文开头');
+    // 空行里夹着制表符的也合成一个空行
+    expect(coverText({ example: '', excerpt: '第一段\n\n\t\n第二段\n第三行', summary: '' })).toBe('第一段\n\n第二段\n第三行');
     expect(coverText({ example: '', excerpt: '', summary: '介绍' })).toBe('介绍');
     expect(coverText({ example: '字'.repeat(200), excerpt: '', summary: '' })).toBe(`${'字'.repeat(200)}…`);
   });

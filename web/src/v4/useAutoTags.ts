@@ -1,7 +1,8 @@
-// 上传页的用途标签自动归类（PRD v4.0 第 4.2、11 节，issue #158）：内容停下来就排一个 AI 任务，由 Mac 上的 AI 助手做。
+// 上传页的用途标签自动归类，Prompt 还一起给标题、介绍、要填的空（PRD v4.0 第 4.2、11 节，issue #158、#176）：内容停下来就排一个 AI 任务，由 Mac 上的 AI 助手做。
 // 内容又改了，迟到的旧结果丢掉；做不了就说原因，让人自己选，不拿关键词冒充。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type AiTrace, fetchAiTask, messageOf, startAi, V4Error } from './api';
+import type { Idea } from './variables';
 
 /** 停笔这么久才去问 */
 const PAUSE_MS = 1200;
@@ -9,29 +10,29 @@ const POLL_MS = 1000;
 /** 这么久没结果就不等了，让人自己选 */
 const GIVE_UP_MS = 60_000;
 
-export interface AutoTags { taskId: string; tags: string[]; trace: AiTrace }
+export interface AutoTags { taskId: string; tags: string[]; idea: Idea; trace: AiTrace }
 type State = { phase: 'idle' | 'scanning' | 'done' | 'failed'; problem: string; result: AutoTags | null };
 const IDLE: State = { phase: 'idle', problem: '', result: null };
 
 /**
  * signature：要归类的内容的特征，变了就重新归；空字符串是还没有内容。off：人自己选过了，不再自动归。
- * onTags：归好了、或内容清空了（空数组）时告诉表单
+ * onIdea：归好了、或内容清空了（null）时告诉表单
  */
-export function useAutoTags({ signature, off, input, onTags }: {
-  signature: string; off: boolean; input: () => Promise<Record<string, unknown>>; onTags: (tags: string[]) => void;
+export function useAutoTags({ signature, off, input, onIdea }: {
+  signature: string; off: boolean; input: () => Promise<Record<string, unknown>>; onIdea: (idea: Idea | null, taskId: string) => void;
 }) {
   const [state, setState] = useState<State>(IDLE);
   const [attempt, setAttempt] = useState(0);
   /** 归过的内容改回来时直接用，不重复问 */
   const known = useRef(new Map<string, AutoTags>());
-  const latest = useRef({ input, onTags });
-  latest.current = { input, onTags };
+  const latest = useRef({ input, onIdea });
+  latest.current = { input, onIdea };
 
   useEffect(() => {
     if (off) return;
     if (!signature) {
       setState(IDLE);
-      latest.current.onTags([]);
+      latest.current.onIdea(null, '');
       return;
     }
     let alive = true;
@@ -39,7 +40,7 @@ export function useAutoTags({ signature, off, input, onTags }: {
     const finish = (result: AutoTags) => {
       known.current.set(signature, result);
       setState({ phase: 'done', problem: '', result });
-      latest.current.onTags(result.tags);
+      latest.current.onIdea(result.idea, result.taskId);
     };
     const fail = (problem: string) => setState(s => ({ ...s, phase: 'failed', problem }));
     const before = known.current.get(signature);
@@ -53,7 +54,7 @@ export function useAutoTags({ signature, off, input, onTags }: {
       try {
         const task = await fetchAiTask(id);
         if (!alive) return;
-        if (task.status === 'done') return finish({ taskId: id, tags: (task.result as { tags: string[] }).tags, trace: task.trace });
+        if (task.status === 'done') return finish({ taskId: id, tags: (task.result as Idea).tags, idea: task.result as Idea, trace: task.trace });
         if (task.status === 'failed') return fail(task.error);
       } catch (e) {
         if (!alive) return;

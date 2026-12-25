@@ -1,81 +1,9 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Sheet, type Crumb } from '../components/Layout';
-import { Avatar, CardHead, Empty, Icon, Mark, MetaPill, PageHead, StatusPill, Tile, useSession, type Domain, type IconName } from '../components/ui';
+import { CardHead, Empty, Icon, MetaPill, PageHead, StatusPill, Tile, type Domain, type IconName } from '../components/ui';
 import * as api from '../data/api';
 
-/* 杂项：演示登录页（页面清单 G4）、还没做的页面占位、二期 / 三期占位页。 */
-
-// =====================================================================
-// 演示登录（G4）：演示模式下选一个示例身份进入；非演示模式显示「未开放」（PRD 2.2）
-// =====================================================================
-const roleText = (i: { role: string; isAdmin: boolean }) => (i.role === 'trainee' ? '示例管培生' : i.isAdmin ? '示例带教 · 有管理权限' : '示例带教');
-
-export function Login() {
-  const nav = useNavigate();
-  const { status, actor, identities, switchTo } = useSession();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState('');
-  const enter = (id: string) => {
-    setBusy(id); setErr('');
-    switchTo(id).then(() => nav('/'), (e: Error) => { setErr(e.message); setBusy(null); });
-  };
-  return (
-    <div className="login lg-wrap">
-      <style>{CSS}</style>
-      <div className="lg-glow a" aria-hidden="true" /><div className="lg-glow b" aria-hidden="true" /><div className="lg-glow c" aria-hidden="true" />
-      <div className="lg-shell">
-        <section className="lg-brand" aria-label="管培生工作台">
-          <div className="lg-mark"><Mark /><div><b>管培生工作台</b><small>TRAINEE HUB</small></div></div>
-          <h2>在真实项目里做事，<em>每一步都有反馈</em></h2>
-          <ul>
-            <li><Tile icon="flag" domain="acc" /><span><b>项目实践</b>关键节点、成果版本和评审，下一步行动不漏</span></li>
-            <li><Tile icon="grow" domain="grow" /><span><b>培养成长</b>我的路径、能力证据和成长档案，点回来源</span></li>
-            <li><Tile icon="spark" domain="ai" /><span><b>知识与工具</b>资料、案例和 AI 资产，按问题复用</span></li>
-          </ul>
-          <div className="lg-foot"><Icon name="lock" size={13} />演示模式只在本机运行，只用虚构的示例数据</div>
-        </section>
-        <section className="lg-card" aria-label="登录">
-          {status === 'loading' && <div className="lg-wait" aria-busy="true">正在连接后端…</div>}
-          {(status === 'anon' || status === 'in') && (
-            <>
-              <span className="lg-fs"><Icon name="user" size={20} /></span>
-              <h1>选一个示例身份进入</h1>
-              <p>现在是演示模式：飞书登录还没接入，用下面的示例身份体验。进入后可以在顶栏「演示身份」里随时切换。</p>
-              <div className="lg-ids" role="list">
-                {identities.map(i => (
-                  <button key={i.id} type="button" role="listitem" className={actor?.id === i.id ? 'lg-id on' : 'lg-id'} disabled={busy !== null} onClick={() => enter(i.id)}>
-                    <Avatar name={i.name} size="md" />
-                    <span className="lg-id-t"><b>{i.name}</b><small>{roleText(i)}</small></span>
-                    {actor?.id === i.id ? <StatusPill tone="plain">当前</StatusPill> : <Icon name="right" />}
-                  </button>
-                ))}
-              </div>
-              {err && <p className="lg-err" role="alert">{err}</p>}
-              <div className="lg-note"><Icon name="lock" size={13} />示例身份由后端初始化脚本生成；重置数据用 <code>TRAINEE_HUB_DEMO=1 npm run db:seed</code></div>
-            </>
-          )}
-          {status === 'closed' && (
-            <>
-              <span className="lg-fs"><Icon name="lock" size={20} /></span>
-              <h1>未开放</h1>
-              <p>飞书登录和服务端授权还没做好，非演示模式下工作台暂不开放。</p>
-              <div className="lg-note">本机体验请用演示模式启动：<code>TRAINEE_HUB_DEMO=1 npm run dev:all</code></div>
-            </>
-          )}
-          {status === 'offline' && (
-            <>
-              <span className="lg-fs"><Icon name="alert" size={20} /></span>
-              <h1>连不上后端服务</h1>
-              <p>工作台的数据都来自本机后端。请在项目目录启动后再刷新这一页。</p>
-              <div className="lg-note"><code>TRAINEE_HUB_DEMO=1 npm run dev:all</code></div>
-            </>
-          )}
-        </section>
-      </div>
-    </div>
-  );
-}
+/* 杂项：还没做的页面占位、二期 / 三期占位页。 */
 
 // =====================================================================
 // 还没做的页面（页面清单编号）：第一阶段要做的写明在哪张 issue 实现；
@@ -194,40 +122,6 @@ export function Soon({ which }: { which: keyof typeof SOON }) {
 }
 
 const CSS = `
-.lg-wrap{position:relative;overflow:hidden}
-.lg-glow{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55;pointer-events:none}
-.lg-glow.a{width:520px;height:520px;left:-120px;top:-140px;background:#C9CBF7}
-.lg-glow.b{width:440px;height:440px;right:-100px;bottom:-120px;background:#FAEED3}
-.lg-glow.c{width:360px;height:360px;right:24%;top:-160px;background:#DCEAF9}
-.lg-shell{position:relative;display:grid;grid-template-columns:440px 420px;gap:14px;align-items:stretch}
-.lg-brand{border-radius:28px;padding:36px 34px 28px;background:var(--dark);color:#fff;display:flex;flex-direction:column;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 30px 70px -30px rgba(54,58,170,.6)}
-.lg-mark{display:flex;align-items:center;gap:12px}
-.lg-mark .mark{background:#fff;color:var(--ink)}
-.lg-mark b{display:block;font-size:14.5px;font-weight:600}
-.lg-mark small{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;color:#9EA2BA}
-.lg-brand h2{margin-top:40px;font-size:26px;font-weight:300;line-height:1.45;letter-spacing:-.01em}
-.lg-brand h2 em{font-style:normal;font-weight:500;color:#C3C5FF}
-.lg-brand ul{margin:28px 0 0;padding:0;list-style:none;display:grid;gap:10px}
-.lg-brand li{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);font-size:12.5px;color:#C9CCE0;line-height:1.6}
-.lg-brand li b{display:block;color:#fff;font-weight:500;font-size:13px}
-.lg-foot{margin-top:auto;padding-top:24px;display:flex;align-items:center;gap:8px;font-size:12px;color:#9EA2BA}
-.lg-card{border-radius:28px;padding:36px 36px 28px;background:var(--glass-hi);backdrop-filter:blur(24px);box-shadow:var(--sh),var(--sh-in),0 40px 80px -40px rgba(28,36,64,.3);display:flex;flex-direction:column}
-.lg-fs{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--acc-soft);color:var(--acc-ink)}
-.lg-card h1{margin-top:22px;font-size:var(--fs-2xl);font-weight:300;letter-spacing:-.01em}
-.lg-card>p{margin-top:8px;font-size:13px;color:var(--mute);line-height:1.75}
-.lg-wait{margin:auto;font-size:13px;color:var(--mute)}
-.lg-ids{margin-top:24px;display:grid;gap:8px}
-.lg-id{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.62);box-shadow:var(--sh-sm);text-align:left;color:var(--ink2);transition:background var(--t),box-shadow var(--t)}
-.lg-id:hover:not(:disabled){background:#fff;box-shadow:0 0 0 1.5px rgba(74,78,216,.35),var(--sh-sm)}
-.lg-id:disabled{cursor:progress;opacity:.7}
-.lg-id-t{flex:1;min-width:0}
-.lg-id b{display:block;font-size:14px;font-weight:600;color:var(--ink)}
-.lg-id small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
-.lg-id>.ico{width:15px;height:15px;color:var(--mute)}
-.lg-id.on{background:#fff;box-shadow:0 0 0 1.5px var(--acc),var(--sh-sm)}
-.lg-err{margin-top:12px;font-size:12.5px;color:var(--due-ink)}
-.lg-note{margin-top:auto;padding-top:22px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--mute);line-height:1.7}
-.lg-note code{font-family:var(--mono);font-size:11.5px;padding:1px 6px;border-radius:6px;background:rgba(21,25,38,.06);color:var(--ink2)}
 .sn-f{display:flex;flex-direction:column;gap:6px;min-height:200px;overflow:hidden}
 .sn-f .chip{margin-left:auto}
 .sn-f h3{margin-top:12px;font-size:15px;font-weight:600}

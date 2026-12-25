@@ -62,10 +62,10 @@ const report = (codex = true, claude = false, over: Obj = {}) =>
 const PROMPT = { feature: 'prompt_vars', content: '分析 2026 年第三季度的经营，写给{{读者}}。' };
 const VARS = { variables: [{ text: '2026 年第三季度', name: '时间', multiline: false, required: true }] };
 
-test('没人改过时，默认执行方是 Claude，四个功能都跟随默认', async () => {
+test('没人改过时，默认执行方是 Claude，五个功能都跟随默认', async () => {
   const { body } = await call('admin', '/admin/ai');
   assert.equal(body.byDefault, 'claude');
-  assert.deepEqual(body.features.map((f: Obj) => f.id).sort(), ['classify', 'prompt_vars', 'skill_info', 'wiki']);
+  assert.deepEqual(body.features.map((f: Obj) => f.id).sort(), ['batch', 'classify', 'prompt_vars', 'skill_info', 'wiki']);
   assert.ok(body.features.every((f: Obj) => f.executor === null && f.backup === null));
 });
 
@@ -118,8 +118,8 @@ describe('AI 任务', () => {
     const ask = async () => (await call('alice', '/ai/tasks', 'POST', { feature: 'skill_info', skill: '---\nname: a\n---', files: ['SKILL.md'], needs: ['jq'] })).body.id;
     const first = await ask();
     assert.match((await report()).body.task.prompt, /jq/);
-    await call(null, '/agent/ai/done', 'POST', { id: first, output: { usage: '适合……', tags: ['数据处理', '没有的标签'] } });
-    assert.deepEqual((await call('alice', `/ai/tasks/${first}`)).body.task.result, { usage: '适合……', tags: ['数据处理'] });
+    await call(null, '/agent/ai/done', 'POST', { id: first, output: { usage: '适合……', tags: ['调研与分析', '没有的标签'] } });
+    assert.deepEqual((await call('alice', `/ai/tasks/${first}`)).body.task.result, { usage: '适合……', tags: ['调研与分析'] });
     const second = await ask();
     await report();
     await call(null, '/agent/ai/done', 'POST', { id: second, output: '乱来' });
@@ -173,26 +173,102 @@ describe('AI 任务', () => {
     assert.match((await call('alice', `/ai/tasks/${old}`)).body.task.error, /内容又改了/);
     const { task } = (await report()).body;
     assert.equal(task.id, next);
-    assert.ok(task.prompt.includes('把销售数据做成周报') && task.prompt.includes('数据处理'));
+    assert.ok(task.prompt.includes('把销售数据做成周报') && task.prompt.includes('\n- 调研与分析：从资料和数据里得出结论'));
     assert.equal((await ask('正在做的时候又改了')).status, 201);
     assert.equal((await call('alice', '/ai/tasks', 'POST', PROMPT)).status, 201);
-    await call(null, '/agent/ai/done', 'POST', { id: next, output: { tags: ['数据处理', '编的标签', '数据处理', '写作与表达'] }, model: 'gpt-x' });
-    assert.deepEqual((await call('alice', `/ai/tasks/${next}`)).body.task.result, { tags: ['数据处理', '写作与表达'] });
+    await call(null, '/agent/ai/done', 'POST', { id: next, output: { tags: ['调研与分析', '编的标签', '调研与分析', '写作与表达'] }, model: 'gpt-x' });
+    assert.deepEqual((await call('alice', `/ai/tasks/${next}`)).body.task.result, { title: '', summary: '', tags: ['调研与分析', '写作与表达'], blanks: [] });
   });
 
   test('标签和归类结果一样才记成 AI 归的；自己改过、别人的任务都不算；之后改了标签就清掉（#158）', async () => {
     await report();
     const { id } = (await call('alice', '/ai/tasks', 'POST', { feature: 'classify', type: 'prompt', content: '做周报' })).body;
     await report();
-    await call(null, '/agent/ai/done', 'POST', { id, output: { tags: ['数据处理', '写作与表达'] }, model: 'gpt-x' });
+    await call(null, '/agent/ai/done', 'POST', { id, output: { tags: ['调研与分析', '写作与表达'] }, model: 'gpt-x' });
     const make = async (who: string, tags: string[]) => (await call(who, '/resources', 'POST', { type: 'prompt', title: '周报', summary: '', tags, content: '做周报', tagsTaskId: id })).body.resource;
-    const mine = await make('alice', ['写作与表达', '数据处理']);
+    const mine = await make('alice', ['写作与表达', '调研与分析']);
     assert.deepEqual([mine.tagsAi.executor, mine.tagsAi.model], ['codex', 'gpt-x']);
-    assert.equal((await make('alice', ['数据处理'])).tagsAi, null);
-    assert.equal((await make('bob', ['数据处理', '写作与表达'])).tagsAi, null);
-    const edit = async (over: Obj) => (await call('alice', `/resources/${mine.id}/edit`, 'POST', { title: '周报', summary: '改介绍', tags: ['数据处理', '写作与表达'], original: false, ...over })).body.resource.tagsAi;
+    assert.equal((await make('alice', ['调研与分析'])).tagsAi, null);
+    assert.equal((await make('bob', ['调研与分析', '写作与表达'])).tagsAi, null);
+    const edit = async (over: Obj) => (await call('alice', `/resources/${mine.id}/edit`, 'POST', { title: '周报', summary: '改介绍', tags: ['调研与分析', '写作与表达'], original: false, ...over })).body.resource.tagsAi;
     assert.equal((await edit({})).model, 'gpt-x');
-    assert.equal(await edit({ tags: ['数据处理'] }), null);
+    assert.equal(await edit({ tags: ['调研与分析'] }), null);
+  });
+
+  test('批量归类：按第几条对回去，漏的给空的，只留现有标签；条数、空正文要查；新的一批顶掉没开始的旧一批（#176）', async () => {
+    await report();
+    const ask = (items: unknown) => call('alice', '/ai/tasks', 'POST', { feature: 'batch', items });
+    assert.match((await ask([])).body.error, /1 到 30 条/);
+    assert.equal((await ask(Array.from({ length: 31 }, () => ({ content: '甲' })))).status, 400);
+    assert.match((await ask([{ content: '甲' }, { content: ' ' }])).body.error, /第 2 条的正文/);
+    const old = (await ask([{ content: '旧的' }])).body.id;
+    const { id } = (await ask([{ title: '周报', content: '甲'.repeat(50000) }, { content: '乙' }, { content: '丙' }])).body;
+    assert.match((await call('alice', `/ai/tasks/${old}`)).body.task.error, /内容又改了/);
+    const { task } = (await report()).body;
+    assert.equal(task.id, id);
+    // 整批一共给 AI 看 60000 字，每条平分
+    assert.equal(task.prompt.match(/甲/g).length, 20000);
+    assert.match(task.prompt, /标题：周报\n正文：/);
+    await call(null, '/agent/ai/done', 'POST', { id, model: 'm', output: { items: [{ no: 3, title: '丙名', name_line: true, tags: ['调研与分析', '没有的'] }, { no: 1, title: '周报', summary: '改成三段。', name_line: false, tags: ['写作与表达'] }] } });
+    assert.deepEqual((await call('alice', `/ai/tasks/${id}`)).body.task.result, { items: [
+      { title: '周报', summary: '改成三段', nameLine: false, tags: ['写作与表达'], blanks: [] }, { title: '', summary: '', nameLine: false, tags: [], blanks: [] }, { title: '丙名', summary: '', nameLine: true, tags: ['调研与分析'], blanks: [] }] });
+    const empty = (await ask([{ content: '甲' }])).body.id;
+    await report();
+    await call(null, '/agent/ai/done', 'POST', { id: empty, model: 'm', output: { items: [] } });
+    assert.match((await call('alice', `/ai/tasks/${empty}`)).body.task.error, /不合格式/);
+  });
+
+  test('Prompt 归类时一起给标题、介绍和占位的名字；只换程序找出来的占位，Skill 还是只有标签（#176）', async () => {
+    await report();
+    const content = '分析最近XX天的 PR，发给[负责人]。\n【角色】你是XX公司的员工\n见 [文档](https://a.b)，XXL 码，{{城市}}';
+    const { id } = (await call('alice', '/ai/tasks', 'POST', { feature: 'classify', type: 'prompt', title: '', content })).body;
+    const { task } = (await report()).body;
+    assert.deepEqual(task.schema.required, ['title', 'summary', 'tags', 'blanks']);
+    for (const line of ['1. 分析最近〔XX〕天的 PR，', '2. 分析最近XX天的 PR，发给〔[负责人]〕。', '〔【角色】〕', '4. ']) assert.ok(task.prompt.includes(line), line);
+    assert.ok(!task.prompt.includes('5. '));
+    await call(null, '/agent/ai/done', 'POST', { id, model: 'm', output: { title: '近期 PR 分析', summary: '找出最慢的几个。', tags: ['调研与分析'],
+      blanks: [{ no: 1, name: '天数', multiline: false }, { no: 2, name: '负责人', multiline: false }, { no: 3, name: '', multiline: false }, { no: 4, name: '坏{名}', multiline: false }, { no: 9, name: '没有这处', multiline: false }] } });
+    const { result } = (await call('alice', `/ai/tasks/${id}`)).body.task;
+    assert.deepEqual(result, { title: '近期 PR 分析', summary: '找出最慢的几个', tags: ['调研与分析'], blanks: [{ at: 4, text: 'XX', name: '天数', multiline: false }, { at: content.indexOf('[负责人]'), text: '[负责人]', name: '负责人', multiline: false }] });
+    // 正文里的空是这次任务标的，版本上写明；别人的任务编号不收
+    const made = async (who: string) => call(who, '/resources/batch', 'POST', { tagsTaskId: '', items: [{ title: '近期 PR 分析', summary: '找出最慢的几个', tags: ['调研与分析'], content: '分析最近{{天数}}天的 PR', aiTaskId: id }] });
+    const { body: { resource } } = await call('alice', `/resources/${(await made('alice')).body.ids[0]}`);
+    assert.deepEqual([resource.summary, resource.version.ai.model], ['找出最慢的几个', 'm']);
+    assert.equal((await made('bob')).status, 400);
+    const skill = (await call('alice', '/ai/tasks', 'POST', { feature: 'classify', type: 'skill', content: '做周报 XX' })).body.id;
+    assert.deepEqual((await report()).body.task.schema.required, ['tags']);
+    await call(null, '/agent/ai/done', 'POST', { id: skill, model: 'm', output: { tags: ['调研与分析'] } });
+    assert.deepEqual((await call('alice', `/ai/tasks/${skill}`)).body.task.result, { tags: ['调研与分析'] });
+  });
+
+  test('一次录入多条 Prompt：都上架、顺序和贴的一样、标签记着是 AI 归的；有一条不行就都不录（#176）', async () => {
+    await report();
+    const { id } = (await call('alice', '/ai/tasks', 'POST', { feature: 'batch', items: [{ content: '甲' }, { content: '乙' }] })).body;
+    await report();
+    await call(null, '/agent/ai/done', 'POST', { id, model: 'm', output: { items: [{ no: 1, title: '甲名', name_line: false, tags: ['调研与分析'] }, { no: 2, title: '乙名', name_line: false, tags: ['写作与表达'] }] } });
+    const put = (items: unknown, who = 'alice') => call(who, '/resources/batch', 'POST', { items, tagsTaskId: id });
+    const [a, b, c] = [{ title: '甲名', tags: ['调研与分析'], paint: 'sky', content: '甲', tagsAt: 0 }, { title: '乙名', tags: ['写作与表达'], paint: 'ink', content: '乙\n1. 步骤', tagsAt: 1 }, { title: '丙名', tags: ['调研与分析'], content: '丙', tagsAt: 1 }];
+    const count = async () => (await pool.query('select count(*)::int as n from resource')).rows[0].n;
+    const before = await count();
+    for (const [items, why] of [[[], /1 到 30 条/], [[a, { ...b, title: '' }], /^第 2 条：标题不能为空/], [[a, { ...b, content: ' ' }], /^第 2 条：正文不能为空/], [[a, { ...b, tags: ['没有的'] }], /没有「没有的」这个用途标签/],
+      [[a, { ...b, tagsAt: 30 }], /^第 2 条：AI 归类的序号/], [[a, 'x'], /^第 2 条/]] as [unknown, RegExp][]) {
+      const got = await put(items);
+      assert.deepEqual([got.status, why.test(got.body.error)], [400, true], got.body.error);
+    }
+    assert.equal(await count(), before);
+    const made = await put([a, b, c]);
+    assert.equal(made.status, 201);
+    const list = (await call('bob', '/resources')).body.resources.slice(0, 3);
+    assert.deepEqual(list.map((r: Obj) => [r.id, r.title, r.paint, r.status]), [[made.body.ids[0], '甲名', 'sky', 'published'], [made.body.ids[1], '乙名', 'ink', 'published'], [made.body.ids[2], '丙名', null, 'published']]);
+    const full = await Promise.all(made.body.ids.map((x: string) => call('bob', `/resources/${x}`)));
+    assert.equal(full[1].body.resource.version.content, '乙\n1. 步骤');
+    // 第三条的标签和第 2 条归类的结果不一样，算人选的
+    assert.deepEqual(full.map(f => Boolean(f.body.resource.tagsAi)), [true, true, false]);
+    // 别人的归类编号不算
+    const other = await put([a], 'bob');
+    assert.equal((await call('bob', `/resources/${other.body.ids[0]}`)).body.resource.tagsAi, null);
+    assert.equal((await call('alice', '/resources/batch')).status, 405);
+    await pool.query('update resource set tags_ai_task_id = null');
   });
 
   test('一小时最多 20 次', async () => {

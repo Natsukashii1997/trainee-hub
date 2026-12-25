@@ -464,7 +464,10 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-tags th { width: 20%; }
 .v4-tags th:last-child { width: 60%; }
 .v4-tags td { height: 55px; padding-top: 6px; padding-bottom: 6px; }
+.v4-tags .v4-confirm { align-items: flex-start; }
 .v4-tags .v4-confirm .v4-input { width: 220px; }
+.v4-tags .v4-confirm input.v4-input { width: 140px; }
+.v4-tags .v4-confirm textarea.v4-input { flex: 1; min-width: 0; line-height: 22px; }
 
 .v4-card-foot { margin-top: auto; }
 
@@ -481,6 +484,9 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-shot-pick .v4-shot { max-height: 260px; margin-bottom: 8px; }
 .v4-ai { margin-top: 12px; }
 .v4-ai-result > .v4-hint { margin-top: 12px; }
+.v4-ai-trace { margin-top: 32px; font-size: 13px; line-height: 22px; color: var(--v4-muted); }
+.v4-ai-trace summary { width: fit-content; cursor: pointer; }
+.v4-ai-trace p { margin-top: 6px; overflow-wrap: anywhere; }
 .v4-ai-result > .v4-row { margin-top: 12px; }
 .v4-ai-usage { white-space: pre-wrap; }
 .v4-ai-ideas { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -567,7 +573,7 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-tile-prompt-long-wrap { position: relative; max-height: 176px; overflow: hidden; }
 .v4-tile-prompt-long-wrap::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: linear-gradient(to bottom, transparent, var(--c-fade-to)); pointer-events: none; }
 .v4-tile-prompt-long { margin: 0; font-size: 13.5px; line-height: 22.5px; color: var(--c-body); white-space: pre-line; overflow-wrap: break-word; }
-.v4-var-pill { display: inline-block; white-space: nowrap; padding: 0 6px; margin: 0 1px; border-radius: 5px; font-family: var(--v4-mono); font-size: 0.84em; line-height: 1.55; font-weight: 500; background: var(--c-chip-bg); color: var(--c-chip-fg); }
+.v4-var-pill { display: inline-block; white-space: nowrap; padding: 0 6px; margin: 0 3px; border-radius: 5px; font-family: var(--v4-mono); font-size: 0.84em; line-height: 1.55; font-weight: 500; background: var(--c-chip-bg); color: var(--c-chip-fg); }
 
 .v4-skill-card-body { display: flex; flex-direction: column; gap: 14px; padding-top: 2px; }
 .v4-skill-lockup { display: flex; align-items: center; gap: 11px; min-width: 0; }
@@ -582,9 +588,12 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 
 .v4-tile-foot { padding: 12px 20px 15px; display: flex; flex-direction: column; gap: 4px; }
 .v4-tile.is-skill .v4-tile-foot { padding-top: 10px; }
-.v4-tile-title { margin: 0; font-size: 15.5px; line-height: 22px; font-weight: 600; letter-spacing: -0.015em; color: var(--c-ink); overflow-wrap: break-word; }
+.v4-tile-title { margin: 0; font-size: 18px; line-height: 27px; font-weight: 600; letter-spacing: -0.015em; color: var(--c-ink); overflow-wrap: break-word; }
 .v4-tile-title a:focus-visible { outline: none; }
-.v4-tile-summary { margin: 0; font-size: 13px; line-height: 19.5px; color: var(--c-body); opacity: 0.86; overflow-wrap: break-word; }
+/* 荧光笔（常浩 2026-12-25 要求标题一眼能看到）：只涂字的下半截，和正文里整块上色的填空分得开 */
+.v4-tile-mark { padding: 0 5px 0 3px; margin-left: -3px; border-radius: 3px; background: linear-gradient(to top, color-mix(in srgb, var(--c-dot) var(--c-marker, 34%), transparent) 42%, transparent 42%) no-repeat 0 -2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.v4-tile[data-paint="ink"] { --c-marker: 52%; }
+.v4-tile-summary { margin: 2px 0 0; font-size: 13px; line-height: 19.5px; color: var(--c-body); opacity: 0.86; overflow-wrap: break-word; }
 .v4-tile-meta { margin-top: 8px; min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .v4-tile.is-skill .v4-tile-meta { margin-top: 4px; }
 .v4-tile-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--c-chip-bg); color: var(--c-chip-fg); font-size: 11.5px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 132px; }
@@ -682,6 +691,36 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-studio-tag:hover:not(:disabled) { border-color: var(--v4-line-hover); background: var(--v4-hover); color: var(--v4-blue); }
 .v4-studio-tag[aria-pressed="true"] { background: var(--v4-blue); border-color: var(--v4-blue); color: #fff; box-shadow: 0 4px 12px -6px rgb(0 112 224 / 0.5); }
 .v4-studio-tag:disabled { opacity: 0.45; cursor: default; }
+
+/* 批量上传（#176） */
+.v4-page .v4-prompt-canvas textarea.v4-batch-text { min-height: 320px; }
+.v4-batch-hint { margin: 0; font-size: 13px; color: var(--v4-muted); }
+.v4-batch-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--v4-muted); }
+.v4-batch-status { min-height: 28px; }
+/* 文字按钮自带 8px 内边距，让字和卡片的边对齐 */
+.v4-batch-status .v4-btn-retag, .v4-batch-head .v4-btn-retag { margin-right: -8px; }
+.v4-batch-body > .v4-btn-retag { margin-left: -8px; }
+.v4-batch-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.v4-batch-list > li { min-width: 0; border: 1px solid var(--v4-line); border-radius: 14px; background: #fff; transition: border-color 160ms ease, box-shadow 160ms ease; }
+.v4-batch-list > li:hover { border-color: var(--v4-line-hover); }
+.v4-batch-list > li.on { border-color: var(--v4-sky); box-shadow: var(--v4-ring); }
+.v4-batch-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0 12px; }
+.v4-batch-no { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--v4-well); color: var(--v4-fg-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.on .v4-batch-no { background: var(--v4-blue); color: #fff; }
+.v4-page .v4-batch-title { flex: 1; min-width: 0; height: 30px; padding: 0 6px; border: 0; border-radius: 7px; outline: none; background: transparent; font: inherit; font-size: 14.5px; font-weight: 500; color: var(--v4-title); text-overflow: ellipsis; }
+.v4-batch-title:hover, .v4-batch-title:focus { background: var(--v4-mist); }
+.v4-batch-tag { flex: none; padding: 2px 9px; border-radius: 999px; background: var(--v4-tint); color: var(--v4-blue-ink); font-size: 12px; line-height: 18px; }
+.v4-batch-drop { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--v4-muted); }
+.v4-batch-drop:hover:not(:disabled) { background: var(--v4-well); color: var(--v4-title); }
+.v4-batch-peek { display: block; width: 100%; padding: 1px 46px 10px; text-align: left; font-size: 13px; line-height: 20px; color: var(--v4-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v4-batch-peek > span { margin-right: 10px; color: var(--v4-fg-2); }
+.v4-page .v4-batch-summary { width: 100%; height: 34px; margin-top: -2px; padding: 0 13px; border: 1px solid var(--v4-hair); border-radius: 9px; outline: none; background: #fff; font: inherit; font-size: 13.5px; color: var(--v4-fg); }
+.v4-page .v4-batch-summary:focus { border-color: var(--v4-sky); }
+.v4-mark-note { margin: 0; font-size: 13px; line-height: 20px; color: var(--v4-muted); }
+.v4-mark-note .v4-btn-retag { margin: -4px 0; padding: 0 4px; }
+.v4-batch-body { display: flex; flex-direction: column; align-items: flex-start; gap: 11px; padding: 6px 14px 14px 46px; }
+.v4-page .v4-batch-body textarea { width: 100%; min-height: 148px; max-height: 420px; padding: 11px 13px; border: 1px solid var(--v4-hair); border-radius: 11px; outline: none; resize: vertical; background: var(--v4-mist); font: inherit; font-size: 14px; line-height: 23px; color: var(--v4-fg); }
+.v4-page .v4-batch-body textarea:focus { border-color: var(--v4-sky); background: #fff; }
 
 .v4-studio-error { margin: 0; padding: 9px 13px; border-radius: 10px; background: #fef2f2; color: #b42318; font-size: 13px; font-weight: 400; }
 .v4-studio-actions { padding-top: 2px; display: flex; align-items: center; gap: 10px; }

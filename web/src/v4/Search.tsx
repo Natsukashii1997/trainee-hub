@@ -19,7 +19,7 @@ export default function Search() {
         title="搜索"
         actions={<SearchBox wide label="搜索全部" placeholder="搜索知识、问答和工具" value={q} onSearch={v => setParams(v ? { q: v } : {})} />}
         sub={<>
-          <p className="v4-hint">{q ? `和「${q}」有关的知识、问答和工具。` : '输入关键词，知识、问答和工具一起找。'}</p>
+          <span />
           {q && load.data && <p className="v4-count">共 {load.data.knowledgeTotal + load.data.qaTotal + load.data.toolTotal} 条</p>}
         </>}
       />

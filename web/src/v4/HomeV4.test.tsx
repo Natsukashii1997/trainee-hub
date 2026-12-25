@@ -1,5 +1,5 @@
 // v4 首页（#112）：结构、搜索、滚动带、点阵不跟鼠标。视觉对照原站另在浏览器里做。
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import HomeV4 from './HomeV4';
@@ -37,7 +37,7 @@ describe('v4 首页', () => {
   test('有顶栏四页导航、两行标题、两个按钮、搜索框和滚动带', () => {
     renderHome();
     const nav = screen.getByRole('navigation', { name: '主导航' });
-    expect([...nav.querySelectorAll('.v4-nav-item')].map(a => a.textContent)).toEqual(['首页', '分享', '知识', '发现']);
+    expect([...nav.querySelectorAll('.v4-nav-item')].map(a => a.textContent)).toEqual(['首页', '分享', '发现', '知识']);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('一个人的探索，一群人的起点。');
     expect(screen.getByRole('link', { name: '逛逛分享' }).getAttribute('href')).toBe('/v4/share');
     expect(screen.getByRole('link', { name: '上传一个' }).getAttribute('href')).toBe('/v4/share/new');
@@ -72,16 +72,47 @@ describe('v4 首页', () => {
     vi.useFakeTimers();
     try {
       renderHome();
-      const share = screen.getByRole('link', { name: '分享' });
-      fireEvent.mouseEnter(share);
-      expect(share.getAttribute('aria-expanded')).toBe('true');
-      expect(screen.getByRole('menuitem', { name: /Skill/ }).getAttribute('href')).toBe('/v4/share?type=skill');
+      const found = screen.getByRole('link', { name: '发现' });
+      fireEvent.mouseEnter(found);
+      expect(found.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByRole('menuitem', { name: /GitHub Tidings/ }).getAttribute('href')).toBe('/v4/discover/github');
       fireEvent.mouseLeave(screen.getByRole('navigation', { name: '主导航' }));
       act(() => vi.advanceTimersByTime(200));
-      expect(share.getAttribute('aria-expanded')).toBe('false');
+      expect(found.getAttribute('aria-expanded')).toBe('false');
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('只用键盘：Tab 从「发现」走进它的下拉，走完到「知识」；Shift+Tab 退得回来（#176）', () => {
+    renderHome();
+    const nav = within(screen.getByRole('navigation', { name: '主导航' }));
+    const found = nav.getByRole('link', { name: '发现' });
+    const know = nav.getByRole('link', { name: '知识' });
+    /** 按一下 Tab；返回焦点到了哪一项，null 是交给浏览器自己走 */
+    const tab = (shiftKey = false) => (fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey }) ? null : document.activeElement!.textContent);
+    act(() => found.focus());
+    expect(tab()).toMatch(/^AI News/);
+    expect(tab()).toBeNull(); // 中间的几条本来就挨着
+    act(() => nav.getByRole('menuitem', { name: /GitHub Tidings/ }).focus());
+    expect(tab()).toBe('知识');
+    expect([found, know].map(x => x.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+    expect(tab()).toMatch(/^知识库/);
+    expect(tab(true)).toBe('知识');
+    expect(tab(true)).toBeNull();
+    act(() => nav.getByRole('menuitem', { name: /问答记录/ }).focus());
+    expect(tab()).toBeNull(); // 最后一条后面就是右上角
+    act(() => nav.getByRole('link', { name: '分享' }).focus());
+    expect(tab()).toBeNull();
+  });
+
+  test('「分享」没有下拉，点了直接进（常浩 2026-12-25，#176）', () => {
+    renderHome();
+    const nav = within(screen.getByRole('navigation', { name: '主导航' }));
+    const share = nav.getByRole('link', { name: '分享' });
+    fireEvent.mouseEnter(share);
+    expect([share.getAttribute('href'), share.getAttribute('aria-haspopup'), share.querySelector('svg')]).toEqual(['/v4/share', null, null]);
+    expect(screen.queryByRole('menuitem')).toBeNull();
   });
 
   test('滚动带每个名字前面都有自己的图标，不重复', () => {

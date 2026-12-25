@@ -28,8 +28,9 @@ export interface ResourceInput {
   original: boolean;
   /** 不给就不动（新建时为空，页面按编号定） */
   paint?: (typeof PAINTS)[number] | null;
-  /** 标签来自哪次 AI 归类 */
+  /** 标签来自哪次 AI 归类；批量上传的另给是那一批的第几条，从 0 数 */
   tagsTaskId?: string;
+  tagsAt?: number;
 }
 export interface VersionInput {
   content: string;
@@ -168,6 +169,23 @@ export async function createResource(pool: pg.Pool, m: Member, type: 'prompt' | 
   return getResource(pool, m, id);
 }
 
+/** 一次录入并上架多条 Prompt（#176）：在一个事务里，有一条不行就都不录，说明是第几条 */
+export async function createPrompts(pool: pg.Pool, m: Member, items: { info: ResourceInput; version: VersionInput }[]) {
+  return tx(pool, async c => {
+    // 用到的标签一次锁齐：逐条锁的话，和管理者删标签的顺序可能对不上
+    await checkTags(c, [...new Set(items.flatMap(i => i.info.tags))]);
+    const ids: string[] = [];
+    for (const [i, { info, version }] of items.entries()) {
+      const id = await insertResource(c, m, 'prompt', info, version);
+      // 分享页新的在前：错开一毫秒，第一条排最前，顺序和贴的一样
+      await c.query(`update resource set status = 'published', published_at = now() - $2 * interval '1 millisecond' where id = $1`, [id, i]);
+      await event(c, id, m.id, 'publish');
+      ids.push(id);
+    }
+    return ids;
+  });
+}
+
 /** 建一条草稿；author 是收录别人的内容时的原作者 */
 export async function insertResource(c: pg.PoolClient, m: Member, type: 'prompt' | 'skill', info: ResourceInput, v: VersionInput, author: { name: string; feishuId: string } | null = null) {
   checkVersionFits(type, v);
@@ -175,7 +193,7 @@ export async function insertResource(c: pg.PoolClient, m: Member, type: 'prompt'
   await checkTags(c, info.tags);
   const { rows } = await c.query<{ id: string }>(
     `insert into resource (type, title, summary, tags, author_name, owner_id, original, author_feishu_id, paint, tags_ai_task_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-    [type, info.title, info.summary, info.tags, author?.name ?? m.name, m.id, info.original, author?.feishuId ?? null, info.paint ?? null, await tagsTaskOf(c, m, info.tagsTaskId ?? '', info.tags)],
+    [type, info.title, info.summary, info.tags, author?.name ?? m.name, m.id, info.original, author?.feishuId ?? null, info.paint ?? null, await tagsTaskOf(c, m, info.tagsTaskId ?? '', info.tags, info.tagsAt)],
   );
   await insertVersion(c, rows[0].id, m, v);
   await event(c, rows[0].id, m.id, 'create');

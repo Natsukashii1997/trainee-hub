@@ -43,9 +43,6 @@ const BookmarkIco = ({ filled }: { filled: boolean }) => (
   </svg>
 );
 
-/** Skill 没写介绍时卡片上的话，预览和分享墙一样 */
-const NO_SUMMARY = { github: '前往 GitHub 仓库获取完整 Skill 与使用说明', zip: '下载压缩包后即可直接在工作流中安装使用' };
-
 /** 把 {{变量}} 渲染成不跨行折断的轻胶囊 */
 function renderPromptText(text: string): ReactNode {
   const parts = text.split(/(\{\{[^}]+\}\})/g);
@@ -131,15 +128,15 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
               </div>
             </div>
             <div className="v4-skill-hero-copy">
-              <h2 className="v4-skill-hero-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
-              <p className="v4-skill-hero-desc">{r.summary || NO_SUMMARY[gh ? 'github' : 'zip']}</p>
+              <h2 className="v4-skill-hero-title"><Link className="v4-tile-mark" to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
+              {r.summary && <p className="v4-skill-hero-desc">{r.summary}</p>}
             </div>
           </div>
         )}
       </div>
 
       <div className="v4-tile-foot">
-        {!isSkill && <h2 className="v4-tile-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>}
+        {!isSkill && <h2 className="v4-tile-title"><Link className="v4-tile-mark" to={`/v4/share/${r.id}`}>{r.title}</Link></h2>}
         {showPromptSummary && <p className="v4-tile-summary">{r.summary}</p>}
         <div className="v4-tile-meta">
           {tagText ? <span className="v4-tile-tag">{tagText}</span> : <span />}
@@ -194,9 +191,8 @@ export interface PreviewDraft {
 export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
   const isSkill = draft.type === 'skill';
   // 和分享墙用同一段字：正文开头 200 字，去掉 Markdown 记号
-  const promptText = coverText({ example: '', excerpt: draft.content.trim().slice(0, EXCERPT), summary: '' }) || '粘贴你的 Prompt，这里会实时呈现出排版好的收藏卡片…';
+  const promptText = coverText({ example: '', excerpt: draft.content.trim().slice(0, EXCERPT), summary: '' }) || 'Prompt 内容';
   const style = promptStyleOf(promptText);
-  const tagText = draft.tags[0] || 'AI 自动归类';
   const showPromptSummary = !isSkill && Boolean(draft.summary.trim());
 
   return (
@@ -229,8 +225,8 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
               </div>
             </div>
             <div className="v4-skill-hero-copy">
-              <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
-              <p className="v4-skill-hero-desc">{draft.summary.trim() || NO_SUMMARY.github}</p>
+              <h2 className="v4-skill-hero-title"><span className="v4-tile-mark">{draft.title.trim() || '未命名 Skill'}</span></h2>
+              {draft.summary.trim() && <p className="v4-skill-hero-desc">{draft.summary.trim()}</p>}
             </div>
           </div>
         ) : (
@@ -238,23 +234,23 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
             <div className="v4-skill-lockup">
               <span className="v4-skill-emblem" aria-hidden="true"><PkgIco /></span>
               <div className="v4-skill-origin">
-                <span className="v4-skill-origin-main">{draft.zipName || '等待上传 .zip 压缩包'}</span>
+                <span className="v4-skill-origin-main">{draft.zipName || 'skill.zip'}</span>
                 <span className="v4-skill-origin-sub">{draft.zipSize ? `ZIP 压缩包 · ${draft.zipSize}` : 'ZIP 压缩包'}</span>
               </div>
             </div>
             <div className="v4-skill-hero-copy">
-              <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
-              <p className="v4-skill-hero-desc">{draft.summary.trim() || NO_SUMMARY.zip}</p>
+              <h2 className="v4-skill-hero-title"><span className="v4-tile-mark">{draft.title.trim() || '未命名 Skill'}</span></h2>
+              {draft.summary.trim() && <p className="v4-skill-hero-desc">{draft.summary.trim()}</p>}
             </div>
           </div>
         )}
       </div>
 
       <div className="v4-tile-foot">
-        {!isSkill && <h2 className="v4-tile-title">{draft.title.trim() || '未命名 Prompt'}</h2>}
+        {!isSkill && <h2 className="v4-tile-title"><span className="v4-tile-mark">{draft.title.trim() || '未命名 Prompt'}</span></h2>}
         {showPromptSummary && <p className="v4-tile-summary">{draft.summary.trim()}</p>}
         <div className="v4-tile-meta">
-          <span className="v4-tile-tag">{tagText}</span>
+          {draft.tags[0] && <span className="v4-tile-tag">{draft.tags[0]}</span>}
         </div>
       </div>
     </article>
