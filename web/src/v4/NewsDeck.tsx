@@ -1,6 +1,6 @@
 // AI News 精选：上半区循环叠层速读牌组 + 磁吸滑轨目录；下半区通透双栏编辑部条列与分类快筛。
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { fmtDateTime } from '../lib/time';
+import { fmtDate } from '../lib/time';
 import type { NewsEvent } from './api';
 import { categoryKey, cleanSource, fullSource, kindOf, Phrases, pureSummary, splitHeadline } from './newsKind';
 
@@ -72,7 +72,9 @@ function DeckCardInner({ item, index, total, interactive, onJump, onStep }: Card
   const head = splitHeadline(item.title);
   const body = pureSummary(item);
   const src = cleanSource(item.source);
-  const ts = item.publishedAt ? fmtDateTime(item.publishedAt) : '';
+  const ts = item.publishedAt ? fmtDate(item.publishedAt) : '';
+  const num = String(index + 1).padStart(2, '0');
+  const totalStr = String(total).padStart(2, '0');
 
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -85,12 +87,24 @@ function DeckCardInner({ item, index, total, interactive, onJump, onStep }: Card
 
   return (
     <>
+      <div className="v4-deck-art" aria-hidden="true">
+        <svg className="v4-deck-arc" viewBox="0 0 300 300" fill="none">
+          <circle cx="240" cy="60" r="90" stroke="currentColor" strokeWidth="1" />
+          <circle cx="240" cy="60" r="152" stroke="currentColor" strokeWidth="0.9" opacity="0.65" />
+          <circle cx="240" cy="60" r="218" stroke="currentColor" strokeWidth="0.8" opacity="0.35" />
+        </svg>
+        <span className="v4-deck-ghost-num">{num}</span>
+      </div>
+
       <div className="v4-deck-top v4-stagger-1">
         <span className="v4-deck-cat-pill">
           <span className="v4-deck-cat-dot" aria-hidden="true" />
           {kind.label}
         </span>
-        <span className="v4-deck-pos">{`${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`}</span>
+        <span className="v4-deck-pos">
+          <b>{num}</b>
+          {` / ${totalStr}`}
+        </span>
       </div>
 
       <div className="v4-deck-body" ref={bodyRef}>
@@ -389,27 +403,30 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
           </div>
 
           <div className="v4-deck-queue-wrap">
-            <div className="v4-deck-rail" ref={railRef} aria-hidden="true" />
-            <ol className="v4-deck-queue" ref={queueRef} aria-label="先看这几条">
-              {top.map((x, i) => {
-                const isCur = i === at;
-                const paint = kindOf(x.category).paint;
-                return (
-                  <li key={x.id}>
-                    <button
-                      type="button"
-                      className={seen.has(x.id) && !isCur ? 'seen' : undefined}
-                      data-paint={paint}
-                      aria-current={isCur || undefined}
-                      onClick={() => go(i)}
-                    >
-                      <i aria-hidden="true" />
-                      <span><Phrases>{x.title}</Phrases></span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
+            <div className="v4-deck-queue-inner">
+              <div className="v4-deck-rail" ref={railRef} aria-hidden="true" />
+              <ol className="v4-deck-queue" ref={queueRef} aria-label="先看这几条">
+                {top.map((x, i) => {
+                  const isCur = i === at;
+                  const paint = kindOf(x.category).paint;
+                  return (
+                    <li key={x.id}>
+                      <button
+                        type="button"
+                        className={seen.has(x.id) && !isCur ? 'seen' : undefined}
+                        data-paint={paint}
+                        aria-current={isCur || undefined}
+                        title={x.title}
+                        onClick={() => go(i)}
+                      >
+                        <i aria-hidden="true" />
+                        <span>{x.title}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           </div>
         </div>
       </div>
@@ -451,7 +468,7 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
               const k = kindOf(x.category);
               const body = pureSummary(x);
               const src = cleanSource(x.source);
-              const ts = x.publishedAt ? fmtDateTime(x.publishedAt) : '';
+              const ts = x.publishedAt ? fmtDate(x.publishedAt) : '';
               const animDelay = filterGen > 0 ? Math.min(idx * 16, 110) : 0;
 
               return (
