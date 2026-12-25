@@ -143,15 +143,15 @@ const toQa = (r: QaRow) => ({
 });
 const FILTERS: Record<string, string> = { '': 'true', useless: `e.feedback = 'useless'`, unanswered: `e.answer = ''` };
 
-export async function listQa(pool: pg.Pool, f: { words?: string[]; filter?: string; id?: string; limit: number; offset?: number }) {
-  const from = `from visible_qa e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
-      left join coach_turn ct on ct.qa_id=e.id
-      where (ct.qa_id is null or (not ct.private and not ct.recalled)) and ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
-  const params = [f.words ?? [], f.id ?? null];
+export async function listQa(pool: pg.Pool, f: { reader?: string; words?: string[]; filter?: string; id?: string; limit: number; offset?: number }) {
+  const from = `from qa_audience e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
+      left join coach_turn_all ct on ct.qa_id=e.id
+      where (e.reader_id is null or e.reader_id=$3) and ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
+  const params = [f.words ?? [], f.id ?? null, f.reader ?? null];
   const [page, all] = await Promise.all([
     pool.query<QaRow>(
       `select e.id, ct.delivery, ct.answered_at, ct.channel, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at, coalesce(ct.asker_name,e.author_name) as author_name, cm.name as collected_by
-         ${from} order by e.asked_at desc, e.id limit $3 offset $4`,
+         ${from} order by e.asked_at desc, e.id limit $4 offset $5`,
       [...params, f.limit, f.offset ?? 0],
     ),
     pool.query<{ n: number }>(`select count(*)::int as n ${from}`, params),
@@ -165,7 +165,7 @@ export const recordOpen = (pool: pg.Pool, m: Member) =>
   pool.query(`insert into member_day (member_id, day) values ($1, (now() at time zone 'Asia/Shanghai')::date) on conflict do nothing`, [m.id]);
 
 /** 最近 8 周，周一起算（北京时间）；没数据的周也给 0 */
-export async function usage(pool: pg.Pool) {
+export async function usage(pool: pg.Pool, reader?: string) {
   const week = (col: string) => `date_trunc('week', ${col} at time zone 'Asia/Shanghai')::date = w.week`;
   const { rows } = await pool.query(
     `with w as (select (date_trunc('week', now() at time zone 'Asia/Shanghai') - make_interval(weeks => n))::date as week from generate_series(0, 7) n)
@@ -175,9 +175,9 @@ export async function usage(pool: pg.Pool) {
             (select count(*)::int from resource_help h where ${week('h.created_at')}) as helps,
             (select count(*)::int from resource r where ${week('r.published_at')}) as published,
             (select count(distinct owner_id)::int from resource r where ${week('r.published_at')}) as publishers,
-            (select count(*)::int from visible_qa e where ${week('e.asked_at')} and e.collected_by is null) as asked,
-            (select count(*)::int from visible_qa e where ${week('e.asked_at')} and e.feedback = 'useless') as useless
-       from w order by w.week desc`,
+            (select count(*)::int from qa_audience e where (e.reader_id is null or e.reader_id=$1) and ${week('e.asked_at')} and e.collected_by is null) as asked,
+            (select count(*)::int from qa_audience e where (e.reader_id is null or e.reader_id=$1) and ${week('e.asked_at')} and e.feedback = 'useless') as useless
+       from w order by w.week desc`, [reader ?? null],
   );
   const members = await pool.query<{ n: number }>('select count(*)::int as n from member where disabled_at is null');
   return { members: members.rows[0].n, weeks: rows };
@@ -195,6 +195,8 @@ const listKeys = async (pool: pg.Pool) =>
 /** 处理了返回 true；调用前已确认登录 */
 export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, url: URL, member: Member): Promise<boolean> {
   const { pathname } = url;
+  // 只把已验证的网页本人身份传给读取层，Agent 检索和其他管理员均无此权限。
+  const reader = async () => await isCoachOwner(pool,member) ? member.id : undefined;
   const resolve = pathname.match(/^\/api\/v4\/qa\/([0-9a-f-]{36})\/resolution$/);
   const key = pathname.match(/^\/api\/v4\/admin\/agent-keys\/([0-9a-f-]{36})$/);
   try {
@@ -205,31 +207,33 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
       allow(req, 'GET');
       const filter = url.searchParams.get('filter') ?? '';
       if (!Object.hasOwn(FILTERS, filter)) throw bad('筛选只能是 useless 或 unanswered');
-      send(res, 200, {...await listQa(pool, { words: wordsOf(url), filter, limit: LIMIT, offset: offsetOf(url) }),canReviewCoach:await isCoachOwner(pool,member)});
+      const viewer=await reader();
+      send(res, 200, {...await listQa(pool, { reader:viewer, words: wordsOf(url), filter, limit: LIMIT, offset: offsetOf(url) }),canReviewCoach:!!viewer});
     } else if (pathname === '/api/v4/search') {
       allow(req, 'GET');
       const words = wordsOf(url);
       if (!words.length) throw bad('搜索词不能为空');
       const [knowledge, tools, qa] = await Promise.all([
-        listKnowledge(pool, { words, limit: 6 }), listPublished(pool, member, { words, limit: 6 }), listQa(pool, { words, limit: 6 }),
+        listKnowledge(pool, { words, limit: 6 }), listPublished(pool, member, { words, limit: 6 }), listQa(pool, { reader:await reader(), words, limit: 6 }),
       ]);
       send(res, 200, { knowledge: knowledge.cards, knowledgeTotal: knowledge.total, tools: tools.resources, toolTotal: tools.total, qa: qa.entries, qaTotal: qa.total });
     } else if (resolve) {
       allow(req, 'PUT');
       needAdmin(member);
       const note = text(await bodyOf(req), 'text', '处理结果', 2000);
-      const target = (await pool.query('select 1 from coach_turn where qa_id=$1',[resolve[1]])).rowCount
+      const viewer=await reader();
+      const target = (await pool.query('select 1 from coach_turn_all where qa_id=$1',[resolve[1]])).rowCount
         ? 'coach_entry' : 'qa_entry';
       const done = await pool.query(
-        `update ${target} set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1 and not exists (select 1 from coach_turn t where t.qa_id=$1 and (t.private or t.recalled))`,
-        [resolve[1], note, member.id],
+        `update ${target} set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1 and exists (select 1 from qa_audience e where e.id=$1 and (e.reader_id is null or e.reader_id=$4))`,
+        [resolve[1], note, member.id, viewer??null],
       );
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');
-      send(res, 200, { entry: (await listQa(pool, { id: resolve[1], limit: 1 })).entries[0] });
+      send(res, 200, { entry: (await listQa(pool, { reader:viewer, id: resolve[1], limit: 1 })).entries[0] });
     } else if (pathname === '/api/v4/admin/usage') {
       allow(req, 'GET');
       needAdmin(member);
-      send(res, 200, await usage(pool));
+      send(res, 200, await usage(pool,await reader()));
     } else if (pathname === '/api/v4/admin/agent-keys') {
       needAdmin(member);
       if (req.method === 'POST') {
