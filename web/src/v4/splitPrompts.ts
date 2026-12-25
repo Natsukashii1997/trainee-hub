@@ -5,7 +5,7 @@
 export interface PromptPart {
   /** 正文前面去掉的序号和标题行；把一条并回上一条时原样接上 */
   lead: string;
-  /** 原文里明确写成标题的（整行加粗、井号标题、【】）；没有就空着 */
+  /** 原文里明确写成标题的：加粗或【】后面跟着冒号、或独占一行，井号标题；没有就空着 */
   title: string;
   content: string;
 }
@@ -13,9 +13,11 @@ export interface SplitWay { label: string; /** 第一个序号之前的文字，
 
 /** 一次最多几条，和 server/src/v4/ai.ts 的一样 */
 export const MAX_BATCH = 30;
+/** 整批给 AI 看多少字，每条平分，和 server/src/v4/ai.ts 的一样；整篇发过去会超过接口的 256 KB */
+export const BATCH_READS = 60000;
 const TITLE_MAX = 40;
 
-interface Mark { line: number; n: number; key: string; indent: number; /** 序号本身，连同前面的井号、加粗 */ mark: string; bold: boolean; heading: boolean; shown: string; blank: boolean }
+interface Mark { line: number; n: number; key: string; indent: number; /** 序号本身，连同前面的井号、加粗 */ mark: string; /** 加粗从序号前面就开始了：开头的那对符号 */ bold: string; heading: boolean; shown: string; blank: boolean }
 
 const CN = '零一二三四五六七八九';
 const CN_NO = '[一二三四五六七八九十]{1,3}';
@@ -51,7 +53,7 @@ function markOf(text: string, line: number, blank: boolean): Mark | null {
     if (n < 1) return null;
     const point = kind === 'no' ? HALF[hit[2]] ?? hit[2] : '';
     return {
-      line, n, blank, indent: spaces.replace(/\t/g, '    ').length, mark: front + hit[0], bold: Boolean(stars), heading: Boolean(hashes),
+      line, n, blank, indent: spaces.replace(/\t/g, '    ').length, mark: front + hit[0], bold: stars ?? '', heading: Boolean(hashes),
       key: [kind, point, hashes ? '#' : '', stars ? '*' : ''].join(''), shown: hit[0].trim(),
     };
   }
@@ -107,25 +109,51 @@ function tidy(text: string): string {
   return lines.map((l, i) => (i ? l.slice(indent) : l)).join('\n').trim();
 }
 
-function partOf(m: Mark, lines: string[]): PromptPart {
-  const first = lines[0].slice(m.mark.length);
+/** 标题后面必须是冒号或行尾：「**只用中文**回答」「【{{产品}}】的卖点」是正文，切走就缺字 */
+const TITLED = [/^\*\*([^*]+?)(?:[：:]\*\*|\*\*\s*(?:[：:]|$))\s*/, /^【([^】]+)】\s*(?:[：:]|$)\s*/];
+function titleOf(first: string, heading: boolean): { cut: string; title: string } | null {
+  const hit = TITLED.map(re => first.match(re)).find(Boolean) ?? (heading ? first.match(/^(.+)$/) : null);
+  const title = hit?.[1].replace(/\*\*/g, '').replace(/[：:]\s*$/, '').trim() ?? '';
+  return hit && title && title.length <= TITLE_MAX && !title.includes('{{') ? { cut: hit[0], title } : null;
+}
+
+function partOf(m: Mark, lines: string[], titled = true): PromptPart {
+  let lead = m.mark;
+  let first = lines[0].slice(m.mark.length);
   const body = lines.slice(1).join('\n');
-  // 「**1. 周报助手**：你是……」「1. **周报助手**」「1. 【周报助手】……」「## 1. 周报助手」
-  const named = m.bold ? first.match(/^(.+?)(?:\*\*|__)\s*[：:]?\s*/)
-    : first.match(/^(?:\*\*|__)(.+?)[：:]?(?:\*\*|__)\s*[：:]?\s*/) ?? first.match(/^【(.+?)】\s*[：:]?\s*/) ?? (m.heading ? first.match(/^(.+)$/) : null);
-  if (named) {
-    const title = named[1].replace(/[：:]$/, '').trim();
-    const content = tidy(`${first.slice(named[0].length)}\n${body}`);
-    if (title && title.length <= TITLE_MAX && content) {
-      const same = first.slice(named[0].length).trim();
-      return { lead: m.mark + named[0].trimEnd() + (same ? '' : '\n'), title, content };
+  if (m.bold) {
+    const closed = first.startsWith(m.bold);
+    if (closed) {
+      // 「**1.** 你是……」只有序号加粗
+      const end = first.match(/^(?:\*\*|__)\s*[：:]?\s*/)![0];
+      lead += end;
+      first = first.slice(end.length);
+    } else {
+      // 「**1. 周报助手**：你是……」把加粗的开头还给后面的字，成对了再看
+      lead = lead.replace(m.bold, '');
+      first = m.bold + first;
+      const whole = first.match(/^(\*\*|__)(.+)\1\s*$/);
+      if (whole && !whole[2].includes(m.bold) && !body.trim()) first = whole[2];
     }
   }
-  return { lead: m.mark, title: '', content: tidy(`${m.bold ? first.replace(/\*\*|__/, '') : first}\n${body}`) };
+  const named = titled ? titleOf(first, m.heading) : null;
+  if (named) {
+    const same = first.slice(named.cut.length);
+    const content = tidy(`${same}\n${body}`);
+    if (content) return { lead: lead + named.cut.trimEnd() + (same.trim() ? '' : '\n'), title: named.title, content };
+  }
+  return { lead, title: '', content: tidy(`${first}\n${body}`) };
 }
 
 function wayOf(lines: string[], at: Mark[]): SplitWay {
-  const parts = at.map((m, i) => partOf(m, lines.slice(m.line, at[i + 1]?.line))).filter(p => p.content);
+  const cut = (titled: (p: PromptPart) => boolean) => at.map((m, i) => {
+    const own = lines.slice(m.line, at[i + 1]?.line);
+    const part = partOf(m, own);
+    return titled(part) ? part : partOf(m, own, false);
+  });
+  const all = cut(() => true);
+  // 每条都是「【角色】：……」，那是正文的格式，不是名字
+  const parts = cut(p => all.filter(x => x.title === p.title).length === 1).filter(p => p.content);
   return { label: `按「${at[0].shown}」拆成 ${parts.length} 条`, before: tidy(lines.slice(0, at[0].line).join('\n')), parts };
 }
 

@@ -6,7 +6,7 @@ import { type AiTrace, createPrompts, fetchAiTask, messageOf, type Paint, startA
 import { traceText } from './AiAssist';
 import { smartPaintFor } from './cover';
 import { useAct, useV4 } from './session';
-import { MAX_BATCH, roughTitle, type SplitWay, splitWays } from './splitPrompts';
+import { BATCH_READS, MAX_BATCH, roughTitle, type SplitWay, splitWays } from './splitPrompts';
 import { Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
 
 const MAX_CONTENT = 50000;
@@ -86,8 +86,9 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
     const fail = (why: string) => { if (alive()) setAi(a => ({ ...a, phase: 'failed', problem: why })); };
     setAi(a => ({ ...a, phase: 'scanning', problem: '' }));
     try {
-      // 写明的、自己改过的标题告诉 AI；先顶上的第一行不算
-      const id = await startAi('batch', { items: list.map(i => ({ title: i.mine.title || i.mine.named ? i.title.trim() : '', content: i.content })) });
+      // 写明的、自己改过的标题告诉 AI；先顶上的第一行不算。正文每条平分着给开头
+      const reads = Math.floor(BATCH_READS / list.length);
+      const id = await startAi('batch', { items: list.map(i => ({ title: i.mine.title || i.mine.named ? i.title.trim() : '', content: i.content.trim().slice(0, reads) })) });
       const until = Date.now() + GIVE_UP_MS;
       while (alive()) {
         try {

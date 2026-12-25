@@ -82,6 +82,20 @@ test('没归完先不发；人改过的标题、标签、底色、正文，AI �
   expect([two.content, two.tags, two.tagsAt]).toEqual(['标题生成器\n我改过的', ['销售与营销', '写作与表达'], 1]);
 });
 
+test('很长的一批：交给 AI 的每条只给开头、整个请求不超过接口的 256 KB；发布的还是全文', async () => {
+  const long = '长'.repeat(20000);
+  open();
+  paste(['1. ', '2. ', '3. '].map(no => no + '你是运营。' + long).join('\n'));
+  await ready();
+  const asked = sent.find(s => s.path === '/ai/tasks')!.body;
+  expect(asked.items.map((i: any) => i.content.length)).toEqual([20000, 20000, 20000]);
+  expect(new TextEncoder().encode(JSON.stringify(asked)).length).toBeLessThan(256 * 1024);
+  click('发布 3 条');
+  await screen.findByText('分享页');
+  // 第 2 条的结果说第一行是名字，太长了不当名字
+  expect(batch()[0].body.items.map((i: any) => i.content.length)).toEqual([20005, 20005, 20005]);
+});
+
 test('去掉一条、并到上一条：剩下的标签还对得上原来那一条；并回去一个字不少', async () => {
   open();
   paste();

@@ -45,7 +45,20 @@ describe('标题', () => {
     expect(splitWays('## 1. 周报助手\n你是秘书。\n## 2. 简历助手\n你是 HR。')[0].parts).toEqual([
       { lead: '## 1. 周报助手\n', title: '周报助手', content: '你是秘书。' }, { lead: '## 2. 简历助手\n', title: '简历助手', content: '你是 HR。' }]);
     expect(titles('**1. 周报助手**\n你是秘书。\n**2. 简历助手**\n你是 HR。')).toEqual(['周报助手', '简历助手']);
-    expect(titles('1. **周报助手**：你是秘书。\n2. 【简历助手】你是 HR。')).toEqual(['周报助手', '简历助手']);
+    expect(titles('1. **周报助手**：你是秘书。\n2. 【简历助手】\n你是 HR。\n3. **诗人：**写诗')).toEqual(['周报助手', '简历助手', '诗人']);
+    expect(splitWays('**1. 周报助手**：你是**秘书**。\n**2.** **简历助手**：你是 HR。')[0].parts.map(p => [p.title, p.content])).toEqual([['周报助手', '你是**秘书**。'], ['简历助手', '你是 HR。']]);
+  });
+  test('加粗、【】后面直接跟着字的是正文，不切走', () => {
+    for (const line of ['你是一名**资深编辑**，把下面的话改短。', '**只用中文**回答下面的问题：{{问题}}', '【{{产品名}}】的卖点有哪些？', '**{{产品名}}**：写三句介绍', '__init__ 是什么，解释给新人', '【简历助手】你是 HR。']) {
+      for (const no of ['1. ', '**1.** ', '**Prompt 1：** ', '__1.__ ', '（1）']) {
+        const [way] = splitWays(`${no}${line}\n${no.replace('1', '2')}改简历`);
+        expect([no, way.parts[0].title, way.parts[0].content]).toEqual([no, '', line]);
+      }
+    }
+    expect(splitWays('**1. 只用中文**回答：{{问题}}\n**2. 只用英文**回答：{{问题}}')[0].parts.map(p => [p.title, p.content])).toEqual([['', '**只用中文**回答：{{问题}}'], ['', '**只用英文**回答：{{问题}}']]);
+  });
+  test('每条都一样的「角色：」是正文的格式，不当名字', () => {
+    expect(splitWays('1. **角色**：编辑\n任务：改稿\n2. **角色**：秘书\n任务：写周报')[0].parts.map(p => [p.title, p.content])).toEqual([['', '**角色**：编辑\n任务：改稿'], ['', '**角色**：秘书\n任务：写周报']]);
   });
   test('分不清是名字还是第一句的，留在正文里，一个字不少', () => {
     expect(splitWays('1. 你是一名资深编辑\n改写下面的文章\n2. 周报助手\n你是秘书')[0].parts.map(p => [p.title, p.content])).toEqual([
