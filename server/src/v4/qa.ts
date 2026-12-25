@@ -223,7 +223,7 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
       const note = text(await bodyOf(req), 'text', '处理结果', 2000);
       const viewer=await reader();
       const target = (await pool.query('select 1 from coach_turn_all where qa_id=$1',[resolve[1]])).rowCount
-        ? 'coach_entry' : 'qa_entry';
+        ? 'coach_entry' : 'qa_entry_all';
       const done = await pool.query(
         `update ${target} set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1 and exists (select 1 from qa_audience e where e.id=$1 and (e.reader_id is null or e.reader_id=$4))`,
         [resolve[1], note, member.id, viewer??null],
