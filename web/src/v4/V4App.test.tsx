@@ -865,7 +865,8 @@ describe('问答、搜索、管理（issue #119）', () => {
     fireEvent.click(await screen.findByText('退费流程怎么走'));
     expect((await screen.findByRole('link', { name: '退费手册' })).getAttribute('href')).toBe('https://example.com/a');
     // 问答接口不核实实际模型，不写（issue #188）
-    expect(screen.getByText('提问人未记录 · 12.21 10:30')).toBeTruthy();
+    // 不是今年的记录会多写年份，跨年以后这条也要能过
+    expect(screen.getByText(/^提问人未记录 · (2026\.)?12\.21 10:30$/)).toBeTruthy();
     expect(screen.getByText('机器人原答 · 亚古兽')).toBeTruthy();
     expect(screen.queryByLabelText('处理结果', { selector: 'input' })).toBeNull();
     click('答得没用');
