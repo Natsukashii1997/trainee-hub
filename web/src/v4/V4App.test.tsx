@@ -571,6 +571,9 @@ describe('放在 GitHub 上的 Skill（issue #158）', () => {
     await waitFor(() => expect(sent('POST', '/resources/r1/use')[0].body).toEqual({ method: 'github' }));
     expect(within(screen.getByRole('region', { name: 'GitHub 仓库' })).getByRole('link').getAttribute('href')).toBe(githubUrl);
     expect(screen.getByText(/用途标签由 AI 归类：Claude（claude-x）/)).toBeTruthy();
+    // 收在页面最底下，默认不展开
+    const trace = screen.getByText('AI 参与记录').closest('details')!;
+    expect([trace.open, trace.textContent!.includes('用途标签由 AI 归类'), trace.closest('article')!.lastElementChild === trace]).toEqual([false, true, true]);
   });
 
   test('发新版本：改的是地址，不要求 ZIP；地址不对当场说明', async () => {
@@ -1070,6 +1073,19 @@ describe('知识库', () => {
     expect(within(screen.getByRole('region', { name: '最近变化' })).getByText('2026.12.20 周日 价格从 2000 元改成 1000 元')).toBeTruthy();
     expect(screen.getByRole('link', { name: '公开文章' }).getAttribute('href')).toBe('https://example.com/a');
     expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
+  });
+
+  test('AI 整理的页面：署名收在页面最底下，默认不展开；不是 AI 整理的不出现（#176）', async () => {
+    let ai: KnowledgePage['ai'] = { executor: 'claude', wanted: 'claude', model: 'claude-x', handover: '', at };
+    wiki(c => (c.path === '/knowledge/pages/p1' ? { body: { page: { ...page, ai } } } : undefined));
+    open('/v4/knowledge/p1');
+    const trace = (await screen.findByText('AI 参与记录')).closest('details')!;
+    expect([trace.open, /由 AI 整理：Claude（claude-x）.*自动发布/.test(trace.textContent!), trace.closest('article')!.lastElementChild === trace]).toEqual([false, true, true]);
+    cleanup();
+    ai = null;
+    open('/v4/knowledge/p1');
+    await screen.findByRole('link', { name: '给材料' });
+    expect(screen.queryByText('AI 参与记录')).toBeNull();
   });
 
   const auto = (over: Partial<WikiAuto> = {}): WikiAuto => ({ paused: false, waiting: 0, running: false, toCheck: 0, failed: 0, stuck: [], restUntil: null, problem: '', log: [], ...over });

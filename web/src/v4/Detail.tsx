@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fmtCn, fmtFull } from '../lib/time';
 import { changeStatus, copyText, fetchResource, fetchVersion, removeHelp, type ResourceDetail, type ResourceVersion, setHelp, sizeText } from './api';
-import { traceText } from './AiAssist';
+import { AiTraces, traceText } from './AiAssist';
 import FillForm from './FillForm';
 import { FavoriteButton, helpText, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
 import { useAct, useLoad } from './session';
@@ -22,6 +22,7 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
   /** 正在看的旧版本；null = 当前版本 */
   const [old, setOld] = useState<ResourceVersion | null>(null);
   const v = old ?? r.version;
+  const confirmed = `${r.isOwner ? '你' : '上传的人'}确认后保存。`;
   const show = (no: number) => act(async () => { setOld(no === r.version.no ? null : await fetchVersion(r.id, no)); });
 
   return (
@@ -37,7 +38,6 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
             {[r.authorName, r.publishedAt ? `${fmtFull(r.publishedAt)} 上架` : '', ...r.tags].filter(Boolean).join(' · ')}
           </p>
         </div>
-        {r.tagsAi && <p className="v4-hint v4-ai">用途标签由 AI 归类：{traceText(r.tagsAi)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
         {r.unpublished && (
           <p className="v4-alert">
             {r.unpublished.by} 在 {fmtCn(r.unpublished.at)}下架了它{r.unpublished.reason ? `，原因：${r.unpublished.reason}` : '，没写原因'}。其他成员现在看不到。{r.unpublished.byAuthor && !r.canManage ? '这是原作者撤下的，只有原作者能恢复。' : ''}
@@ -112,7 +112,6 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
               )}
             </div>
             <pre className="v4-pre">{v.content}</pre>
-            {v.ai && <p className="v4-hint v4-ai">{r.type === 'prompt' ? '变量由 AI 建议' : '使用说明由 AI 起草'}：{traceText(v.ai)}。{r.isOwner ? '你' : '上传的人'}确认后保存。</p>}
           </section>
         )}
 
@@ -138,6 +137,11 @@ function DetailBody({ resource: r, onChange, reload }: { resource: ResourceDetai
             ))}
           </ul>
         </section>
+
+        <AiTraces lines={[
+          ...(r.tagsAi ? [`用途标签由 AI 归类：${traceText(r.tagsAi)}。${confirmed}`] : []),
+          ...(v.ai ? [`${r.type === 'prompt' ? '变量由 AI 建议' : '使用说明由 AI 起草'}：${traceText(v.ai)}。${confirmed}`] : []),
+        ]} />
       </article>
     </>
   );

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { fmtDateTime, fmtFull } from '../lib/time';
-import { traceText } from './AiAssist';
+import { AiTraces, traceText } from './AiAssist';
 import { fetchKnowledgePage, fetchVersions, restoreVersion } from './api';
 import { ACTION } from './KnowledgeEdit';
 import { Markdown } from './Markdown';
@@ -38,9 +38,9 @@ export default function KnowledgePage() {
                 </ul>
               </section>
             )}
-            {p.ai && <p className="v4-hint">由 AI 整理：{traceText(p.ai)}，自动发布。</p>}
             {p.merged.length > 0 && <Merged pages={p.merged} reload={load.reload} />}
             {me?.isAdmin && <History key={p.version} id={p.id} current={p.version} reload={load.reload} />}
+            <AiTraces lines={p.ai ? [`由 AI 整理：${traceText(p.ai)}，自动发布。`] : []} />
           </article>
         </>
       )}
