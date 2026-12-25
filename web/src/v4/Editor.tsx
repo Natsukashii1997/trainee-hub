@@ -1,17 +1,19 @@
 // v4 上传创作台、改信息、发新版本（PRD v4.0 第 4.2 节，issue #114）。
 // 上传页采用「左极简投递 · 右 1:1 实时卡片预览」双栏创作台：内容先行、标题必填、一句话介绍选填、用途标签 AI 自动归类。
-import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   addVersion, changeStatus, createResource, editResource, fetchResource, fetchTags, type InfoInput, MAX_IMAGE_MB, MAX_PACKAGE_MB, MAX_TAGS, messageOf, type Paint, packageProblem, readImage, readPackage,
   type ResourceDetail, type ResourceType, sizeText, type VersionInput,
 } from './api';
 import { AiAssist, traceText } from './AiAssist';
-import { PAINT_META, parseGithubUrl, smartPaintFor } from './cover';
+import BatchStudio from './BatchStudio';
+import { parseGithubUrl, smartPaintFor } from './cover';
 import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 import { Back, PageHead, Segmented } from './shell';
-import { ShareCardPreview } from './ShareCard';
+import { looksLikeBatch } from './splitPrompts';
+import { PromptModes, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
 import { readDetails, readSkill, type SkillInfo, zipFolder } from './skillFile';
 import { useAutoTags } from './useAutoTags';
 import { applyIdeas, type VariableIdea, variablesOf } from './variables';
@@ -45,6 +47,8 @@ export function NewResource() {
   const [type, setType] = useState<ResourceType>(params.get('type') === 'skill' ? 'skill' : 'prompt');
   const [skillSource, setSkillSource] = useState<'zip' | 'github'>('zip');
   const [content, setContent] = useState('');
+  /** 批量上传；auto：在「一条」里点了「拆开」过来的 */
+  const [batch, setBatch] = useState<false | 'auto' | 'empty'>(false);
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -73,11 +77,12 @@ export function NewResource() {
 
   const parsedGh = parseGithubUrl(githubUrl);
   const vars = type === 'prompt' ? variablesOf(content) : [];
+  const batchCount = useMemo(() => (type === 'prompt' && !batch ? looksLikeBatch(content) : 0), [type, batch, content]);
 
   // 有内容可归类时给出它的特征；标题、介绍改了也重新归一次。手动选过标签就不再自动归，除非点「重新识别」
   const source = type === 'prompt' ? content.trim() : skillSource === 'github' ? parsedGh?.url ?? '' : file ? `${file.name} ${file.size} ${file.lastModified}` : '';
   const ai = useAutoTags({
-    signature: source && availableTags.length ? JSON.stringify([type, skillSource, source, title.trim(), summary.trim()]) : '',
+    signature: source && !(batch && type === 'prompt') && availableTags.length ? JSON.stringify([type, skillSource, source, title.trim(), summary.trim()]) : '',
     off: manualTags,
     input: async () => {
       const about = { type, title: title.trim(), summary: summary.trim() };
@@ -155,11 +160,7 @@ export function NewResource() {
   const toggleTag = (t: string) => {
     setManualTags(true);
     setProblem('');
-    setTags(cur => {
-      if (cur.includes(t)) return cur.filter(x => x !== t);
-      if (cur.length >= MAX_TAGS) return cur;
-      return [...cur, t];
-    });
+    setTags(cur => toggledTags(cur, t));
   };
 
   const publish = () => {
@@ -202,18 +203,24 @@ export function NewResource() {
     });
   };
 
-  const currentPaintName = PAINT_META.find(p => p.id === paint)?.name ?? '';
+  const modes = <PromptModes batch={Boolean(batch)} onChange={on => { setBatch(on && 'empty'); setProblem(''); }} />;
+  const tagsProblem = tagsLoad.error && <button type="button" className="v4-btn-s" onClick={() => void tagsLoad.reload()}>标签没取到，重试</button>;
 
   return (
     <>
       <PageHead line back={<Back to="/v4/share">返回分享</Back>} title="上传分享" actions={<Segmented label="类型" options={STUDIO_TYPES} value={type} onChange={switchType} />} />
-      <div className="v4-studio-grid">
+      {/* 切去看 Skill 再回来，拆好的还在 */}
+      {batch && <div hidden={type !== 'prompt'}><BatchStudio modes={modes} text={content} onText={setContent} tags={availableTags} tagsProblem={tagsProblem} start={batch === 'auto'} /></div>}
+      {(!batch || type !== 'prompt') && <div className="v4-studio-grid">
         <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
           {type === 'prompt' ? (
             <div className="v4-studio-field">
-              <label className="v4-studio-label" htmlFor="v4-studio-prompt">
-                Prompt 内容 <span className="v4-note-req">必填</span>
-              </label>
+              <div className="v4-studio-field-head">
+                <label className="v4-studio-label" htmlFor="v4-studio-prompt">
+                  Prompt 内容 <span className="v4-note-req">必填</span>
+                </label>
+                {modes}
+              </div>
               <div className="v4-prompt-canvas">
                 <textarea
                   id="v4-studio-prompt"
@@ -231,6 +238,9 @@ export function NewResource() {
                   <span className="v4-char-count">{content.trim().length} 字</span>
                 </div>
               </div>
+              {batchCount > 1 && (
+                <p className="v4-batch-hint">看着像 {batchCount} 条 Prompt。<button type="button" className="v4-btn-retag" onClick={() => setBatch('auto')}>拆成 {batchCount} 条分别录入</button></p>
+              )}
             </div>
           ) : (
             <div className="v4-studio-field">
@@ -386,9 +396,7 @@ export function NewResource() {
               <div className="v4-ai-tag-box">
                 <div className="v4-ai-status-row">
                   <span className={`v4-ai-pill ${aiLook}`} role="status" title={!manualTags && ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
-                    <svg className="v4-ai-sparkle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z" />
-                    </svg>
+                    <Sparkle />
                     <span>{aiText}</span>
                   </span>
                   {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
@@ -402,27 +410,8 @@ export function NewResource() {
                   )}
                 </div>
 
-                {tagsLoad.error && (
-                  <button type="button" className="v4-btn-s" onClick={() => void tagsLoad.reload()}>标签没取到，重试</button>
-                )}
-
-                <div className="v4-ai-tags-list" role="group" aria-label="用途标签">
-                  {availableTags.map(t => {
-                    const on = tags.includes(t);
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        className="v4-studio-tag"
-                        aria-pressed={on}
-                        disabled={!on && tags.length >= MAX_TAGS}
-                        onClick={() => toggleTag(t)}
-                      >
-                        {t}
-                      </button>
-                    );
-                  })}
-                </div>
+                {tagsProblem}
+                <TagChips all={availableTags} tags={tags} onToggle={toggleTag} />
               </div>
             </div>
 
@@ -439,44 +428,11 @@ export function NewResource() {
             </div>
           </form>
 
-          <aside className="v4-studio-preview" aria-label="卡片实时预览">
-            <div className="v4-preview-head">
-              <span>卡片预览</span>
-              <span>{currentPaintName}</span>
-            </div>
-            <div className="v4-preview-stage">
-              <div className="v4-preview-glow" aria-hidden="true" />
-              <ShareCardPreview
-                draft={{
-                  type,
-                  skillSource,
-                  paint,
-                  title,
-                  summary,
-                  content,
-                  zipName: file?.name ?? '',
-                  zipSize: file ? sizeText(file.size) : '',
-                  githubRepo: parsedGh?.display ?? '',
-                  tags,
-                }}
-              />
-            </div>
-            <div className="v4-swatch-row" role="group" aria-label="选择卡片底色">
-              {PAINT_META.map(p => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="v4-swatch"
-                  style={{ background: p.dot }}
-                  title={p.name}
-                  aria-label={`色卡：${p.name}`}
-                  aria-pressed={paint === p.id}
-                  onClick={() => { setPaint(p.id); setManualPaint(true); }}
-                />
-              ))}
-            </div>
-          </aside>
-        </div>
+          <StudioPreview onPaint={p => { setPaint(p); setManualPaint(true); }}
+            draft={{
+              type, skillSource, paint, title, summary, content, tags, zipName: file?.name ?? '', zipSize: file ? sizeText(file.size) : '', githubRepo: parsedGh?.display ?? '',
+            }} />
+      </div>}
     </>
   );
 }

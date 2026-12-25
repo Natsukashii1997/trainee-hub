@@ -167,6 +167,9 @@ export const fetchResource = (id: string) => one(`/resources/${id}`);
 export const fetchVersion = (id: string, no: number) => json<{ version: ResourceVersion }>(`/resources/${id}/versions/${no}`).then(r => r.version);
 
 export const createResource = (type: ResourceType, info: InfoInput, version: VersionInput) => one('/resources', 'POST', { type, ...info, ...version });
+export interface PromptInput extends InfoInput { content: string; /** 标签来自那次归类的第几条，从 0 数 */ tagsAt?: number }
+/** 一次录入并上架多条 Prompt：有一条不行就都不录 */
+export const createPrompts = (items: PromptInput[], tagsTaskId: string) => json<{ ids: string[] }>('/resources/batch', 'POST', { items, tagsTaskId }).then(r => r.ids);
 export const editResource = (id: string, info: InfoInput) => one(`/resources/${id}/edit`, 'POST', info);
 export const addVersion = (id: string, version: VersionInput) => json<{ version: { no: number } }>(`/resources/${id}/versions`, 'POST', version);
 export const changeStatus = (id: string, action: 'publish' | 'unpublish' | 'restore', reason = '') => one(`/resources/${id}/${action}`, 'POST', { reason });
@@ -278,7 +281,7 @@ export const createAgentKey = (name: string, purpose: KeyPurpose) => json<{ toke
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
 
 export type Executor = 'claude' | 'codex';
-export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify' | 'wiki';
+export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify' | 'batch' | 'wiki';
 export const EXECUTOR_TEXT: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
 /** AI 产出的留痕：wanted 是原定执行方，转交给备用时 handover 写原因 */
 export interface AiTrace { executor: Executor; model: string; at: string; wanted: Executor; handover: string }

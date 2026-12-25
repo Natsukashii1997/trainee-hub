@@ -1,6 +1,6 @@
-// v4.0 平台里的 AI 功能（PRD v4.0 第 4.2、5.1、5.2、11 节，issue #132、#158）：补全 Skill 的使用说明和标签、建议 Prompt 里的变量、上传时归类用途标签、自动整理知识库。
+// v4.0 平台里的 AI 功能（PRD v4.0 第 4.2、5.1、5.2、11 节，issue #132、#158、#176）：补全 Skill 的使用说明和标签、建议 Prompt 里的变量、上传时归类用途标签、批量上传时给每条起标题和归类、自动整理知识库。
 // 平台只排任务、验结果；真正调 AI 的是 Mac 上的 AI 助手（aiWorker.ts），用本机登录的 Claude 或 Codex。
-// 前三项的结果只是建议：作者在表单里确认、存下来才生效，存的那一版记着是哪次任务。知识库整理没有人点，AI 助手空下来就自动排，结果直接发布（wikiAuto.ts）。
+// 前四项的结果只是建议：作者在表单里确认、存下来才生效，存的那一版记着是哪次任务。知识库整理没有人点，AI 助手空下来就自动排，结果直接发布（wikiAuto.ts）。
 import type http from 'node:http';
 import type pg from 'pg';
 import { send } from '../http.ts';
@@ -14,7 +14,7 @@ import type { Member } from './session.ts';
 const EXECUTORS = ['claude', 'codex'] as const;
 export type Executor = (typeof EXECUTORS)[number];
 const NAME: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
-const FEATURES = ['skill_info', 'prompt_vars', 'classify', 'wiki'] as const;
+const FEATURES = ['skill_info', 'prompt_vars', 'classify', 'batch', 'wiki'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** AI 助手几秒来一次；这么久没来就当它不在线 */
@@ -22,7 +22,9 @@ const ONLINE = `interval '1 minute'`;
 /** 排队加执行最多等这么久 */
 const TIMEOUT = `interval '4 minutes'`;
 /** 每人每小时最多几次。归类是填表时自动做的，次数放宽 */
-const PER_HOUR: Record<Feature, number> = { skill_info: 20, prompt_vars: 20, classify: 60, wiki: WIKI_PER_HOUR };
+const PER_HOUR: Record<Feature, number> = { skill_info: 20, prompt_vars: 20, classify: 60, batch: 20, wiki: WIKI_PER_HOUR };
+/** 上传表单自己排的，不是人点的按钮：内容改了，还没开始做的旧任务就不做了 */
+const AUTO: Feature[] = ['classify', 'batch'];
 
 const oneOf = <T extends string>(all: readonly T[], v: unknown, label: string): T => {
   const hit = all.find(x => x === v);
@@ -31,6 +33,9 @@ const oneOf = <T extends string>(all: readonly T[], v: unknown, label: string): 
 };
 /** 归类只看开头这么多字：够判断用途，又不会让长文拖慢 */
 const CLASSIFY_READS = 8000;
+/** 批量上传一次最多几条（web/src/v4/splitPrompts.ts 也写着）；整批一共给 AI 看这么多字，每条平分 */
+export const MAX_BATCH = 30;
+const BATCH_READS = 60000;
 const knownTags = (given: unknown, tags: string[]) => [...new Set(strings(given))].filter(t => tags.includes(t)).slice(0, 3);
 
 const SPECS: Record<Feature, Spec> = {
@@ -89,6 +94,36 @@ const SPECS: Record<Feature, Spec> = {
         .filter(([, v]) => v).map(([label, v]) => data(label, String(v))),
     ].join('\n\n'),
     check: (out, _input, tags) => (Array.isArray(out.tags) ? { tags: knownTags(out.tags, tags) } : null),
+  },
+  batch: {
+    input(b) {
+      const given = Array.isArray(b.items) ? b.items.map(obj) : [];
+      if (!given.length || given.length > MAX_BATCH) throw bad(`一次要有 1 到 ${MAX_BATCH} 条`);
+      const items = given.map((i, at) => ({ title: text(i, 'title', '标题', 100), content: text(i, 'content', `第 ${at + 1} 条的正文`, 60000, true).slice(0, Math.floor(BATCH_READS / given.length)) }));
+      return { items };
+    },
+    schema: closed({ items: { type: 'array', items: closed({ no: { type: 'integer' }, title: { type: 'string' }, name_line: { type: 'boolean' }, tags: { type: 'array', items: { type: 'string' } } }) } }),
+    prompt: (i, tags) => {
+      const items = (i.items as Body[]).map(obj);
+      return [
+        `下面是同事要一起分享到团队平台的 ${items.length} 条 Prompt，太长的只给了开头。每条单独判断，互不影响；items 里每条一项，不多不少，no 是第几条。`,
+        'title：这条 Prompt 的名字，简体中文，4 到 16 个字，说清它帮人做成什么（如「周报改写助手」），不加书名号、序号和句号；已经给了标题的照抄。',
+        'name_line：正文的第一行只是这条 Prompt 的名字、删掉它 Prompt 照样完整，才是 true；第一行是给 AI 的话（角色、要求、任务），或者拿不准，都是 false。是 true 的，title 就照抄这一行。',
+        `tags：1 到 3 个用途标签，按它帮人做成的事归类，不按里面出现的个别词，最贴切的放第一个，只在确实符合时才给第二、第三个；只能从这些里选：${tags.join('、')}。看不出用途时给空数组。`,
+        DATA_ONLY,
+        ...items.map((x, at) => data(`第${at + 1}条`, `${str(x.title) && `标题：${str(x.title)}\n`}正文：\n${str(x.content)}`)),
+      ].join('\n\n');
+    },
+    // 按 no 对回原来的顺序；漏了的那条给空的，由人自己填
+    check(out, input, tags) {
+      if (!Array.isArray(out.items)) return null;
+      const got = new Map(out.items.map(obj).map(x => [x.no, x]));
+      const items = (input.items as Body[]).map((_, at) => {
+        const x = got.get(at + 1);
+        return { title: str(x?.title).slice(0, 100), nameLine: x?.name_line === true, tags: knownTags(x?.tags, tags) };
+      });
+      return items.some(x => x.title || x.tags.length) ? { items } : null;
+    },
   },
   wiki: WIKI_SPEC,
 };
@@ -163,12 +198,12 @@ async function createTask(pool: pg.Pool, m: Member, b: Body) {
   return tx(pool, async c => {
     // 同一个人的请求排队判断，连点也不会超额
     await c.query('select 1 from member where id = $1 for update', [m.id]);
-    // 归类跟着内容走：内容又改了，还没开始做的旧任务就不做了。其他功能是自己点的，一次一个
-    const auto = feature === 'classify';
+    // 其他功能是自己点的，一次一个
+    const auto = AUTO.includes(feature);
     if (auto) await c.query(`update ai_task set status = 'failed', input = null, finished_at = now(), error = '内容又改了，这次没做' where member_id = $1 and feature = $2 and status = 'queued'`, [m.id, feature]);
     const { rows: [n] } = await c.query<{ open: number; hour: number }>(
       `select count(*) filter (where status in ('queued', 'running'))::int as open, count(*) filter (where created_at > now() - interval '1 hour')::int as hour from ai_task
-        where member_id = $1 and (feature = 'classify') = $2 and feature <> 'wiki'`, [m.id, auto]);
+        where member_id = $1 and case when $2 then feature = $3 else feature <> all ($4) and feature <> 'wiki' end`, [m.id, auto, feature, AUTO]);
     if (n.open && !auto) throw new ApiError(409, '上一个还没做完，等它结束再试');
     if (n.hour >= PER_HOUR[feature]) throw new ApiError(429, `一小时最多用 ${PER_HOUR[feature]} 次，请稍后再试`);
     const { rows } = await c.query<{ id: string }>(
@@ -191,10 +226,12 @@ export async function checkAiTask(c: pg.PoolClient, m: Member, id: string, type:
   if (!rowCount) throw bad('AI 建议的编号不对，请重新生成一次');
 }
 
-/** 存的标签和自己某次归类的结果一样，才记成 AI 归的；改过的就是人选的，返回空 */
-export async function tagsTaskOf(c: pg.PoolClient, m: Member, id: string, tags: string[]): Promise<string | null> {
+/** 存的标签和自己某次归类的结果一样，才记成 AI 归的；改过的就是人选的，返回空。at：批量上传时是那一批的第几条，从 0 数 */
+export async function tagsTaskOf(c: pg.PoolClient, m: Member, id: string, tags: string[], at?: number): Promise<string | null> {
   if (!id || !tags.length) return null;
-  const { rows } = await c.query<{ tags: unknown }>(`select result -> 'tags' as tags from ai_task where id = $1 and member_id = $2 and status = 'done' and feature = 'classify'`, [id, m.id]);
+  const { rows } = await c.query<{ tags: unknown }>(
+    `select case when feature = 'classify' then result -> 'tags' else result -> 'items' -> $3::int -> 'tags' end as tags
+       from ai_task where id = $1 and member_id = $2 and status = 'done' and feature = $4`, [id, m.id, at ?? null, at === undefined ? 'classify' : 'batch']);
   const given = strings(rows[0]?.tags);
   return given.length === tags.length && tags.every(t => given.includes(t)) ? id : null;
 }
