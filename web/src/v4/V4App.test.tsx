@@ -350,7 +350,7 @@ describe('上传', () => {
     await screen.findByRole('heading', { name: '上传分享' });
     fill();
     fireEvent.click(await screen.findByRole('button', { name: '调研与分析' }));
-    click('色卡：柔雾薰衣草');
+    click('色卡：云雾丁香');
     click('发布分享');
     expect(await screen.findByText('已发布，全员可见')).toBeTruthy();
     expect(sent('POST', '/resources')[0].body).toEqual({
@@ -444,7 +444,7 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     type(/^Prompt 内容/, '做周报');
     expect(await screen.findByText(/AI 已自动填充/)).toBeTruthy();
     expect([pressed('品牌与营销'), pressed('写作与表达')]).toEqual(['true', 'true']);
-    expect(pressed('色卡：晴空淡蓝')).toBe('true');
+    expect(pressed('色卡：冰川雾蓝')).toBe('true');
     click('重新识别');
     await waitFor(() => expect(asked).toEqual(['做周报', '做周报']));
     expect(await screen.findByText(/AI 已自动填充/)).toBeTruthy();
