@@ -107,7 +107,7 @@ const skill = (over: Body = {}): Body => ({
   type: 'skill',
   title: '周报助手',
   summary: '把一周的记录整理成周报',
-  tags: ['办公与自动化'],
+  tags: ['办公与效率'],
   original: true,
   package: pkg(zip('v1')),
   ...over,

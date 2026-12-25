@@ -7,10 +7,11 @@ import { send } from '../http.ts';
 import type { AgentKey } from './captures.ts';
 import { allow, bad, type Body, bodyOf, jsonOf, needAdmin, text } from './input.ts';
 import { blanksOf, holderList } from './blanks.ts';
-import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
+import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings, type Tag } from './aiSpec.ts';
 import { applyWiki, queueWiki, WIKI_PER_HOUR, WIKI_SPEC } from './wikiAuto.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
+import { tagsForAi } from './tags.ts';
 
 const EXECUTORS = ['claude', 'codex'] as const;
 export type Executor = (typeof EXECUTORS)[number];
@@ -44,10 +45,12 @@ const IDEA_FIELDS = {
   title: { type: 'string' }, summary: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
   blanks: { type: 'array', items: closed({ no: { type: 'integer' }, name: { type: 'string' }, multiline: { type: 'boolean' } }) },
 };
-const ideaRules = (tags: string[]) => [
+/** 用途标签的名字，后面跟着这一类放什么 */
+const tagList = (tags: Tag[]) => tags.map(t => `- ${t.name}${t.about && `：${t.about}`}`).join('\n');
+const ideaRules = (tags: Tag[]) => [
   'title：这条 Prompt 的名字，简体中文，4 到 16 个字，说清它帮人做成什么（如「周报改写助手」），不加书名号、序号和句号；已经给了标题的照抄。',
   'summary：放在标题下面的一句话介绍，简体中文，6 到 18 个字，说标题没说到的特点、做法或得到什么（如标题「客服回复润色」配「语气友好但不过度道歉」），不重复标题，只说正文里有的，句末不加句号。',
-  `tags：1 到 3 个用途标签，按它帮人做成的事归类，不按里面出现的个别词，最贴切的放第一个，只在确实符合时才给第二、第三个；只能从这些里选：${tags.join('、')}。看不出用途时给空数组。`,
+  `tags：1 到 3 个用途标签，按它帮人做成的事归类，不按里面出现的个别词，最贴切的放第一个，只在确实符合时才给第二、第三个；看不出用途时给空数组。只能从下面这些里选，冒号后面是这一类放什么，tags 里只写冒号前面的名字：\n${tagList(tags)}`,
   'blanks：「可能是占位的地方」里，确实是留给使用的人自己填的，才给一项：no 是清单里的编号；name 是这个空的名字，简体中文，2 到 8 个字，放回原处读得通（如「最近〔XX〕天」叫「天数」），同一样东西用同一个名字，不同的用不同的名字；multiline 表示要填一大段。小标题（如【角色】【要求】）、代码、示例、固定写法都不是占位。没有清单就给空数组。',
 ].join('\n');
 /** 正文，加上程序找出来的可能是占位的地方 */
@@ -66,7 +69,7 @@ const SPECS: Record<Feature, Spec> = {
     prompt: (i, tags) => [
       '你在帮同事把一个 Agent Skill 上架到团队的分享平台。根据下面的资料写两样东西：',
       '1. usage：使用说明，简体中文，纯文字不用 Markdown 标记，300 字以内，依次分四段，每段以小标题加冒号开头：「适合什么时候用：」「怎么安装：」「怎么触发：」「需要什么：」。资料里没写的不要编；安装办法没写时，写把文件夹放进自己所用 AI 工具的 Skill 目录。需要什么只写资料里出现的依赖，没有就写「没有额外依赖」。',
-      `2. tags：最多 3 个用途标签，只能从这些里选：${tags.join('、')}。`,
+      `2. tags：最多 3 个用途标签，只能从下面这些里选，冒号后面是这一类放什么，tags 里只写冒号前面的名字：\n${tagList(tags)}`,
       DATA_ONLY, data('SKILL.md', String(i.skill)), data('文件列表', strings(i.files).join('\n')), data('脚本里用到的依赖', strings(i.needs).join('、') || '没认出来'),
     ].join('\n\n'),
     check(out, _input, tags) {
@@ -112,7 +115,7 @@ const SPECS: Record<Feature, Spec> = {
       ...(i.summary ? [data('作者写的介绍', String(i.summary))] : []), promptData('Prompt', i.title, String(i.content)),
     ] : [
       '下面是同事要分享到团队平台的一个 Agent Skill。按它帮人做成的事归类，不按里面出现的个别词。',
-      `tags：1 到 3 个用途标签，最贴切的放第一个，只在确实符合时才给第二、第三个；只能从这些里选：${tags.join('、')}。内容看不出用途时给空数组。`,
+      `tags：1 到 3 个用途标签，最贴切的放第一个，只在确实符合时才给第二、第三个；内容看不出用途时给空数组。只能从下面这些里选，冒号后面是这一类放什么，tags 里只写冒号前面的名字：\n${tagList(tags)}`,
       DATA_ONLY,
       ...([['标题', i.title], ['一句话介绍', i.summary], ['GitHub 仓库', i.repo], ['文件列表', strings(i.files).join('\n')], ['SKILL.md', i.content]] as [string, unknown][])
         .filter(([, v]) => v).map(([label, v]) => data(label, String(v))),
@@ -154,7 +157,7 @@ const SPECS: Record<Feature, Spec> = {
   wiki: WIKI_SPEC,
 };
 
-const tagNames = async (c: pg.Pool | pg.PoolClient) => (await c.query<{ name: string }>('select name from resource_tag')).rows.map(r => r.name);
+const tagNames = async (c: pg.Pool | pg.PoolClient) => (await tagsForAi(c)).map(t => t.name);
 
 /* ---------- 设置与状态 ---------- */
 
@@ -315,7 +318,7 @@ async function next(pool: pg.Pool, key: AgentKey, b: Body) {
      ) returning id, feature, executor, input`, [key.tenant]);
   if (!rows[0]) return null;
   const { id, feature, executor, input } = rows[0];
-  return { id, executor, prompt: SPECS[feature].prompt(input, await tagNames(pool)), schema: schemaOf(feature, input) };
+  return { id, executor, prompt: SPECS[feature].prompt(input, await tagsForAi(pool)), schema: schemaOf(feature, input) };
 }
 
 async function finish(pool: pg.Pool, key: AgentKey, b: Body) {

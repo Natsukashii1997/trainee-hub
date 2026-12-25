@@ -464,7 +464,10 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-tags th { width: 20%; }
 .v4-tags th:last-child { width: 60%; }
 .v4-tags td { height: 55px; padding-top: 6px; padding-bottom: 6px; }
+.v4-tags .v4-confirm { align-items: flex-start; }
 .v4-tags .v4-confirm .v4-input { width: 220px; }
+.v4-tags .v4-confirm input.v4-input { width: 140px; }
+.v4-tags .v4-confirm textarea.v4-input { flex: 1; min-width: 0; line-height: 22px; }
 
 .v4-card-foot { margin-top: auto; }
 

@@ -85,52 +85,75 @@ const find = async (query: string, who = 'bob') => {
 };
 
 describe('用途标签', () => {
-  test('一开始是 PRD 的八个；全员能读，没登录不能；管理接口只给管理者', async () => {
-    assert.deepEqual(await names(), ['写作与表达', '调研与分析', '数据处理', '产品与设计', '编程与开发', '销售与营销', '办公与自动化', '日常与趣味']);
+  test('一开始是 PRD 的九个；全员能读，没登录不能；管理接口只给管理者', async () => {
+    assert.deepEqual(await names(), ['AI 协作', '思考与决策', '编程与开发', '产品与设计', '调研与分析', '写作与表达', '品牌与营销', '办公与效率', '学习与生活']);
     assert.equal((await call(null, '/api/v4/tags')).status, 401);
     assert.equal((await call('bob', '/api/v4/admin/tags')).status, 403);
-    for (const action of ['', '/rename', '/remove', '/order']) assert.equal((await call('bob', `/api/v4/admin/tags${action}`, 'POST', { name: '数据处理' })).status, 403);
-    assert.equal((await names()).length, 8);
+    for (const action of ['', '/rename', '/remove', '/order']) assert.equal((await call('bob', `/api/v4/admin/tags${action}`, 'POST', { name: '调研与分析' })).status, 403);
+    assert.equal((await names()).length, 9);
   });
 
   test('新增：排在最后，马上能用；空的、太长的、重名的不收', async () => {
     const r = await admin('', { name: ' 留学业务 ' });
-    assert.deepEqual((r.body.tags as Body[]).at(-1), { name: '留学业务', used: 0 });
+    assert.deepEqual((r.body.tags as Body[]).at(-1), { name: '留学业务', about: '', used: 0 });
     assert.deepEqual(await tagsOf(await create({ tags: ['留学业务'] })), ['留学业务']);
     assert.equal((await admin('', { name: '留学业务' })).status, 409);
     for (const name of ['', '  ', '字'.repeat(21), 3]) assert.equal((await admin('', { name } as Body)).status, 400);
   });
 
   test('改名：资源和筛选一起变，草稿也变；改成已有的名字不行', async () => {
-    const id = await create({ tags: ['数据处理', '编程与开发'] });
-    const draft = await create({ tags: ['数据处理'] }, 'alice', false);
-    assert.equal((await admin('/rename', { from: '数据处理', to: '数据与表格' })).status, 200);
+    const id = await create({ tags: ['调研与分析', '编程与开发'] });
+    const draft = await create({ tags: ['调研与分析'] }, 'alice', false);
+    assert.equal((await admin('/rename', { from: '调研与分析', to: '数据与表格' })).status, 200);
     assert.deepEqual(await tagsOf(id), ['数据与表格', '编程与开发']);
     assert.deepEqual(await tagsOf(draft), ['数据与表格']);
-    assert.equal((await names())[2], '数据与表格');
+    assert.equal((await names())[4], '数据与表格');
     assert.deepEqual((await find('tag=数据与表格')).ids, [id]);
-    assert.equal((await call('bob', `/api/v4/resources?tag=${encodeURIComponent('数据处理')}`)).status, 400);
+    assert.equal((await call('bob', `/api/v4/resources?tag=${encodeURIComponent('调研与分析')}`)).status, 400);
     assert.equal((await admin('/rename', { from: '数据与表格', to: '编程与开发' })).status, 409);
     assert.equal((await admin('/rename', { from: '没有的', to: '新的' })).status, 404);
   });
 
+  test('这一类放什么：每个都写了，能改、能清空，改名不丢；太长的不收', async () => {
+    const about = async (name: string) => ((await call('admin', '/api/v4/admin/tags')).body.tags as { name: string; about: string }[]).find(t => t.name === name)?.about;
+    assert.ok(((await call('admin', '/api/v4/admin/tags')).body.tags as { name: string; about: string }[]).filter(t => t.name !== '留学业务').every(t => t.about));
+    assert.equal((await admin('/rename', { from: 'AI 协作', to: 'AI 协作', about: ' 让 AI\n更会干活 ' })).status, 200);
+    assert.equal(await about('AI 协作'), '让 AI 更会干活');
+    assert.equal((await admin('/rename', { from: 'AI 协作', to: '和 AI 协作' })).status, 200);
+    assert.equal(await about('和 AI 协作'), '让 AI 更会干活');
+    for (const bad of ['字'.repeat(201), 3, null]) assert.equal((await admin('/rename', { from: '和 AI 协作', to: '和 AI 协作', about: bad })).status, 400);
+    assert.equal((await admin('/rename', { from: '和 AI 协作', to: 'AI 协作', about: '' })).status, 200);
+    assert.equal(await about('AI 协作'), '');
+  });
+
+  test('哪些标签下有内容：按种类分开，只算已上架的', async () => {
+    const used = async () => (await call('bob', '/api/v4/tags')).body.used as { prompt: string[]; skill: string[] };
+    await admin('', { name: '空的类' });
+    assert.ok(!(await used()).prompt.includes('空的类'));
+    const id = await create({ tags: ['空的类'] }, 'alice', false);
+    assert.ok(!(await used()).prompt.includes('空的类'));
+    assert.equal((await call('alice', `/api/v4/resources/${id}/publish`, 'POST', {})).status, 200);
+    assert.equal((await used()).prompt.filter(t => t === '空的类').length, 1);
+    assert.ok(!(await used()).skill.includes('空的类'));
+  });
+
   test('删除：在用的要选并入哪个，并入后不重复；没人用的直接删', async () => {
-    const both = await create({ tags: ['产品与设计', '销售与营销', '写作与表达'] });
-    const one = await create({ tags: ['销售与营销'] });
-    const refusedRemove = await admin('/remove', { name: '销售与营销' });
+    const both = await create({ tags: ['产品与设计', '品牌与营销', '写作与表达'] });
+    const one = await create({ tags: ['品牌与营销'] });
+    const refusedRemove = await admin('/remove', { name: '品牌与营销' });
     assert.equal(refusedRemove.status, 409);
     assert.match(String(refusedRemove.body.error), /2 个资源/);
-    assert.equal((await admin('/remove', { name: '销售与营销', into: '销售与营销' })).status, 400);
-    assert.equal((await admin('/remove', { name: '销售与营销', into: '没有的' })).status, 404);
-    assert.deepEqual(await tagsOf(one), ['销售与营销']);
-    assert.equal((await admin('/remove', { name: '销售与营销', into: '产品与设计' })).status, 200);
+    assert.equal((await admin('/remove', { name: '品牌与营销', into: '品牌与营销' })).status, 400);
+    assert.equal((await admin('/remove', { name: '品牌与营销', into: '没有的' })).status, 404);
+    assert.deepEqual(await tagsOf(one), ['品牌与营销']);
+    assert.equal((await admin('/remove', { name: '品牌与营销', into: '产品与设计' })).status, 200);
     assert.deepEqual(await tagsOf(both), ['产品与设计', '写作与表达']);
     assert.deepEqual(await tagsOf(one), ['产品与设计']);
-    assert.equal((await admin('/remove', { name: '日常与趣味' })).status, 200);
-    assert.ok(!(await names()).includes('日常与趣味'));
-    const gone = await call('alice', '/api/v4/resources', 'POST', { type: 'prompt', title: 'x', summary: 'x', tags: ['日常与趣味'], original: false, content: 'x', exampleOutput: 'x' });
+    assert.equal((await admin('/remove', { name: '学习与生活' })).status, 200);
+    assert.ok(!(await names()).includes('学习与生活'));
+    const gone = await call('alice', '/api/v4/resources', 'POST', { type: 'prompt', title: 'x', summary: 'x', tags: ['学习与生活'], original: false, content: 'x', exampleOutput: 'x' });
     assert.equal(gone.status, 400);
-    assert.match(String(gone.body.error), /日常与趣味.*取消选它/);
+    assert.match(String(gone.body.error), /学习与生活.*取消选它/);
   });
 
   test('排序：要给全部标签；少一个、多一个都不收', async () => {

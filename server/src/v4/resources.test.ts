@@ -102,8 +102,8 @@ describe('新建与校验', () => {
     assert.match(String(skill.body.error), /文件包/);
   });
 
-  test('标题、正文必填，介绍可以空着；标签只能是八个用途之一、最多三个', async () => {
-    for (const bad of [{ title: '' }, { content: '' }, { paint: 'red' }, { tags: ['随便'] }, { tags: ['写作与表达', '数据处理', '产品与设计', '编程与开发'] }, { tags: '写作与表达' }, { original: 'yes' }]) {
+  test('标题、正文必填，介绍可以空着；标签只能是九个用途之一、最多三个', async () => {
+    for (const bad of [{ title: '' }, { content: '' }, { paint: 'red' }, { tags: ['随便'] }, { tags: ['写作与表达', '调研与分析', '产品与设计', '编程与开发'] }, { tags: '写作与表达' }, { original: 'yes' }]) {
       const r = await call('alice', '/api/v4/resources', 'POST', prompt(bad));
       assert.equal(r.status, 400, JSON.stringify(bad));
     }
@@ -162,7 +162,7 @@ describe('状态与可见性', () => {
     assert.equal((await call('bob', `/api/v4/resources/${id}`)).status, 200);
     assert.ok(listIds(await call('bob', '/api/v4/resources')).includes(id));
     assert.ok(listIds(await call('bob', `/api/v4/resources?tag=${encodeURIComponent('写作与表达')}`)).includes(id));
-    assert.ok(!listIds(await call('bob', `/api/v4/resources?tag=${encodeURIComponent('数据处理')}`)).includes(id));
+    assert.ok(!listIds(await call('bob', `/api/v4/resources?tag=${encodeURIComponent('调研与分析')}`)).includes(id));
     assert.ok(listIds(await call('bob', `/api/v4/resources?q=${encodeURIComponent('润色')}`)).includes(id));
     assert.ok(!listIds(await call('bob', '/api/v4/resources?type=skill')).includes(id));
     assert.equal(listIds(await call('bob', '/api/v4/home/latest'))[0], id);
@@ -213,7 +213,7 @@ describe('版本与编辑', () => {
     assert.equal((await call('bob', `/api/v4/resources/${id}/versions/9`)).status, 404);
     assert.equal((await call('bob', `/api/v4/resources/${id}/versions`, 'POST', { content: 'x', exampleOutput: 'y' })).status, 403);
     assert.equal((await call('admin', `/api/v4/resources/${id}/versions`, 'POST', { content: 'x', exampleOutput: 'y' })).status, 403);
-    const edit = await call('alice', `/api/v4/resources/${id}/edit`, 'POST', { title: '改了标题', summary: '新介绍', tags: ['数据处理'], original: false });
+    const edit = await call('alice', `/api/v4/resources/${id}/edit`, 'POST', { title: '改了标题', summary: '新介绍', tags: ['调研与分析'], original: false });
     assert.equal((edit.body.resource as Body).title, '改了标题');
     assert.equal((await call('bob', `/api/v4/resources/${id}/edit`, 'POST', { title: 'x', summary: 'y', tags: [], original: false })).status, 403);
   });

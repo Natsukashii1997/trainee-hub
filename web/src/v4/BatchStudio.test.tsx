@@ -7,7 +7,7 @@ import { V4Provider } from './session';
 
 const TEXT = '1. 你是周报编辑，改写流水账\n2. 标题生成器\n你是运营。\n1. 不超过 20 字\n2. 用数字开头\n3. 检查这段 SQL';
 const IDEAS = { items: [
-  { title: '周报改写助手', nameLine: false, tags: ['写作与表达'] }, { title: '标题生成器', nameLine: true, tags: ['销售与营销', '写作与表达'] }, { title: 'SQL 检查助手', nameLine: false, tags: ['编程与开发'] }] };
+  { title: '周报改写助手', nameLine: false, tags: ['写作与表达'] }, { title: '标题生成器', nameLine: true, tags: ['品牌与营销', '写作与表达'] }, { title: 'SQL 检查助手', nameLine: false, tags: ['编程与开发'] }] };
 let task: Record<string, unknown>;
 /** 排任务、发布时后端怎么回 */
 let refuse: { ai?: string; batch?: string };
@@ -21,7 +21,7 @@ beforeEach(() => {
     if (init.method === 'POST') sent.push({ path, body: JSON.parse(String(init.body)) });
     const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (path === '/me') return reply({ me: { id: 'm', name: '林夏', avatarUrl: null, isAdmin: false } });
-    if (path === '/tags') return reply({ tags: ['写作与表达', '销售与营销', '编程与开发', '日常与趣味'] });
+    if (path === '/tags') return reply({ tags: ['写作与表达', '品牌与营销', '编程与开发', '学习与生活'] });
     if (path === '/ai/tasks') return refuse.ai ? reply({ error: refuse.ai }, 503) : reply({ id: 't1' }, 201);
     if (path === '/ai/tasks/t1') return reply({ task });
     if (path === '/resources/batch') return refuse.batch ? reply({ error: refuse.batch }, 400) : reply({ ids: ['a'] }, 201);
@@ -57,7 +57,7 @@ test('粘贴就拆开；AI 一次归完整批，各条有自己的标题、标�
   const { items, tagsTaskId } = batch()[0].body;
   expect(tagsTaskId).toBe('t1');
   expect(items.map((i: any) => [i.title, i.tags, i.paint, i.tagsAt])).toEqual([
-    ['周报改写助手', ['写作与表达'], 'yellow', 0], ['标题生成器', ['销售与营销', '写作与表达'], 'blue', 1], ['SQL 检查助手', ['编程与开发'], 'violet', 2]]);
+    ['周报改写助手', ['写作与表达'], 'yellow', 0], ['标题生成器', ['品牌与营销', '写作与表达'], 'blue', 1], ['SQL 检查助手', ['编程与开发'], 'violet', 2]]);
   // 第一行只是名字的挪进标题；自己带的步骤还在
   expect(items[1].content).toBe('你是运营。\n1. 不超过 20 字\n2. 用数字开头');
 });
@@ -69,7 +69,7 @@ test('没归完先不发；人改过的标题、标签、底色、正文，AI �
   click('发布 3 条');
   expect(screen.getByRole('alert').textContent).toMatch(/正在归类/);
   fireEvent.change(box('第 1 条的标题'), { target: { value: '我起的' } });
-  fireEvent.click(await screen.findByRole('button', { name: '日常与趣味' }));
+  fireEvent.click(await screen.findByRole('button', { name: '学习与生活' }));
   click('色卡：深海墨蓝');
   click('看第 2 条');
   fireEvent.change(box('第 2 条的正文'), { target: { value: '标题生成器\n我改过的' } });
@@ -78,8 +78,8 @@ test('没归完先不发；人改过的标题、标签、底色、正文，AI �
   click('发布 3 条');
   await screen.findByText('分享页');
   const [one, two] = batch()[0].body.items;
-  expect([one.title, one.tags, one.paint, one.tagsAt]).toEqual(['我起的', ['日常与趣味'], 'ink', undefined]);
-  expect([two.content, two.tags, two.tagsAt]).toEqual(['标题生成器\n我改过的', ['销售与营销', '写作与表达'], 1]);
+  expect([one.title, one.tags, one.paint, one.tagsAt]).toEqual(['我起的', ['学习与生活'], 'ink', undefined]);
+  expect([two.content, two.tags, two.tagsAt]).toEqual(['标题生成器\n我改过的', ['品牌与营销', '写作与表达'], 1]);
 });
 
 test('很长的一批：交给 AI 的每条只给开头、整个请求不超过接口的 256 KB；发布的还是全文', async () => {

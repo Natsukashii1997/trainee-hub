@@ -15,7 +15,7 @@ beforeEach(() => {
     if (init?.method && init.method !== 'GET') sent.push({ path, body: JSON.parse(String(init.body)) });
     const body = path === '/me' ? { me: { id: 'm', name: '周颖', avatarUrl: null, isAdmin } }
       : path === '/admin/usage' ? { members: 4, weeks: [{ week: '2026-12-21', opened: 1, uses: 5, helps: 0, published: 0, publishers: 0, asked: 0, useless: 0 }] }
-        : path === '/admin/tags' ? { tags: [{ name: '写作与表达', used: 3 }] }
+        : path === '/admin/tags' ? { tags: [{ name: '写作与表达', about: '', used: 3 }] }
           : path === '/admin/ai' ? { byDefault: 'claude', executors: [], features: [] }
             : path === '/admin/agent-keys' ? (init?.method === 'POST' ? { token: 'demo-token', keys: [key] } : { keys: [] })
               : { configured: false, running: false, cards: 0, last: null };

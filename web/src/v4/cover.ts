@@ -5,7 +5,7 @@ import { shortVars } from './variables';
 /** 封面上放什么字：效果样例优先，没有就放 Prompt 正文的开头，都没有就放介绍。去掉 Markdown 的标题号、加粗、反引号和变量的类型，留下换行 */
 export function coverText(r: Pick<ResourceSummary, 'example' | 'excerpt' | 'summary'>): string {
   const from = r.example.trim() ? r.example : r.excerpt;
-  const text = shortVars(from.trim() ? from : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const text = shortVars(from.trim() ? from : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n\s*\n/g, '\n\n').trim();
   // 服务端只给开头 200 字，后面还有就说明一下
   return from.length >= EXCERPT ? `${text}…` : text;
 }
@@ -79,14 +79,15 @@ export function parseGithubUrl(raw: string): GithubRepo | null {
 
 /** 没手动选底色时，跟着第一个用途标签走 */
 const TAG_PAINT: Record<string, Paint> = {
-  '写作与表达': 'yellow',
-  '调研与分析': 'ink',
-  '数据处理': 'sky',
-  '产品与设计': 'blue',
+  'AI 协作': 'sky',
+  '思考与决策': 'violet',
   '编程与开发': 'green',
-  '销售与营销': 'sky',
-  '办公与自动化': 'violet',
-  '日常与趣味': 'green',
+  '产品与设计': 'blue',
+  '调研与分析': 'ink',
+  '写作与表达': 'yellow',
+  '品牌与营销': 'sky',
+  '办公与效率': 'violet',
+  '学习与生活': 'yellow',
 };
 
 export function smartPaintFor(tags: string[], type: ResourceType): Paint {

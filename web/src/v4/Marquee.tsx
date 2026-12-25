@@ -22,7 +22,7 @@ export const PLACEHOLDER_ITEMS: MarqueeItem[] = (
 
 /** 图标跟着第一个用途标签走 */
 const TAG_ICONS: Record<string, ResourceIconName> = {
-  写作与表达: 'pen', 调研与分析: 'binoculars', 数据处理: 'chart', 产品与设计: 'tree', 编程与开发: 'database', 销售与营销: 'messages', 办公与自动化: 'calendar', 日常与趣味: 'notebook',
+  'AI 协作': 'messages', 思考与决策: 'tree', 编程与开发: 'database', 产品与设计: 'file', 调研与分析: 'binoculars', 写作与表达: 'pen', 品牌与营销: 'presentation', 办公与效率: 'calendar', 学习与生活: 'notebook',
 };
 /** 少于这么多个就不换，免得同一个名字来回滚 */
 const FEWEST = 4;

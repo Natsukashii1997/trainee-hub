@@ -157,6 +157,8 @@ export const fetchResources = (filter: { type: string; tag: string; q: string; f
   json<{ resources: ResourceSummary[]; total: number; favorites: number }>(`/resources${query({ ...filter, offset })}`).then(r => ({ rows: r.resources, total: r.total, favorites: r.favorites }));
 /** 用途标签（PRD v4.0 第 2、6 节），管理者在管理页改 */
 export const fetchTags = () => json<{ tags: string[] }>('/tags').then(r => r.tags);
+/** 分享页用：used 是每种资源的哪些标签下有已上架的内容 */
+export const fetchTagUse = () => json<{ tags: string[]; used: Record<ResourceType, string[]> }>('/tags');
 /** 我上传的，外加它们本周帮到几位朋友 */
 export const fetchMine = () => json<{ resources: ResourceSummary[]; helped: Help['week'] }>('/resources/mine');
 /** 别人从飞书收录、署我名字的 */
@@ -269,11 +271,12 @@ export interface UsageWeek { week: string; opened: number; uses: number; helps: 
 export type KeyPurpose = 'feishu' | 'ai';
 export interface AgentKey { id: string; name: string; purpose: KeyPurpose; createdBy: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null; /** 生成的人停用了或不再是管理者，密钥已经失效 */ ownerGone: boolean }
 export const fetchUsage = () => json<{ members: number; weeks: UsageWeek[] }>('/admin/usage');
-export interface TagRow { name: string; used: number }
+/** about：这一类放什么，AI 归类时看 */
+export interface TagRow { name: string; about: string; used: number }
 const tags = (path = '', body?: unknown) => json<{ tags: TagRow[] }>(`/admin/tags${path}`, body ? 'POST' : 'GET', body).then(r => r.tags);
 export const fetchTagRows = () => tags();
 export const addTag = (name: string) => tags('', { name });
-export const renameTag = (from: string, to: string) => tags('/rename', { from, to });
+export const editTag = (from: string, to: string, about: string) => tags('/rename', { from, to, about });
 export const removeTag = (name: string, into: string | null) => tags('/remove', { name, into });
 export const orderTags = (names: string[]) => tags('/order', { names });
 export const fetchAgentKeys = () => json<{ keys: AgentKey[] }>('/admin/agent-keys').then(r => r.keys);
