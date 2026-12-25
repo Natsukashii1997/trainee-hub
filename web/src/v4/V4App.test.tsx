@@ -406,7 +406,7 @@ describe('上传', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'GitHub 地址' }));
     type('GitHub 仓库地址', 'https://github.com/vercel-labs/agent-skills');
     expect(await screen.findByText('vercel-labs/agent-skills', { selector: 'code' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /点击直达 GitHub 下载/ }).getAttribute('href')).toBe('https://github.com/vercel-labs/agent-skills');
+    expect(screen.getByRole('link', { name: /在 GitHub 打开/ }).getAttribute('href')).toBe('https://github.com/vercel-labs/agent-skills');
     // 标题跟着仓库名走，手改过就不动
     type('GitHub 仓库地址', 'https://github.com/obra/superpowers.git');
     expect((screen.getByLabelText(/^标题/) as HTMLInputElement).value).toBe('superpowers');
@@ -441,15 +441,15 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     open('/v4/share/new');
     await screen.findByRole('button', { name: '数据处理' });
     type(/^Prompt 内容/, '做周报');
-    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
-    expect(pressed('数据处理')).toBe('true');
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect([pressed('数据处理'), pressed('写作与表达')]).toEqual(['true', 'true']);
     expect(pressed('色卡：冰川雾蓝')).toBe('true');
     click('重新识别');
     await waitFor(() => expect(asked).toEqual(['做周报', '做周报']));
-    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
     type(/^标题/, '周报');
     await waitFor(() => expect(asked).toHaveLength(3));
-    expect(await screen.findByText('AI 已自动归类：数据处理、写作与表达')).toBeTruthy();
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
     expect(sent('POST', '/resources')[0].body).toMatchObject({ tags: ['数据处理', '写作与表达'], tagsTaskId: 't2', paint: 'sky' });
@@ -462,10 +462,12 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     await waitFor(() => expect(asked).toEqual(['旧内容']));
     type(/^Prompt 内容/, '新内容');
     answers = { 旧内容: ['数据处理'], 新内容: ['产品与设计'] };
-    expect(await screen.findByText('AI 已自动归类：产品与设计')).toBeTruthy();
+    expect(await screen.findByText('AI 已归类')).toBeTruthy();
+    expect(pressed('产品与设计')).toBe('true');
     expect(pressed('数据处理')).toBe('false');
     click('写作与表达');
-    expect(screen.getByText('已选标签：产品与设计、写作与表达')).toBeTruthy();
+    expect([pressed('产品与设计'), pressed('写作与表达')]).toEqual(['true', 'true']);
+    expect(screen.queryByText('AI 已归类')).toBeNull();
     type(/^标题/, '标题');
     click('发布分享');
     await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
@@ -521,7 +523,7 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     };
     const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
     const both = () => [value(/^标题/), value(/^一句话介绍/)];
-    const settle = async (n: number) => { await waitFor(() => expect(given).toHaveLength(n), { timeout: 3000 }); await screen.findByText(/^AI 已自动归类/); };
+    const settle = async (n: number) => { await waitFor(() => expect(given).toHaveLength(n), { timeout: 3000 }); await screen.findByText('AI 已归类'); };
     open('/v4/share/new');
     await screen.findByRole('button', { name: '数据处理' });
     // 先写标题，再贴正文

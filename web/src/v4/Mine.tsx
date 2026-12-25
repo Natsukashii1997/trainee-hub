@@ -17,14 +17,6 @@ const TABS = {
 type List = keyof typeof TABS;
 type Tab = List | 'captures';
 const ORDER: Tab[] = ['mine', 'common', 'captures', 'authored', 'unpublished'];
-/** 页头第二行的一句说明 */
-const ABOUT: Record<Tab, string> = {
-  mine: '草稿和已下架的也在这里。',
-  common: '收藏的在前，其次是最近取用过的。',
-  captures: '从飞书收录来的，你确认了才写进网站。',
-  authored: '别人从飞书收录你说的话，你可以随时撤下。',
-  unpublished: '下架的资源都在这里，可以恢复。',
-};
 const labelOf = (t: Tab) => (t === 'captures' ? '待确认' : TABS[t].label);
 
 export default function Mine() {
@@ -37,7 +29,7 @@ export default function Mine() {
       <PageHead
         title="我的资源"
         beside={<Segmented label="分类" options={tabs.map(t => [t, labelOf(t)] as const)} value={tab} onChange={t => setParams(t === 'mine' ? {} : { tab: t })} />}
-        sub={<p className="v4-hint">{ABOUT[tab]}</p>}
+        sub={<span />}
       />
       {/* 换一栏就重建，不让上一栏的内容留在下一栏里 */}
       <Band>{tab === 'captures' ? <Captures /> : <TabList key={tab} tab={tab} />}</Band>

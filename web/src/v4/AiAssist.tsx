@@ -55,7 +55,7 @@ export function AiAssist<T>({ feature, label, input, disabled, children }: {
     <div className="v4-ai" role="group" aria-label="AI 辅助">
       <div className="v4-row">
         <button type="button" className="v4-btn-s" disabled={disabled || busy || Boolean(id) || Boolean(state.problem)} onClick={() => void start()}>{id ? 'AI 正在看，约半分钟…' : label}</button>
-        <span className="v4-hint">{state.problem ? `${state.problem}，可以先自己填。` : `内容会交给 ${EXECUTOR_TEXT[state.executor]} 处理。`}</span>
+        {state.problem && <span className="v4-hint">{state.problem}，可以先自己填。</span>}
       </div>
       {problem && <p className="v4-alert" role="alert">{problem}</p>}
       {task?.status === 'done' && (

@@ -36,8 +36,8 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const titles = () => screen.getAllByLabelText(/^第 \d+ 条的标题$/).map(i => (i as HTMLInputElement).value);
 const paste = (text = TEXT) => {
-  click('批量');
-  const area = screen.getByLabelText(/多条 Prompt/);
+  click('批量上传');
+  const area = screen.getByLabelText(/^Prompt 内容/);
   fireEvent.paste(area);
   fireEvent.change(area, { target: { value: text } });
 };
@@ -57,7 +57,7 @@ test('粘贴就拆开；AI 一次归完整批，各条有自己的标题、标�
   const { items, tagsTaskId } = batch()[0].body;
   expect(tagsTaskId).toBe('t1');
   expect(items.map((i: any) => [i.title, i.tags, i.paint, i.tagsAt])).toEqual([
-    ['周报改写助手', ['写作与表达'], 'yellow', 0], ['标题生成器', ['销售与营销', '写作与表达'], 'sky', 1], ['SQL 检查助手', ['编程与开发'], 'green', 2]]);
+    ['周报改写助手', ['写作与表达'], 'yellow', 0], ['标题生成器', ['销售与营销', '写作与表达'], 'blue', 1], ['SQL 检查助手', ['编程与开发'], 'violet', 2]]);
   // 第一行只是名字的挪进标题；自己带的步骤还在
   expect(items[1].content).toBe('你是运营。\n1. 不超过 20 字\n2. 用数字开头');
 });
@@ -146,7 +146,7 @@ test('去掉一条、并到上一条：剩下的标签还对得上原来那一�
   click('去掉第 1 条');
   expect(titles()).toEqual(['标题生成器', 'SQL 检查助手']);
   click('看第 2 条');
-  click('这不是单独一条，并到第 1 条');
+  click('并到第 1 条');
   expect(box('第 1 条的正文').value).toBe('你是运营。\n1. 不超过 20 字\n2. 用数字开头\n3. 检查这段 SQL');
   click('发布 1 条');
   await screen.findByText('分享页');
@@ -184,8 +184,8 @@ test('换个拆法、回到原文；没带序号的、太多的说清楚', async
   paste();
   fireEvent.click(within(screen.getByRole('group', { name: '换个拆法' })).getByRole('button', { name: '按「1.」拆成 5 条' }));
   expect(titles()).toHaveLength(5);
-  click('回到原文重新拆');
-  const area = screen.getByLabelText(/多条 Prompt/) as HTMLTextAreaElement;
+  click('重新拆分');
+  const area = screen.getByLabelText(/^Prompt 内容/) as HTMLTextAreaElement;
   expect(area.value).toBe(TEXT);
   fireEvent.change(area, { target: { value: '没有序号\n的两行' } });
   expect(screen.getByText(/没认出两条以上/)).toBeTruthy();
@@ -204,4 +204,17 @@ test('在「一条」里贴了好几条会提示，点了直接拆；切去 Skil
   expect(screen.getByText('Skill 来源')).toBeTruthy();
   click('Prompt');
   expect(titles()[0]).toBe('改过');
+});
+
+test('底色轮着用：同一类的也不堆成一种颜色，换标签不变色；自己选的不动（#176）', async () => {
+  task = { ...task, result: { items: Array.from({ length: 8 }, (_, n) => ({ title: `第${n + 1}个`, summary: '', nameLine: false, tags: ['编程与开发'], blanks: [] })) } };
+  open();
+  paste(Array.from({ length: 8 }, (_, n) => `${n + 1}. 检查第 ${n + 1} 段代码`).join('\n'));
+  await ready();
+  click('写作与表达');
+  click('看第 3 条');
+  click('色卡：深海墨蓝');
+  click('发布 8 条');
+  await screen.findByText('分享页');
+  expect(batch()[0].body.items.map((i: any) => i.paint)).toEqual(['yellow', 'blue', 'ink', 'green', 'ink', 'sky', 'yellow', 'blue']);
 });

@@ -124,12 +124,13 @@ export function NewResource() {
   // 归完了，「正在归类」那句就不留着
   useEffect(() => { if (ai.phase !== 'scanning') setProblem(p => (p === WAIT_TAGS ? '' : p)); }, [ai.phase]);
   const chosen = tags.join('、');
-  const aiText = manualTags ? (chosen ? `已选标签：${chosen}` : '还没选标签')
-    : ai.phase === 'scanning' ? type === 'prompt' ? 'AI 正在归类、写介绍…' : 'AI 正在识别归类…'
+  // 选中的标签下面看得到，这里只说 AI 做到哪了；自己选过就不说
+  const aiText = manualTags ? ''
+    : ai.phase === 'scanning' ? 'AI 正在归类…'
       : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，${chosen ? `先沿用：${chosen}` : '请自己选标签'}`
-        : ai.phase === 'done' ? (chosen ? `AI 已自动归类：${chosen}` : 'AI 没看出用途，请自己选标签')
-          : '输入内容后由 AI 自动识别归类';
-  const aiLook = manualTags ? 'done' : ai.phase === 'failed' ? 'idle' : ai.phase;
+        : ai.phase === 'done' ? (chosen ? 'AI 已归类' : 'AI 没看出用途，请自己选标签')
+          : '';
+  const aiLook = ai.phase === 'failed' ? 'idle' : ai.phase;
 
   const switchType = (next: ResourceType) => {
     // AI 给 Prompt 写的不带到 Skill 里；切回来会再填上
@@ -256,7 +257,7 @@ export function NewResource() {
                 <textarea
                   id="v4-studio-prompt"
                   maxLength={MAX_CONTENT}
-                  placeholder="直接把好用的 Prompt 粘贴到这里…"
+                  placeholder="粘贴 Prompt"
                   value={content}
                   onPaste={e => {
                     // 全选了再贴，是换了一条
@@ -266,7 +267,8 @@ export function NewResource() {
                   onChange={e => { setContent(e.target.value); if (!e.target.value.trim()) setMarked(null); setProblem(''); }}
                 />
                 <div className="v4-prompt-canvas-foot">
-                  {vars.length > 0 && (
+                  {/* AI 刚标的，下面那句已经说了 */}
+                  {vars.length > 0 && content !== marked?.after && (
                     <span className="v4-var-detected">
                       已识别 {vars.length} 个变量：{vars.slice(0, 3).map(v => v.name).join('、')}{vars.length > 3 ? '…' : ''}
                     </span>
@@ -324,7 +326,7 @@ export function NewResource() {
                         </svg>
                       </span>
                       <p className="v4-studio-drop-title">将 <strong>.zip 压缩包</strong> 拖到这里，或点击选择文件</p>
-                      <p className="v4-studio-drop-sub">支持拖拽上传，最大 {MAX_PACKAGE_MB} MB</p>
+                      <p className="v4-studio-drop-sub">最大 {MAX_PACKAGE_MB} MB</p>
                     </label>
                   ) : (
                     <div className="v4-zip-receipt">
@@ -338,7 +340,7 @@ export function NewResource() {
                         <div className="v4-zip-receipt-info">
                           <p className="v4-zip-receipt-name">{file.name}</p>
                           <p className="v4-zip-receipt-meta">
-                            {sizeText(file.size)}{zipInfo ? ` · 包含 ${zipInfo.files.length} 个文件` : ' · 已准备就绪'}
+                            {sizeText(file.size)}{zipInfo ? ` · 包含 ${zipInfo.files.length} 个文件` : ''}
                           </p>
                         </div>
                         <label className="v4-btn-s v4-zip-replace">
@@ -388,7 +390,7 @@ export function NewResource() {
                     {parsedGh && (
                       <div className="v4-gh-parsed">
                         <span>已识别仓库：<code>{parsedGh.display}</code></span>
-                        <a href={parsedGh.url} target="_blank" rel="noreferrer">点击直达 GitHub 下载 ↗</a>
+                        <a href={parsedGh.url} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>
                       </div>
                     )}
                   </div>
@@ -405,7 +407,6 @@ export function NewResource() {
                 type="text"
                 className="v4-studio-input"
                 maxLength={100}
-                placeholder="给它起个一眼能看懂的名字"
                 value={title}
                 onChange={e => { setTitle(e.target.value); setMine(m => ({ ...m, title: Boolean(e.target.value.trim()) })); setProblem(''); }}
               />
@@ -413,14 +414,13 @@ export function NewResource() {
 
             <div className="v4-studio-field">
               <label className="v4-studio-label" htmlFor="v4-studio-summary">
-                一句话介绍 <span className="v4-note-opt">{type === 'prompt' ? '选填，AI 会先写一句，能改' : '选填'}</span>
+                一句话介绍 <span className="v4-note-opt">选填</span>
               </label>
               <input
                 id="v4-studio-summary"
                 type="text"
                 className="v4-studio-input"
                 maxLength={300}
-                placeholder="说说它能帮你解决什么问题，留空也可以"
                 value={summary}
                 onChange={e => { setSummary(e.target.value); setMine(m => ({ ...m, summary: true })); }}
               />
@@ -428,24 +428,25 @@ export function NewResource() {
 
             <div className="v4-studio-field">
               <span className="v4-studio-label">
-                用途标签 <span className="v4-note-opt">AI 自动识别归类</span>
+                用途标签
               </span>
               <div className="v4-ai-tag-box">
-                <div className="v4-ai-status-row">
-                  <span className={`v4-ai-pill ${aiLook}`} role="status" title={!manualTags && ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
-                    <Sparkle />
-                    <span>{aiText}</span>
-                  </span>
-                  {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
-                    <button
-                      type="button"
-                      className="v4-btn-retag"
-                      onClick={() => { setManualTags(false); ai.again(); }}
-                    >
-                      重新识别
-                    </button>
-                  )}
-                </div>
+                {(aiText || (source && manualTags)) && (
+                  <div className="v4-ai-status-row">
+                    <span className={`v4-ai-pill ${aiLook}`} role="status" title={ai.phase === 'done' && aiText && ai.result ? traceText(ai.result.trace) : undefined}>
+                      {aiText && <><Sparkle /><span>{aiText}</span></>}
+                    </span>
+                    {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
+                      <button
+                        type="button"
+                        className="v4-btn-retag"
+                        onClick={() => { setManualTags(false); ai.again(); }}
+                      >
+                        重新识别
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {tagsProblem}
                 <TagChips all={availableTags} tags={tags} onToggle={toggleTag} />
@@ -528,7 +529,7 @@ function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
       <button type="button" className="v4-btn-s primary" disabled={busy} onClick={save}>{busy ? '正在保存…' : '保存新版本'}</button>
       <Link className="v4-btn-s" to={`/v4/share/${r.id}`}>取消</Link>
     </>}>
-      <p className="v4-hint">现在是第 {r.version.no} 版。{r.status === 'published' ? '保存后全员拿到的就是新版本，' : ''}旧版本会保留。</p>
+      <p className="v4-hint">现在是第 {r.version.no} 版</p>
       {draft.githubUrl !== undefined && (
         <Field label="GitHub 仓库地址" required>
           {id => <input id={id} type="url" className="v4-input" maxLength={500} value={draft.githubUrl} onChange={e => setDraft({ ...draft, githubUrl: e.target.value })} />}
@@ -536,7 +537,7 @@ function NewVersionForm({ resource: r }: { resource: ResourceDetail }) {
       )}
       {r.type === 'skill' && draft.githubUrl === undefined && <PackagePicker file={draft.file} onPick={file => setDraft(d => ({ ...d, file }))} />}
       <VersionFields type={r.type} value={draft} onChange={setDraft} />
-      <Field label="更新说明" hint="改了什么，方便别人判断要不要换新版">
+      <Field label="更新说明">
         {id => <input id={id} className="v4-input" maxLength={500} value={draft.changelog} onChange={e => setDraft({ ...draft, changelog: e.target.value })} />}
       </Field>
     </Form>
@@ -589,7 +590,7 @@ export function InfoFields({ value, onChange, ofOthers, needSummary }: { value: 
       <Field label="标题" required>
         {id => <input id={id} className="v4-input" maxLength={100} value={value.title} onChange={e => onChange({ ...value, title: e.target.value })} />}
       </Field>
-      <Field label="一句话介绍" required={needSummary} hint={needSummary ? '说清它帮人做成什么' : '可以不填；说清它帮人做成什么'}>
+      <Field label="一句话介绍" required={needSummary} hint={needSummary ? undefined : '选填'}>
         {id => <input id={id} className="v4-input" maxLength={300} value={value.summary} onChange={e => onChange({ ...value, summary: e.target.value })} />}
       </Field>
       <div className="v4-field" role="group" aria-label="用途标签">
@@ -621,8 +622,8 @@ function VersionFields({ type, value, onChange }: { type: ResourceType; value: D
   return (
     <>
       {type === 'prompt'
-        ? <Field key="p" label="Prompt 正文" required hint="每次要换的地方写成 {{名称}}，别人用的时候就是一张表单。要填多行写 {{名称 | textarea}}，下拉写 {{名称 | select:选项一,选项二}}，日期写 {{名称 | date}}，必填在后面加 :required">{area('content', 12, 50000)}</Field>
-        : <Field key="s" label="使用说明" hint="怎么安装、怎么触发，可以不填">{area('content', 6, 50000)}</Field>}
+        ? <Field key="p" label="Prompt 正文" required hint="要填的地方写 {{名称}}，多行 {{名称 | textarea}}，下拉 {{名称 | select:选项一,选项二}}，日期 {{名称 | date}}，必填在后面加 :required">{area('content', 12, 50000)}</Field>
+        : <Field key="s" label="使用说明" hint="选填">{area('content', 6, 50000)}</Field>}
       {type === 'prompt' && vars.length > 0 && (
         <p className="v4-hint v4-vars">表单里会有：{vars.map(v => `${v.name}${v.required ? '（必填）' : ''}`).join('、')}</p>
       )}
@@ -644,8 +645,8 @@ function VersionFields({ type, value, onChange }: { type: ResourceType; value: D
           )}
         </AiAssist>
       )}
-      <Field label="效果样例：输入" hint="可以不填">{area('exampleInput', 3, 5000)}</Field>
-      <Field label="效果样例：输出" hint="可以不填；有的话别人先看效果再决定用不用">{area('exampleOutput', 6, 20000)}</Field>
+      <Field label="效果样例：输入" hint="选填">{area('exampleInput', 3, 5000)}</Field>
+      <Field label="效果样例：输出" hint="选填">{area('exampleOutput', 6, 20000)}</Field>
       <ShotPicker image={value.image} kept={value.kept} onChange={(image, kept) => onChange({ ...value, image, kept })} />
     </>
   );
@@ -698,7 +699,7 @@ function ShotPicker({ image, kept, onChange }: { image: File | null; kept: strin
   return (
     <div className="v4-field" onPaste={e => { const f = [...e.clipboardData.files].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); void pick(f); } }}>
       <span className="v4-label">效果样例：截图</span>
-      <p className="v4-hint">可以不传。PNG、JPEG、WebP，最大 {MAX_IMAGE_MB} MB</p>
+      <p className="v4-hint">选填，PNG、JPEG、WebP，最大 {MAX_IMAGE_MB} MB</p>
       <div className="v4-shot-pick">
         {shown && <img className="v4-shot" src={shown} alt="选好的截图" />}
         {shown && <button type="button" className="v4-btn-s" onClick={() => onChange(null, '')}>去掉截图</button>}

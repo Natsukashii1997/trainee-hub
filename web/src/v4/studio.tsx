@@ -49,7 +49,7 @@ export function MarkNote({ marked, content, disabled, onChange }: { marked?: Mar
   const on = content === marked.after;
   return (
     <p className="v4-mark-note">
-      <span>{on ? `标出 ${marked.notes.length} 处要填的：${marked.notes.join('，')}。` : '已还原成贴进来的原文。'}</span>
+      <span>{on ? `标出 ${marked.notes.length} 处要填的：${marked.notes.join('，')}。` : '已还原成原文。'}</span>
       <button type="button" className="v4-btn-retag" disabled={disabled} onClick={() => onChange(on ? marked.before : marked.after)}>{on ? '还原' : '重新标上'}</button>
     </p>
   );
@@ -58,7 +58,7 @@ export function MarkNote({ marked, content, disabled, onChange }: { marked?: Mar
 /** Prompt 一次传一条还是一批 */
 export const PromptModes = ({ batch, onChange }: { batch: boolean; onChange: (batch: boolean) => void }) => (
   <div className="v4-source-tabs" role="group" aria-label="上传方式">
-    <button type="button" aria-pressed={!batch} onClick={() => onChange(false)}>一条</button>
-    <button type="button" aria-pressed={batch} onClick={() => onChange(true)}>批量</button>
+    <button type="button" aria-pressed={!batch} onClick={() => onChange(false)}>单条上传</button>
+    <button type="button" aria-pressed={batch} onClick={() => onChange(true)}>批量上传</button>
   </div>
 );

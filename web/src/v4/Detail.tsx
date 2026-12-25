@@ -166,7 +166,7 @@ function HelpNote({ resource: r, onChange }: { resource: ResourceDetail; onChang
       e.preventDefault();
       void act(async () => { const next = await setHelp(r.id, note.trim()); onChange(() => next); return '心得已保存'; });
     }}>
-      <input className="v4-input" aria-label="心得（可不填）" placeholder="留一句心得（可不填），比如用在哪、省了多久" maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
+      <input className="v4-input" aria-label="心得（可不填）" placeholder="留一句心得（可不填）" maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
       <button type="submit" className="v4-btn-s" disabled={busy || note.trim() === saved}>保存心得</button>
     </form>
   );

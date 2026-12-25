@@ -16,7 +16,7 @@ export default function Admin() {
   if (!me?.isAdmin) return <Empty action={<Link className="v4-btn-s" to="/v4/share">去分享页</Link>}>只有管理者能看这一页。</Empty>;
   return (
     <>
-      <PageHead title="管理" sub={<p className="v4-hint">只有管理者看得到这一页。</p>} />
+      <PageHead title="管理" sub={<span />} />
       <Band panels>
         <Usage />
         <Tags />
@@ -147,7 +147,6 @@ function Keys() {
   return (
     <section className="v4-section" aria-label="Agent 密钥">
       <h2 className="v4-h2">Agent 密钥</h2>
-      <p className="v4-hint">飞书里的 Agent 和 AI 助手用它连平台。</p>
       <form className="v4-help-note" onSubmit={e => {
         e.preventDefault();
         void act(async () => { const made = await createAgentKey(name.trim(), purpose); setToken(made.token); load.setData(() => made.keys); setName(''); });

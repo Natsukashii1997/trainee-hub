@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { type AiTrace, createPrompts, fetchAiTask, messageOf, type Paint, startAi, V4Error } from './api';
 import { traceText } from './AiAssist';
-import { smartPaintFor } from './cover';
 import { useAct, useV4 } from './session';
 import { BATCH_READS, MAX_BATCH, roughTitle, type SplitWay, splitWays } from './splitPrompts';
 import { MarkNote, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
@@ -25,16 +24,19 @@ interface Item {
   /** 正文里的占位换成了空 */
   marked?: Marked;
   /** 人改过的，AI 的结果来了也不动。named：原文里写明的标题 */
-  mine: { title?: boolean; summary?: boolean; content?: boolean; tags?: boolean; paint?: boolean; named?: boolean };
+  mine: { title?: boolean; summary?: boolean; content?: boolean; tags?: boolean; named?: boolean };
   /** 标签来自最近一次归类的第几条 */
   at?: number;
 }
 interface Ideas { items: (Idea & { title: string; nameLine: boolean })[] }
 type Ai = { phase: 'idle' | 'scanning' | 'done' | 'failed'; problem: string; task: { id: string; trace: AiTrace } | null };
 
+/** 一批里的底色轮着用，不跟用途走，免得同一类的堆成一片。两种深色隔开三张，在四列的分享页上不挨着 */
+const BATCH_PAINTS: Paint[] = ['yellow', 'blue', 'violet', 'green', 'ink', 'sky'];
+
 let keys = 0;
-const toItems = (way: SplitWay): Item[] => way.parts.map(p => ({
-  key: ++keys, lead: p.lead, title: p.title || roughTitle(p.content), summary: '', content: p.content, tags: [], paint: smartPaintFor([], 'prompt'), mine: p.title ? { named: true } : {},
+const toItems = (way: SplitWay): Item[] => way.parts.map((p, n) => ({
+  key: ++keys, lead: p.lead, title: p.title || roughTitle(p.content), summary: '', content: p.content, tags: [], paint: BATCH_PAINTS[n % BATCH_PAINTS.length], mine: p.title ? { named: true } : {},
 }));
 
 /** 交给 AI 的正文：占位已经换过的给原来的 */
@@ -46,7 +48,6 @@ function withIdea(item: Item, idea: Ideas['items'][number], at: number, taskId: 
   if (!item.mine.tags) {
     next.tags = idea.tags;
     next.at = at;
-    if (!item.mine.paint) next.paint = smartPaintFor(idea.tags, 'prompt');
   }
   if (!item.mine.summary && idea.summary) next.summary = idea.summary;
   let content = plainOf(item).trim();
@@ -156,13 +157,13 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
         <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
           <div className="v4-studio-field">
             <div className="v4-studio-field-head">
-              <label className="v4-studio-label" htmlFor="v4-batch-text">多条 Prompt <span className="v4-note-req">必填</span></label>
+              <label className="v4-studio-label" htmlFor="v4-batch-text">Prompt 内容 <span className="v4-note-req">必填</span></label>
               {modes}
             </div>
             <div className="v4-prompt-canvas">
               <textarea
                 id="v4-batch-text" className="v4-batch-text" maxLength={MAX_TEXT} value={text}
-                placeholder={'把带序号的几条一起粘贴到这里，例如：\n\n1. 你是一名周报编辑，把下面的流水账改成三段……\n2. 你是一名面试官，根据这份简历提 5 个问题……\n3. ……'}
+                placeholder={'1. 第一条 Prompt\n2. 第二条 Prompt\n3. ……'}
                 onPaste={() => { pasted.current = true; }}
                 onChange={e => {
                   const next = e.target.value;
@@ -176,7 +177,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
                 <span className="v4-char-count">{text.trim().length} 字</span>
               </div>
             </div>
-            <p className="v4-hint">{text.trim() && !ways.length ? '没认出两条以上带序号的内容。每条另起一行、前面写上序号，像「1.」「2、」「（3）」「第 4 条」都行。' : `每条前面有序号就能拆开，一次最多 ${MAX_BATCH} 条。标题和用途标签由 AI 分别归好，发布前都能改。`}</p>
+            {text.trim() && !ways.length && <p className="v4-hint">没认出两条以上带序号的内容。每条另起一行、前面写上序号，像「1.」「2、」「（3）」「第 4 条」都行。</p>}
           </div>
           {wrong && <p className="v4-studio-error" role="alert">{wrong}</p>}
           <div className="v4-studio-actions">
@@ -231,16 +232,16 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
   };
 
   const untagged = items.filter(i => !i.tags.length).length;
-  const aiText = ai.phase === 'scanning' ? `AI 正在给 ${items.length} 条起标题、写介绍、归类，一般不到半分钟…`
+  const aiText = ai.phase === 'scanning' ? `AI 正在处理 ${items.length} 条…`
     : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，标题先用了第一行，标签请自己选`
-      : untagged ? `AI 已归类，还有 ${untagged} 条没有标签，点开自己选` : 'AI 已写好标题和介绍、归好类，点开能改';
+      : untagged ? `AI 已归类，还有 ${untagged} 条没有标签，请自己选` : 'AI 已归类';
   return (
     <div className="v4-studio-grid">
       <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
         <div className="v4-studio-field">
           <div className="v4-studio-field-head v4-batch-head">
-            <span className="v4-studio-label">拆成 {items.length} 条 <span className="v4-note-opt">点开看正文、改介绍和标签</span></span>
-            <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => { turn.current++; setItems(null); }}>回到原文重新拆</button>
+            <span className="v4-studio-label">拆成 {items.length} 条</span>
+            <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => { turn.current++; setItems(null); }}>重新拆分</button>
           </div>
           {ways.length > 1 && (
             <div className="v4-batch-ways" role="group" aria-label="换个拆法">
@@ -271,14 +272,11 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
                   </div>
                   {on ? (
                     <div className="v4-batch-body">
-                      <input type="text" className="v4-batch-summary" aria-label={`第 ${n + 1} 条的介绍`} maxLength={300} placeholder="一句话介绍，显示在标题下面，可以空着" value={i.summary} onChange={e => change(i.key, { summary: e.target.value }, { summary: true })} />
+                      <input type="text" className="v4-batch-summary" aria-label={`第 ${n + 1} 条的介绍`} maxLength={300} placeholder="一句话介绍" value={i.summary} onChange={e => change(i.key, { summary: e.target.value }, { summary: true })} />
                       <textarea aria-label={`第 ${n + 1} 条的正文`} value={i.content} onChange={e => change(i.key, { content: e.target.value }, { content: true })} />
                       <MarkNote marked={i.marked} content={i.content} disabled={busy} onChange={content => change(i.key, { content }, { content: content !== i.marked!.after })} />
-                      <TagChips all={allTags} tags={i.tags} onToggle={t => {
-                        const tags = toggledTags(i.tags, t);
-                        change(i.key, { tags, ...(i.mine.paint ? {} : { paint: smartPaintFor(tags, 'prompt') }) }, { tags: true });
-                      }} />
-                      {n > 0 && <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => joinUp(n)}>这不是单独一条，并到第 {n} 条</button>}
+                      <TagChips all={allTags} tags={i.tags} onToggle={t => change(i.key, { tags: toggledTags(i.tags, t) }, { tags: true })} />
+                      {n > 0 && <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => joinUp(n)}>并到第 {n} 条</button>}
                     </div>
                   ) : <button type="button" className="v4-batch-peek" tabIndex={-1} aria-hidden="true" onClick={() => setActive(i.key)}>{i.summary.trim() && <span>{i.summary.trim()}</span>}{i.content.replace(/\s+/g, ' ').slice(0, 160)}</button>}
                 </li>
@@ -292,7 +290,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
           <Link className="v4-btn-s" to="/v4/share">取消</Link>
         </div>
       </form>
-      <StudioPreview title={`第 ${at + 1} 条的卡片`} onPaint={paint => change(now.key, { paint }, { paint: true })}
+      <StudioPreview title={`第 ${at + 1} 条的卡片`} onPaint={paint => change(now.key, { paint })}
         draft={{ type: 'prompt', skillSource: 'zip', paint: now.paint, title: now.title, summary: now.summary, content: now.content, zipName: '', zipSize: '', githubRepo: '', tags: now.tags }} />
     </div>
   );
