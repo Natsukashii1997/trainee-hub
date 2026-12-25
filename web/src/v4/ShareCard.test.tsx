@@ -60,7 +60,7 @@ test('取用：Prompt 点了复制正文并记一次；Skill 是下载', async (
   expect(screen.getByRole('button', { name: '下载「周报助手」' })).toBeTruthy();
 });
 
-test('Skill 版本二：点阵背景、精密内框、菱星符、右下角虚影与单行来源（#190）', () => {
+test('Skill 方案 B 丝光微折角：折角、丝光面、菱星符、右下角虚影与无图标单行来源（#194）', () => {
   const { container } = render(
     <MemoryRouter>
       <V4Provider>
@@ -75,10 +75,13 @@ test('Skill 版本二：点阵背景、精密内框、菱星符、右下角虚�
   const card = container.querySelector('article')!;
   expect(card.dataset.paint).toBe('peach');
   expect(card.classList.contains('is-skill')).toBe(true);
-  expect(card.querySelector('.v4-skill-matrix')).toBeTruthy();
-  expect(card.querySelector('.v4-skill-frame')).toBeTruthy();
+  expect(card.querySelector('.v4-skill-sheen')).toBeTruthy();
+  expect(card.querySelector('.v4-skill-fold')).toBeTruthy();
+  expect(card.querySelector('.v4-skill-matrix')).toBeNull();
+  expect(card.querySelector('.v4-skill-frame')).toBeNull();
   expect(card.querySelector('.v4-skill-ghost svg')).toBeTruthy();
   expect(card.querySelector('.v4-tile-spark svg')).toBeTruthy();
+  expect(card.querySelector('.v4-skill-source-line svg')).toBeNull();
   expect(card.querySelector('.v4-skill-source-line')?.textContent).toContain('skill-pack.zip');
   expect(card.querySelector('.v4-skill-source-line')?.textContent).toContain('2 KB');
 });

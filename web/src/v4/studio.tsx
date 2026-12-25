@@ -11,6 +11,13 @@ export const Sparkle = () => (
   </svg>
 );
 
+/** AI 解析时的模拟进度条（纯 CSS 缓动推进，解析结束自动卸载） */
+export const AiProgressBar = () => (
+  <span className="v4-ai-progress" aria-hidden="true">
+    <span className="v4-ai-progress-fill" />
+  </span>
+);
+
 /** 选中的再点一下去掉；满了就不再加 */
 export const toggledTags = (tags: string[], t: string) => (tags.includes(t) ? tags.filter(x => x !== t) : tags.length >= MAX_TAGS ? tags : [...tags, t]);
 
@@ -23,14 +30,16 @@ export const TagChips = ({ all, tags, onToggle }: { all: string[]; tags: string[
   </div>
 );
 
-export function StudioPreview({ draft, onPaint, title = '卡片预览' }: { draft: ComponentProps<typeof ShareCardPreview>['draft']; onPaint: (p: Paint) => void; title?: string }) {
+export function StudioPreview({ draft, onPaint, title = '卡片预览', stacked = false }: {
+  draft: ComponentProps<typeof ShareCardPreview>['draft']; onPaint: (p: Paint) => void; title?: string; stacked?: boolean;
+}) {
   return (
     <aside className="v4-studio-preview" aria-label="卡片实时预览">
       <div className="v4-preview-head">
         <span>{title}</span>
         <span>{PAINT_META.find(p => p.id === draft.paint)?.name ?? ''}</span>
       </div>
-      <div className="v4-preview-stage">
+      <div className={`v4-preview-stage${stacked ? ' is-stacked' : ''}`}>
         <div className="v4-preview-glow" aria-hidden="true" />
         <ShareCardPreview draft={draft} />
       </div>

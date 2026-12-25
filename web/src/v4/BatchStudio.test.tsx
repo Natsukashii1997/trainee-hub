@@ -231,3 +231,19 @@ test('直接渲染 BatchStudio：传入 start 直接拆开并展示拆分后的�
   await ready();
   expect(titles()).toEqual(['周报改写助手', '标题生成器', 'SQL 检查助手']);
 });
+
+test('批量上传：拆分前右侧有叠卡预览框架；解析中顶部与每条书签均有进度条/骨架反馈（#194）', async () => {
+  task = { ...task, status: 'running' };
+  const { container } = open();
+  click('批量上传');
+  expect(container.querySelector('.v4-preview-stage.is-stacked')).toBeTruthy();
+  expect(screen.getByLabelText('卡片实时预览', { selector: 'aside' })).toBeTruthy();
+
+  const area = screen.getByLabelText(/^Prompt 内容/);
+  fireEvent.paste(area);
+  fireEvent.change(area, { target: { value: TEXT } });
+
+  expect(container.querySelector('.v4-batch-ai-bar .v4-ai-progress')).toBeTruthy();
+  expect(container.querySelector('.v4-bm-input-shell.is-scanning')).toBeTruthy();
+  expect(container.querySelectorAll('.v4-bm-shimmer-row').length).toBe(2);
+});

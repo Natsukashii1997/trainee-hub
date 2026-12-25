@@ -38,6 +38,22 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## Skill 卡片丝光微折角（方案 B）与上传页批量/Skill AI 进度条对齐（2026-12-26，Claude，常浩对比三版后回复「选B，其他按你推荐」；已提交待合并部署）
+
+- 时间：开工 `2026-12-26 00:37`。来由：常浩实测线上后反馈四处体验问题，并对比 Skill 卡片三版后选定方案 B「丝光微折角」、同意其余三项上传页优化。#194。已登记 DECIDED.md。
+- 改了哪些文件：
+  - `web/src/v4/ShareCard.tsx`、`web/src/v4/pages.css`：Skill 卡片改用方案 B（右上角 32px 工艺折页切角 + 8 色柔和斜向丝光渐变 + 保留右下极淡虚影），移除 1px 内框、角标、点阵及副标题前小图标；收藏按钮与同步标签在 Skill 卡上自动左移避让折角。
+  - `web/src/v4/studio.tsx`：新增纯 CSS 缓动模拟进度条 `AiProgressBar`，并为 `StudioPreview` 增加批量叠卡背板 `stacked`。
+  - `web/src/v4/BatchStudio.tsx`：拆分前右侧常驻叠卡预览框架与 8 色色板；AI 解析中顶部展示流光进度条，展开书签内「一句话介绍」与标签进入流光骨架/虚线扫描态，收起书签显示逐条生成流光条。
+  - `web/src/v4/Editor.tsx`：将 Skill（ZIP 与 GitHub）的 AI 解析条统一收进顶部来源框底栏（与 Prompt 输入框底栏 100% 对齐并带模拟进度条），移除左下角孤立 `AI 正在解析…`。
+  - `web/src/v4/ShareCard.test.tsx`、`web/src/v4/BatchStudio.test.tsx`、`docs/DECIDED.md`、`docs/design/v4/分享页-Skill丝光微折角-1440-2026-12-26.png`。
+- 测试：`npx vitest run` 原样结果 `Test Files  42 passed (42)` / `Tests  538 passed (538)`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 28` / `ℹ fail 0`；`npm run typecheck` 与 `npm run build` 无报错；`check-rules.mjs` 输出 `通用规则检查通过`。
+- 验证：本机编译 `dist/` 后经 Playwright `chrome-headless-shell` 在 1440×900 实拍分享页（Prompt × Skill 丝光微折角深浅卡）、批量上传拆分前叠卡框架、批量上传解析态及 Skill 上传对齐底栏，逐张核查视觉与排版无异常，并实测点击 Skill 丝光折角卡正文正常展开详情弹窗。
+- 截图：`docs/design/v4/分享页-Skill丝光微折角-1440-2026-12-26.png`（合成数据）。
+- 发布与回读：待 PR 合并后执行 `bash scripts/deploy.sh` 发布并线上回读。
+- 与授权不一致之处、遗留问题、范围外发现：无未授权改动。
+- 本轮新坑：无
+
 ## 修复分享页卡片 z-index 遮挡导致无法点击展开详情弹窗（2026-12-26，Claude，常浩反馈「不能点击 prompt 卡片的弹出面板」；已提交待合并部署）
 
 - 时间：开工 `2026-12-26 00:04`。来由：上线 #190 后常浩反馈分享页 Prompt 卡片点不开弹窗，定位到 `.v4-tile-head` / `.v4-tile-visual` / `.v4-tile-foot` 新增了 `z-index: 2` 盖住了全卡点击热区 `.v4-tile-hit`（`z-index: 1`）。#192。
