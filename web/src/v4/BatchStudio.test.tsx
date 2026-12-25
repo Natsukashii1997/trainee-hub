@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import BatchStudio from './BatchStudio';
 import { NewResource } from './Editor';
 import { V4Provider } from './session';
 
@@ -216,5 +217,17 @@ test('底色轮着用：同一类的也不堆成一种颜色，换标签不变�
   click('色卡：深海墨蓝');
   click('发布 8 条');
   await screen.findByText('分享页');
-  expect(batch()[0].body.items.map((i: any) => i.paint)).toEqual(['yellow', 'blue', 'ink', 'green', 'ink', 'sky', 'yellow', 'blue']);
+  expect(batch()[0].body.items.map((i: any) => i.paint)).toEqual(['yellow', 'blue', 'ink', 'peach', 'green', 'ink', 'sky', 'white']);
+});
+
+test('直接渲染 BatchStudio：传入 start 直接拆开并展示拆分后的各条标题', async () => {
+  render(
+    <MemoryRouter initialEntries={['/v4/share/new']}>
+      <V4Provider>
+        <BatchStudio modes={null} text={TEXT} onText={() => {}} tags={['写作与表达', '编程与开发']} start />
+      </V4Provider>
+    </MemoryRouter>,
+  );
+  await ready();
+  expect(titles()).toEqual(['周报改写助手', '标题生成器', 'SQL 检查助手']);
 });

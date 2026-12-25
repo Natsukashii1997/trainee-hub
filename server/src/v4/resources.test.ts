@@ -110,13 +110,14 @@ describe('新建与校验', () => {
     assert.equal((await call('alice', '/api/v4/resources', 'POST', prompt({ summary: '' }))).status, 201);
   });
 
-  test('选的卡片底色存下来，列表里就是它；没选的为空；改信息时不带底色就不动（#158）', async () => {
+  test('选的卡片底色存下来，列表里就是它（含新增 peach/white）；没选的为空；改信息时不带底色就不动（#158、#190）', async () => {
     const id = await create('alice', { title: '底色-选了', paint: 'violet' });
+    const peach = await create('alice', { title: '底色-朝霞', paint: 'peach' });
+    const white = await create('alice', { title: '底色-瓷白', paint: 'white' });
     const plain = await create('alice', { title: '底色-没选' });
-    await publish('alice', id);
-    await publish('alice', plain);
+    for (const x of [id, peach, white, plain]) await publish('alice', x);
     const rows = (await call('bob', '/api/v4/resources?q=底色-')).body.resources as Body[];
-    assert.deepEqual(Object.fromEntries(rows.map(r => [r.title, r.paint])), { '底色-选了': 'violet', '底色-没选': null });
+    assert.deepEqual(Object.fromEntries(rows.map(r => [r.title, r.paint])), { '底色-选了': 'violet', '底色-朝霞': 'peach', '底色-瓷白': 'white', '底色-没选': null });
     const info = { title: '底色-选了', summary: 's', tags: [], original: false };
     assert.equal(((await call('alice', `/api/v4/resources/${id}/edit`, 'POST', info)).body.resource as Body).paint, 'violet');
     assert.equal(((await call('alice', `/api/v4/resources/${id}/edit`, 'POST', { ...info, paint: 'ink' })).body.resource as Body).paint, 'ink');

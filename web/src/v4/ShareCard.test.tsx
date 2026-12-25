@@ -58,3 +58,26 @@ test('取用：Prompt 点了复制正文并记一次；Skill 是下载', async (
   show({ type: 'skill' });
   expect(screen.getByRole('button', { name: '下载「周报助手」' })).toBeTruthy();
 });
+
+test('Skill 版本二：点阵背景、精密内框、菱星符、右下角虚影与单行来源（#190）', () => {
+  const { container } = render(
+    <MemoryRouter>
+      <V4Provider>
+        <ShareCard
+          resource={{ ...CARD, type: 'skill', summary: '把文档自动拆成可执行步骤', packageName: 'skill-pack.zip', packageSize: 2048 }}
+          paint="peach"
+          onFavorite={() => {}}
+        />
+      </V4Provider>
+    </MemoryRouter>,
+  );
+  const card = container.querySelector('article')!;
+  expect(card.dataset.paint).toBe('peach');
+  expect(card.classList.contains('is-skill')).toBe(true);
+  expect(card.querySelector('.v4-skill-matrix')).toBeTruthy();
+  expect(card.querySelector('.v4-skill-frame')).toBeTruthy();
+  expect(card.querySelector('.v4-skill-ghost svg')).toBeTruthy();
+  expect(card.querySelector('.v4-tile-spark svg')).toBeTruthy();
+  expect(card.querySelector('.v4-skill-source-line')?.textContent).toContain('skill-pack.zip');
+  expect(card.querySelector('.v4-skill-source-line')?.textContent).toContain('2 KB');
+});

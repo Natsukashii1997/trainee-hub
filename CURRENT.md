@@ -38,6 +38,22 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## v4 视觉升级：品牌图标、详情弹窗、8 色与 Skill 精密卡、上传与柔色书签批量上传（2026-12-25，Claude，常浩逐项确认四块方案后要求「把将会话里我们确认的所有的板块内容都正式上线」；已提交待合并部署）
+
+- 时间：开工 `2026-12-25 23:12`。来由：常浩在本会话依次定稿「归帆灯海」品牌图标与图标套组、920×606 双栏资源详情弹窗、上传页细节与柔色书签批量上传、8 色卡片色板与 Skill 版本二精密卡，并指令本批全部上线。#190。已登记 DECIDED.md。
+- 改了哪些文件：
+  - 品牌图标与 Favicon：`web/public/favicon.svg`、`favicon-32.png`、`apple-touch-icon.png`、`icon-512.png`、`manifest.webmanifest`、`web/index.html`、`web/src/v4/TopNav.tsx`、`web/src/v4/v4.css`。
+  - 8 色色板与 Skill 精密卡（版本二）：`server/migrations/0031_v4_paints_expand.sql`、`server/src/v4/resources.ts`、`web/src/v4/api.ts`、`web/src/v4/cover.ts`、`web/src/v4/ShareCard.tsx`、`web/src/v4/pages.css`。
+  - 详情弹窗面板（920×606）：`web/src/v4/Detail.tsx`、`web/src/v4/Share.tsx`、`web/src/lib/time.ts`。
+  - 上传页与柔色书签批量上传：`web/src/v4/Editor.tsx`、`web/src/v4/BatchStudio.tsx`。
+  - 测试与文档：`server/src/v4/resources.test.ts`、`web/src/v4/ShareCard.test.tsx`、`Share.test.tsx`、`BatchStudio.test.tsx`、`pages.test.tsx`、`V4App.test.tsx`、`docs/DECIDED.md`、`docs/design/v4/` 三张基线图。
+- 测试：`npx vitest run` 原样结果 `Test Files  42 passed (42)` / `Tests  536 passed (536)`；`npm run test:server` 原样结果 `ℹ pass 565` / `ℹ fail 0`（连真测试库执行迁移 `0031_v4_paints_expand.sql`）；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 28` / `ℹ fail 0`；`npm run typecheck` 与 `npm run build` 无报错；`check-rules.mjs` 输出 `通用规则检查通过`。
+- 验证：本机编译 `dist/` 后经隔离临时端口服务 + 合成数据，用 Playwright `chrome-headless-shell` 在 1440×900 与 1280×820 实拍分享页（Prompt / Skill ZIP / Skill GitHub / 新增 `peach` 与 `white`）、920×606 详情页与上传页，逐张核查排版与层级无异常。独立双轴审查（Standards + Spec）查出的 5 项阻塞与 6 项细节（`DetailModal` 状态同步时机、深色卡同步标签对比度、预览占位文案、ARIA 菜单语义、管理员看草稿空菜单、8 色批量轮换、变量识别提示、`manifest.webmanifest`、token 复用与减弱动效）已全部修复并重跑全套测试与打包。
+- 截图：`docs/design/v4/分享页-8色与Skill精密卡-1440-2026-12-25.png`、`docs/design/v4/分享详情-920弹窗-1440-2026-12-25.png`、`docs/design/v4/上传页-细化与8色-1440-2026-12-25.png`（均为合成数据）。
+- 发布与回读：待 PR 合并后执行 `bash scripts/deploy.sh` 发布到 `https://natsukashii.cn` 并线上回读。
+- 与授权不一致之处、遗留问题、范围外发现：无未授权改动；现有测试中 `pages.test.tsx` / `V4App.test.tsx` / `BatchStudio.test.tsx` 随已确认的交互与 8 色轮换同步更新。
+- 本轮新坑：无
+
 ## 问答记录实名、精选问答和追问时间线（2026-12-25，Claude，常浩给了前端开发说明；PR #189 已合并，22:02 已发布，等常浩看过回「验收」）
 
 - 时间：开工 `2026-12-25 17:34`。来由：常浩给出《机械邪龙兽 · 问答记录与精选问答题库》，页面和前端测试归 Claude，机器人、采集、数据库、后端接口归 Codex（后端 #184、#187 已在线上）。#188。

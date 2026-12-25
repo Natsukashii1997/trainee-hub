@@ -1,0 +1,16 @@
+{
+  "name": "个人技术笔记",
+  "short_name": "技术笔记",
+  "start_url": "/v4",
+  "display": "standalone",
+  "background_color": "#fdfdfe",
+  "theme_color": "#0070e0",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

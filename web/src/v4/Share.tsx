@@ -2,8 +2,9 @@
 // 条件都在地址里，能分享、能后退；工具栏自带「我的收藏」筛选与「+ 上传分享」主入口。
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fetchResources, fetchTagUse, type ResourcePage, type ResourceSummary, type ResourceType } from './api';
+import { fetchResources, fetchTagUse, type ResourceDetail, type ResourcePage, type ResourceSummary, type ResourceType } from './api';
 import { paintsOf } from './cover';
+import { DetailModal } from './Detail';
 import { Masonry } from './Masonry';
 import { Empty, Loaded, More } from './parts';
 import { useLoad, usePages } from './session';
@@ -16,6 +17,7 @@ export default function Share() {
   const [params, setParams] = useSearchParams();
   /** 清空条件时搜索框重来，没提交的字也清掉 */
   const [cleared, setCleared] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
   const type = params.get('type') ?? '';
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
@@ -43,6 +45,19 @@ export default function Share() {
     return {
       favorites: old.favorites + (on ? 1 : -1), total: old.total - (gone ? 1 : 0),
       rows: gone ? old.rows.filter(r => r.id !== id) : old.rows.map(r => (r.id === id ? { ...r, favorited: on } : r)),
+    };
+  });
+
+  // 弹窗里收藏或下架后同步回列表
+  const syncFromModal = (detail: ResourceDetail) => load.setData(old => {
+    const prev = old.rows.find(r => r.id === detail.id);
+    if (!prev) return old;
+    const favDiff = prev.favorited === detail.favorited ? 0 : detail.favorited ? 1 : -1;
+    const removed = detail.status !== 'published' || (onlyFav && !detail.favorited);
+    return {
+      favorites: old.favorites + favDiff,
+      total: old.total - (removed ? 1 : 0),
+      rows: removed ? old.rows.filter(r => r.id !== detail.id) : old.rows.map(r => (r.id === detail.id ? { ...r, favorited: detail.favorited, title: detail.title, summary: detail.summary, tags: detail.tags } : r)),
     };
   });
 
@@ -92,6 +107,7 @@ export default function Share() {
                     resource={r}
                     paint={paints.get(r.id)!}
                     onFavorite={on => onFavorite(r.id, on)}
+                    onOpen={item => setOpenId(item.id)}
                   />
                 ))}
               </Masonry>
@@ -100,6 +116,7 @@ export default function Share() {
           )}
         </Loaded>
       </Band>
+      {openId && <DetailModal id={openId} onClose={() => setOpenId(null)} onSync={syncFromModal} />}
     </>
   );
 }

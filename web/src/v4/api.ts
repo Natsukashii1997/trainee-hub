@@ -13,7 +13,7 @@ export interface Me { id: string; name: string; avatarUrl: string | null; isAdmi
 export interface LoginOptions { feishu: boolean; demo: { key: string; name: string; isAdmin: boolean }[] }
 
 /** 卡片底色，名字和后端 resources.ts 的 PAINTS 一致 */
-export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow'] as const;
+export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow', 'peach', 'white'] as const;
 export type Paint = (typeof PAINTS)[number];
 
 export interface ResourceSummary {
