@@ -6,7 +6,7 @@ import { type AiTrace, createPrompts, fetchAiTask, messageOf, type Paint, startA
 import { traceText } from './AiAssist';
 import { useAct, useV4 } from './session';
 import { BATCH_READS, MAX_BATCH, roughTitle, type SplitWay, splitWays } from './splitPrompts';
-import { MarkNote, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
+import { AiProgressBar, MarkNote, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
 import { type Idea, markBlanks, type Marked } from './variables';
 
 const MAX_CONTENT = 50000;
@@ -35,9 +35,12 @@ type Ai = { phase: 'idle' | 'scanning' | 'done' | 'failed'; problem: string; tas
 const BATCH_PAINTS: Paint[] = ['yellow', 'blue', 'violet', 'peach', 'green', 'ink', 'sky', 'white'];
 
 let keys = 0;
-const toItems = (way: SplitWay): Item[] => way.parts.map((p, n) => ({
-  key: ++keys, lead: p.lead, title: p.title || roughTitle(p.content), summary: '', content: p.content, tags: [], paint: BATCH_PAINTS[n % BATCH_PAINTS.length], mine: p.title ? { named: true } : {},
-}));
+const toItems = (way: SplitWay, startPaint: Paint = BATCH_PAINTS[0]): Item[] => {
+  const offset = Math.max(0, BATCH_PAINTS.indexOf(startPaint));
+  return way.parts.map((p, n) => ({
+    key: ++keys, lead: p.lead, title: p.title || roughTitle(p.content), summary: '', content: p.content, tags: [], paint: BATCH_PAINTS[(offset + n) % BATCH_PAINTS.length], mine: p.title ? { named: true } : {},
+  }));
+};
 
 /** 交给 AI 的正文：占位已经换过的给原来的 */
 const plainOf = (i: Item) => (i.marked && i.content === i.marked.after ? i.marked.before : i.content);
@@ -82,6 +85,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
   const [items, setItems] = useState<Item[] | null>(null);
   const [way, setWay] = useState(0);
   const [active, setActive] = useState(0);
+  const [previewPaint, setPreviewPaint] = useState<Paint>(BATCH_PAINTS[0]);
   const [problem, setProblem] = useState('');
   const [ai, setAi] = useState<Ai>({ phase: 'idle', problem: '', task: null });
   const { busy, act } = useAct();
@@ -135,7 +139,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
 
   const open = (from: SplitWay[], n = 0) => {
     if (!from[n] || wayProblem(from[n])) return;
-    const list = toItems(from[n]);
+    const list = toItems(from[n], previewPaint);
     setItems(list);
     setWay(n);
     setActive(list[0].key);
@@ -152,6 +156,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
   }, []);
 
   if (!items) {
+    const first = ways[0]?.parts[0];
     return (
       <div className="v4-studio-wrap">
         <div className="v4-studio-grid">
@@ -182,6 +187,18 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
             </div>
             {wrong && <p className="v4-studio-error" role="alert">{wrong}</p>}
           </form>
+          <StudioPreview
+            stacked
+            title={ways[0] && !wrong ? `批量预览 · 共 ${ways[0].parts.length} 条` : '卡片预览'}
+            onPaint={setPreviewPaint}
+            draft={{
+              type: 'prompt', skillSource: 'zip', paint: previewPaint,
+              title: first ? (first.title || roughTitle(first.content)) : '',
+              summary: '',
+              content: first ? first.content : '',
+              zipName: '', zipSize: '', githubRepo: '', tags: [],
+            }}
+          />
         </div>
         <footer className="v4-studio-footer">
           <span className="v4-studio-footer-status">{ways[0] && !wrong ? `已识别 ${ways[0].parts.length} 条` : ''}</span>
@@ -240,6 +257,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
   const aiText = ai.phase === 'scanning' ? `AI 正在处理 ${items.length} 条…`
     : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，标题先用了第一行，标签请自己选`
       : untagged ? `AI 已归类，还有 ${untagged} 条没有标签，请自己选` : 'AI 已归类';
+  const scanning = ai.phase === 'scanning';
   return (
     <div className="v4-studio-wrap">
       <div className="v4-studio-grid">
@@ -248,11 +266,23 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
             <div className="v4-studio-field-head v4-batch-head">
               <span className="v4-studio-label">已拆分条目 <span className="v4-note-opt">{items.length} 条</span></span>
               <div className="v4-batch-head-acts">
-                <span className={`v4-ai-pill ${ai.phase === 'failed' ? 'idle' : ai.phase}`} role="status" title={ai.phase === 'done' && ai.task ? traceText(ai.task.trace) : undefined}><Sparkle /><span>{aiText}</span></span>
+                {!scanning && (
+                  <span className={`v4-ai-pill ${ai.phase === 'failed' ? 'idle' : ai.phase}`} role="status" title={ai.phase === 'done' && ai.task ? traceText(ai.task.trace) : undefined}><Sparkle /><span>{aiText}</span></span>
+                )}
                 {(ai.phase === 'done' || ai.phase === 'failed') && <button type="button" className="v4-btn-retag" disabled={busy} title="自己改过的不动" onClick={() => void ask(items)}>重新识别</button>}
                 <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => { turn.current++; setItems(null); }}>重新拆分</button>
               </div>
             </div>
+            {scanning && (
+              <div className="v4-batch-ai-bar is-scanning" role="status">
+                <AiProgressBar />
+                <span className="v4-ai-bar-status scanning">
+                  <span className="v4-ai-spinner" aria-hidden="true" />
+                  <span>{aiText}</span>
+                  <span className="v4-pulse-dots" aria-hidden="true"><i /><i /><i /></span>
+                </span>
+              </div>
+            )}
             {ways.length > 1 && (
               <div className="v4-batch-ways" role="group" aria-label="换个拆法">
                 {ways.map((w, n) => <button key={n} type="button" className="v4-studio-tag" aria-pressed={n === way} disabled={busy || Boolean(wayProblem(w))} onClick={() => { if (n !== way) open(ways, n); }}>{w.label}</button>)}
@@ -264,6 +294,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
               {items.map((i, n) => {
                 const on = i.key === now.key;
                 const meta = [...i.tags, `${i.content.trim().length} 字`].join(' · ');
+                const summaryScanning = scanning && !i.mine.summary && !i.summary.trim();
                 return (
                   <li key={i.key} className={`v4-bm${on ? ' on' : ''}`} data-paint={i.paint} aria-label={`第 ${n + 1} 条`} onClick={() => { if (!on) setActive(i.key); }}>
                     <div className="v4-bm-head">
@@ -280,15 +311,32 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
                     </div>
                     {on ? (
                       <div className="v4-bm-body">
-                        <input type="text" className="v4-bm-summary" aria-label={`第 ${n + 1} 条的介绍`} maxLength={300} placeholder="一句话介绍" value={i.summary} onChange={e => change(i.key, { summary: e.target.value }, { summary: true })} />
+                        <div className={`v4-input-shell v4-bm-input-shell${summaryScanning ? ' is-scanning' : ''}`}>
+                          <input type="text" className="v4-bm-summary" aria-label={`第 ${n + 1} 条的介绍`} maxLength={300} placeholder="一句话介绍" value={i.summary} onChange={e => change(i.key, { summary: e.target.value }, { summary: true })} />
+                          {summaryScanning && (
+                            <div className="v4-shimmer-overlay" aria-hidden="true">
+                              <span className="v4-shimmer-bar" style={{ width: '58%' }} />
+                              <span className="v4-shimmer-label">AI 生成介绍中…</span>
+                            </div>
+                          )}
+                        </div>
                         <textarea aria-label={`第 ${n + 1} 条的正文`} value={i.content} onChange={e => change(i.key, { content: e.target.value }, { content: true })} />
                         <MarkNote marked={i.marked} content={i.content} disabled={busy} onChange={content => change(i.key, { content }, { content: content !== i.marked!.after })} />
-                        <TagChips all={allTags} tags={i.tags} onToggle={t => change(i.key, { tags: toggledTags(i.tags, t) }, { tags: true })} />
+                        <div className={`v4-ai-tags-plain${scanning && !i.mine.tags ? ' is-scanning' : ''}`}>
+                          <TagChips all={allTags} tags={i.tags} onToggle={t => change(i.key, { tags: toggledTags(i.tags, t) }, { tags: true })} />
+                        </div>
                         {n > 0 && <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => joinUp(n)}>并到第 {n} 条</button>}
                       </div>
                     ) : (
                       <button type="button" className="v4-bm-preview" tabIndex={-1} aria-hidden="true" onClick={() => setActive(i.key)}>
-                        {i.summary.trim() && <span className="v4-bm-sub">{i.summary.trim()}</span>}
+                        {summaryScanning ? (
+                          <span className="v4-bm-shimmer-row">
+                            <span className="v4-shimmer-bar" style={{ width: '48%' }} />
+                            <span className="v4-shimmer-label">AI 生成中…</span>
+                          </span>
+                        ) : (
+                          i.summary.trim() && <span className="v4-bm-sub">{i.summary.trim()}</span>
+                        )}
                         <span className="v4-bm-excerpt">{i.content.replace(/\s+/g, ' ').slice(0, 160)}</span>
                       </button>
                     )}
@@ -300,7 +348,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
           {problem && <p className="v4-studio-error" role="alert">{problem}</p>}
         </form>
         <StudioPreview title={`卡片预览 · ${at + 1} / ${items.length}`} onPaint={paint => change(now.key, { paint })}
-          draft={{ type: 'prompt', skillSource: 'zip', paint: now.paint, title: now.title, summary: now.summary, content: now.content, zipName: '', zipSize: '', githubRepo: '', tags: now.tags, scanning: ai.phase === 'scanning' }} />
+          draft={{ type: 'prompt', skillSource: 'zip', paint: now.paint, title: now.title, summary: now.summary, content: now.content, zipName: '', zipSize: '', githubRepo: '', tags: now.tags, scanning }} />
       </div>
       <footer className="v4-studio-footer">
         <span className="v4-studio-footer-status">共 {items.length} 条</span>

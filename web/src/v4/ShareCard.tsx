@@ -1,6 +1,6 @@
-// 分享页收藏瀑布流卡片（Prompt 引号文摘体 × Skill 版本 2 精密内框点阵卡）：
-// Prompt 与 Skill 保持四层同序基线（顶部标识 → 前置符号 → 正文 → 高亮标题 → 副标题/来源 → 底栏），
-// 仅靠清晰点阵、1px 内嵌细框与对角微准星、菱形微标、四芒星与右下嵌底虚影做出克制而高级的区分。
+// 分享页收藏瀑布流卡片（Prompt 引号文摘体 × Skill 丝光微折角卡）：
+// Prompt 与 Skill 保持四层同序基线（顶部标识 → 前置符号 → 正文 → 高亮标题 → 纯文字副标题/来源 → 底栏），
+// Skill 通过右上角工艺折页切角、柔和斜向丝光面、菱形微标、四芒星与右下嵌底虚影做出克制而鲜明的区分。
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type Paint, recordGithub, type ResourceSummary, type ResourceType, setFavorite, sizeText, takeResource, TYPE_TEXT } from './api';
@@ -27,17 +27,6 @@ const CheckIco = () => (
     <path d="M20 6L9 17l-5-5" />
   </svg>
 );
-const MiniPkgIco = () => (
-  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-    <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
-  </svg>
-);
-const MiniGithubIco = () => (
-  <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
-    <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
-  </svg>
-);
 const SkillSparkGlyph = () => (
   <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true">
     <path d="M12 2.2c.6 5.2 4.6 9.2 9.8 9.8-5.2.6-9.2 4.6-9.8 9.8-.6-5.2-4.6-9.2-9.8-9.8 5.2-.6 9.2-4.6 9.8-9.8z" />
@@ -61,10 +50,8 @@ const SkillGhost = ({ github }: { github: boolean }) => (
 );
 const SkillLayers = ({ github }: { github: boolean }) => (
   <>
-    <div className="v4-skill-matrix" aria-hidden="true" />
-    <div className="v4-skill-frame" aria-hidden="true" />
-    <svg className="v4-skill-cm tr" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M5 1V9M1 5H9" stroke="currentColor" strokeWidth="1.2" /></svg>
-    <svg className="v4-skill-cm bl" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M5 1V9M1 5H9" stroke="currentColor" strokeWidth="1.2" /></svg>
+    <div className="v4-skill-sheen" aria-hidden="true" />
+    <div className="v4-skill-fold" aria-hidden="true" />
     <SkillGhost github={github} />
   </>
 );
@@ -174,7 +161,6 @@ export default function ShareCard({ resource: r, paint, onFavorite, onOpen }: {
         {showPromptSummary && <p className="v4-tile-summary">{r.summary}</p>}
         {isSkill && (
           <p className="v4-skill-source-line">
-            <span className="v4-skill-source-ico">{gh ? <MiniGithubIco /> : <MiniPkgIco />}</span>
             <span className="v4-skill-source-text">{skillOrigin}</span>
           </p>
         )}
@@ -284,7 +270,6 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
             {showPromptSummary && <p className="v4-tile-summary">{draft.summary.trim()}</p>}
             {isSkill && (
               <p className="v4-skill-source-line">
-                <span className="v4-skill-source-ico">{isGh ? <MiniGithubIco /> : <MiniPkgIco />}</span>
                 <span className="v4-skill-source-text">{skillOrigin}</span>
               </p>
             )}

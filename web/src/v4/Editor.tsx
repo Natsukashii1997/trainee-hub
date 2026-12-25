@@ -13,7 +13,7 @@ import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 import { Back, PageHead, Segmented } from './shell';
 import { looksLikeBatch } from './splitPrompts';
-import { MarkNote, PromptModes, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
+import { AiProgressBar, MarkNote, PromptModes, StudioPreview, TagChips, toggledTags } from './studio';
 import { readDetails, readSkill, type SkillInfo, zipFolder } from './skillFile';
 import { useAutoTags } from './useAutoTags';
 import { applyIdeas, markBlanks, type Marked, type VariableIdea, variablesOf } from './variables';
@@ -270,6 +270,7 @@ export function NewResource() {
                       onChange={e => { setContent(e.target.value); if (!e.target.value.trim()) setMarked(null); setProblem(''); }}
                     />
                     <div className={`v4-prompt-canvas-foot${scanning ? ' is-scanning' : ''}`}>
+                      {scanning && <AiProgressBar />}
                       {scanning ? (
                         <span className="v4-ai-bar-status scanning" role="status">
                           <span className="v4-ai-spinner" aria-hidden="true" />
@@ -347,68 +348,116 @@ export function NewResource() {
                       <p className="v4-studio-drop-sub">最大 {MAX_PACKAGE_MB} MB</p>
                     </label>
                   ) : (
-                    <div className="v4-zip-receipt">
-                      <div className="v4-zip-receipt-top">
-                        <span className="v4-zip-receipt-ico" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-                            <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
-                          </svg>
-                        </span>
-                        <div className="v4-zip-receipt-info">
-                          <p className="v4-zip-receipt-name">{file.name}</p>
-                          <p className="v4-zip-receipt-meta">
-                            {sizeText(file.size)}{zipInfo ? ` · 包含 ${zipInfo.files.length} 个文件` : ''}
-                          </p>
+                    <div className={`v4-skill-source-box${scanning ? ' is-scanning' : ''}`}>
+                      <div className="v4-zip-receipt">
+                        <div className="v4-zip-receipt-top">
+                          <span className="v4-zip-receipt-ico" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                              <path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" />
+                            </svg>
+                          </span>
+                          <div className="v4-zip-receipt-info">
+                            <p className="v4-zip-receipt-name">{file.name}</p>
+                            <p className="v4-zip-receipt-meta">
+                              {sizeText(file.size)}{zipInfo ? ` · 包含 ${zipInfo.files.length} 个文件` : ''}
+                            </p>
+                          </div>
+                          <label className="v4-btn-s v4-zip-replace">
+                            更换文件
+                            <input
+                              type="file"
+                              accept=".zip,application/zip"
+                              aria-label="选择 Skill 的 ZIP"
+                              onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
+                            />
+                          </label>
                         </div>
-                        <label className="v4-btn-s v4-zip-replace">
-                          更换文件
-                          <input
-                            type="file"
-                            accept=".zip,application/zip"
-                            aria-label="选择 Skill 的 ZIP"
-                            onChange={e => { const f = e.target.files?.[0]; if (f) void pickZip(async () => f); e.target.value = ''; }}
-                          />
-                        </label>
+                        {zipInfo && zipInfo.files.length > 0 && (
+                          <div className="v4-zip-chips">
+                            {zipInfo.files.slice(0, 6).map(f => <span key={f} className="v4-zip-chip">{f}</span>)}
+                            {zipInfo.files.length > 6 && <span className="v4-zip-chip">+{zipInfo.files.length - 6}</span>}
+                          </div>
+                        )}
+                        {zipUnread && <p className="v4-hint">没读出包里的信息（{zipUnread}），不影响上传，标题请自己填。</p>}
                       </div>
-                      {zipInfo && zipInfo.files.length > 0 && (
-                        <div className="v4-zip-chips">
-                          {zipInfo.files.slice(0, 6).map(f => <span key={f} className="v4-zip-chip">{f}</span>)}
-                          {zipInfo.files.length > 6 && <span className="v4-zip-chip">+{zipInfo.files.length - 6}</span>}
+                      {(scanning || aiText || (source && manualTags)) && (
+                        <div className={`v4-prompt-canvas-foot${scanning ? ' is-scanning' : ''}`}>
+                          {scanning && <AiProgressBar />}
+                          {scanning ? (
+                            <span className="v4-ai-bar-status scanning" role="status">
+                              <span className="v4-ai-spinner" aria-hidden="true" />
+                              <span>{aiText}</span>
+                              <span className="v4-pulse-dots" aria-hidden="true"><i /><i /><i /></span>
+                            </span>
+                          ) : aiText ? (
+                            <span className={`v4-ai-bar-status ${aiLook}`} role="status" title={ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
+                              <span>{ai.phase === 'done' && chosen ? '✓ ' : ''}{aiText}</span>
+                              {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
+                                <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
+                              )}
+                            </span>
+                          ) : (
+                            <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
+                          )}
+                          <span className="v4-char-count">{sizeText(file.size)}</span>
                         </div>
                       )}
-                      {zipUnread && <p className="v4-hint">没读出包里的信息（{zipUnread}），不影响上传，标题请自己填。</p>}
                     </div>
                   )}
                 </>
                 ) : (
-                  <div className="v4-gh-panel">
-                    <div className="v4-gh-input-wrap">
-                      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-                        <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
-                      </svg>
-                      <input
-                        type="url"
-                        aria-label="GitHub 仓库地址"
-                        placeholder="https://github.com/owner/repo"
-                        value={githubUrl}
-                        onChange={e => {
-                          const v = e.target.value;
-                          setGithubUrl(v);
-                          setProblem('');
-                          const g = parseGithubUrl(v);
-                          if (!g) return;
-                          // 仓库名是一个字一个字敲出来的，标题没手改过就一直跟着
-                          const last = autoFill.current.title;
-                          autoFill.current = { by: 'skill', title: g.repo, summary: '' };
-                          setTitle(cur => (!cur.trim() || cur === last ? g.repo : cur));
-                        }}
-                      />
+                  <div className={`v4-skill-source-box${scanning ? ' is-scanning' : ''}`}>
+                    <div className="v4-gh-panel">
+                      <div className="v4-gh-input-wrap">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                          <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
+                        </svg>
+                        <input
+                          type="url"
+                          aria-label="GitHub 仓库地址"
+                          placeholder="https://github.com/owner/repo"
+                          value={githubUrl}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setGithubUrl(v);
+                            setProblem('');
+                            const g = parseGithubUrl(v);
+                            if (!g) return;
+                            // 仓库名是一个字一个字敲出来的，标题没手改过就一直跟着
+                            const last = autoFill.current.title;
+                            autoFill.current = { by: 'skill', title: g.repo, summary: '' };
+                            setTitle(cur => (!cur.trim() || cur === last ? g.repo : cur));
+                          }}
+                        />
+                      </div>
+                      {parsedGh && (
+                        <div className="v4-gh-parsed">
+                          <span>已识别仓库：<code>{parsedGh.display}</code></span>
+                          <a href={parsedGh.url} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>
+                        </div>
+                      )}
                     </div>
-                    {parsedGh && (
-                      <div className="v4-gh-parsed">
-                        <span>已识别仓库：<code>{parsedGh.display}</code></span>
-                        <a href={parsedGh.url} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>
+                    {(scanning || aiText || (source && manualTags)) && (
+                      <div className={`v4-prompt-canvas-foot${scanning ? ' is-scanning' : ''}`}>
+                        {scanning && <AiProgressBar />}
+                        {scanning ? (
+                          <span className="v4-ai-bar-status scanning" role="status">
+                            <span className="v4-ai-spinner" aria-hidden="true" />
+                            <span>{aiText}</span>
+                            <span className="v4-pulse-dots" aria-hidden="true"><i /><i /><i /></span>
+                          </span>
+                        ) : aiText ? (
+                          <span className={`v4-ai-bar-status ${aiLook}`} role="status" title={ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
+                            <span>{ai.phase === 'done' && chosen ? '✓ ' : ''}{aiText}</span>
+                            {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
+                              <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
+                            )}
+                          </span>
+                        ) : (
+                          <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
+                        )}
+                        <span className="v4-char-count">{parsedGh ? 'GitHub' : ''}</span>
                       </div>
                     )}
                   </div>
@@ -463,18 +512,6 @@ export function NewResource() {
             <div className="v4-studio-field">
               <div className="v4-studio-field-head">
                 <span className="v4-studio-label">用途标签</span>
-                {type === 'skill' && (aiText || (source && manualTags)) && (
-                  <div className="v4-ai-status-row">
-                    {aiText && (
-                      <span className={`v4-ai-pill ${aiLook}`} role="status" title={ai.phase === 'done' && ai.result ? traceText(ai.result.trace) : undefined}>
-                        <Sparkle /><span>{aiText}</span>
-                      </span>
-                    )}
-                    {source && (manualTags || ai.phase === 'done' || ai.phase === 'failed') && (
-                      <button type="button" className="v4-btn-retag" onClick={() => { setManualTags(false); ai.again(); }}>重新识别</button>
-                    )}
-                  </div>
-                )}
               </div>
               <div className={`v4-ai-tags-plain${scanning && !manualTags ? ' is-scanning' : ''}`}>
                 {tagsProblem}
@@ -489,14 +526,12 @@ export function NewResource() {
             draft={{
               type, skillSource, paint, title, summary, content, tags,
               zipName: file?.name ?? '', zipSize: file ? sizeText(file.size) : '', githubRepo: parsedGh?.display ?? '',
-              scanning: scanning && type === 'prompt',
+              scanning,
             }} />
           </div>
 
           <footer className="v4-studio-footer">
-            <span className="v4-studio-footer-status">
-              {scanning ? 'AI 正在解析…' : ''}
-            </span>
+            <span className="v4-studio-footer-status" />
             <div className="v4-studio-actions">
               <Link className="v4-btn-s" to="/v4/share">取消</Link>
               <button type="button" className="v4-studio-publish" disabled={busy} onClick={publish}>
