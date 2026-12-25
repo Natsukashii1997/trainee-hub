@@ -60,6 +60,7 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
   });
   await t.test('未答也记，重复投递相同，普通记录不自动成为知识',async()=>{
     await Promise.all([push(b),push(b)]);
+    await req('/agent/qa','bot',{externalId:'legacy',question:'旧接口'},403);
     const pending=await req('/qa','reader');
     assert.equal(pending.total,1);assert.equal(pending.entries[0].delivery,'pending');
     await push(a);await push(b);
@@ -69,7 +70,7 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
     assert.doesNotMatch(JSON.stringify(all),/om_part|ou_asker|oc_chat|approvedAt/);
     assert.equal((await req('/coach/records','owner')).entries[0].askerName,'示例甲');
     assert.equal((await owner()).total,0);
-    await pool.query("update qa_entry set updated_at=now()-interval '1 day'");
+    await pool.query("update coach_entry set updated_at=now()-interval '1 day'");
     await queueWiki(pool,'example',{wanted:'claude',executor:'claude',backup:null,handover:'',problem:''});
     assert.equal((await pool.query('select * from wiki_source')).rowCount,0);
   });
@@ -99,7 +100,7 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
   await t.test('同一答复分卡只精选一次，去重、乱序与撤销，保留原记录',async()=>{
     await react(voter());await react(voter());
     await react(voter('OK',true,6000,'om_part1'));
-    await pool.query("update qa_entry set updated_at=now()-interval '1 day'");
+    await pool.query("update coach_entry set updated_at=now()-interval '1 day'");
     await queueWiki(pool,'example',{wanted:'claude',executor:'claude',backup:null,handover:'',problem:''});
     const list=await owner();
     const row=(await req('/coach/records','owner')).entries[0];
@@ -154,6 +155,12 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
     assert.ok(byThread.entries.every(r=>r.threadId===first.threadId));
     assert.equal(new Set(byThread.entries.map(r=>r.askerId)).size,2);
     assert.equal((await req('/coach/records?asker='+first.askerId+'&thread='+first.threadId,'owner')).total,1);
+    await pool.query("update coach_entry set updated_at=now()-interval '1 day'");
+    // 回退后旧版列表、旧版搜索和自动整理都只读 qa_entry。
+    assert.equal((await pool.query('select * from qa_entry')).rowCount,0);
+    assert.equal((await pool.query('select * from coach_entry')).rowCount,4);
+    assert.equal((await pool.query('select * from visible_qa')).rowCount,2);
+    assert.equal((await pool.query('select * from wiki_source')).rowCount,0);
     await pool.query('update agent_key set revoked_at=now() where id=$1',[kid]);
     await req('/coach/records','owner',undefined,403);
     await push(b,401);

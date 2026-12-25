@@ -59,10 +59,10 @@ export async function saveCoach(pool:pg.Pool,agent:Agent,b:Body) {
     const hash=sha256hex(jsonOf([question,answer,links,cards]));
     const ext='coach-v1-'+sha256hex(qid);
     await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))',[ext]);
-    let rec=(await c.query('select t.*,e.question,e.asked_at from coach_turn t join qa_entry e on e.id=t.qa_id where question_id=$1 for update',[qid])).rows[0];
+    let rec=(await c.query('select t.*,e.question,e.asked_at from coach_turn t join coach_entry e on e.id=t.qa_id where question_id=$1 for update',[qid])).rows[0];
     if (rec && (rec.question!==question || +rec.asked_at!==+time || rec.channel!==q.chatType)) throw conflict();
     if(!rec){
-      const inserted=await c.query(`insert into qa_entry(agent_name,external_id,key_id,question,asked_at,asker_open_id)
+      const inserted=await c.query(`insert into coach_entry(agent_name,external_id,key_id,question,asked_at,asker_open_id)
         values($1,$2,$3,$4,$5,$6) on conflict do nothing returning id`,[agent.name,ext,agent.id,question,time,person]);
       if(!inserted.rowCount)throw conflict();
       rec=(await c.query(`insert into coach_turn(qa_id,question_id,owner_id,asker_code,asker_name,conversation,parent_id,channel,private)
@@ -77,13 +77,13 @@ export async function saveCoach(pool:pg.Pool,agent:Agent,b:Body) {
         private=private or $8,payload_hash=$9 where qa_id=$1`,
         [id,outcome,answered,number(a.elapsedMs),scrubQa(text(a,'effort','推理档',40)),a.modelConfigured===true,scrubQa(text(a,'revision','规则版本',100)),sensitive,hash]);
       if(delivered){
-        await c.query('update qa_entry set answer=$2,sources=$3,model=$4,updated_at=now() where id=$1',[id,answer,jsonOf(links),scrubQa(text(a,'model','模型',100))]);
+        await c.query('update coach_entry set answer=$2,sources=$3,model=$4,updated_at=now() where id=$1',[id,answer,jsonOf(links),scrubQa(text(a,'model','模型',100))]);
         const add=await c.query(`insert into coach_card(message_id,qa_id,part)
           select mid,$1,i-1 from unnest($2::text[]) with ordinality s(mid,i) on conflict do nothing`,[id,cards]);
         if(add.rowCount!==cards.length)throw conflict();
       }
     }
-    if(Array.isArray(b.reactions))for(const raw of b.reactions){
+    if(!rec.recalled && Array.isArray(b.reactions))for(const raw of b.reactions){
       const vote=obj(raw),emoji=str(vote.emoji),mid=idOf(vote.messageId);
       if(!str(vote.operatorOpenId)||pin.reviewer_hash!==sha256hex(str(vote.operatorOpenId))||typeof vote.active!=='boolean'||
         !EMOJI.some(k=>k===emoji)||!delivered||!cards.includes(mid))throw forbidden();
@@ -111,7 +111,7 @@ export async function coachList(pool:pg.Pool,member:Member,url:URL,featured:bool
   const channel=url.searchParams.get('channel')||'';
   if(channel&&!['group','p2p'].includes(channel))throw bad('未知渠道');
   const args=[member.id,wordsOf(url),url.searchParams.get('asker')||'',url.searchParams.get('thread')||'',channel];
-  const from=`from coach_turn t join qa_entry e on e.id=t.qa_id
+  const from=`from coach_turn t join coach_entry e on e.id=t.qa_id
     where t.owner_id=$1 ${featured?'and not t.recalled and t.approved_at is not null':''}
     and ${hasWords('$2',"concat_ws(' ', e.question,e.answer,t.asker_name)")}
     and ($3='' or t.asker_code=$3) and ($4='' or t.conversation=$4) and ($5='' or t.channel=$5)`;
@@ -129,7 +129,7 @@ export async function coachingReferences(pool:pg.Pool,agent:Agent,url:URL){
   const terms=wordsOf(url);
   if(!terms.length)throw bad('请提供关键词');
   const {rows}=await pool.query(`select e.question,e.answer,e.sources,t.approved_at as "approvedAt"
-    from coach_turn t join qa_entry e on t.qa_id=e.id where t.approved_at is not null and not t.private and not t.recalled and t.owner_id=$2
+    from coach_turn t join coach_entry e on t.qa_id=e.id where t.approved_at is not null and not t.private and not t.recalled and t.owner_id=$2
     and ${hasWords('$1',"concat_ws(' ',e.question,e.answer)")} order by t.approved_at desc limit 4`,[terms,agent.owner]);
   return {entries:rows};
 }

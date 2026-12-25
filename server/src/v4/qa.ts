@@ -87,6 +87,8 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
       allow(req, 'POST');
       const b = await bodyOf(req);
       if (text(b,'externalId','编号',200,true).startsWith('coach-v1-')) throw bad('编号由答疑程序保留');
+      if ((await pool.query('select 1 from coach_binding where key_id=$1',[key.id])).rowCount)
+        throw new ApiError(403,'请使用答疑专用接口');
       const values = [
         key.name, text(b, 'externalId', '编号', 200, true), key.id, text(b, 'model', '模型', 100), text(b, 'question', '提问', 5000, true), text(b, 'answer', '答案', 20000),
         jsonOf(sourcesOf(b.sources)), text(b, 'askerOpenId', '提问人', 100), feedbackOf(b.feedback), timeOf(b.askedAt),
@@ -108,7 +110,13 @@ export async function handleAgent(pool: pg.Pool, req: http.IncomingMessage, res:
       allow(req, 'POST');
       const b = await bodyOf(req);
       const feedback = feedbackOf(b.feedback);
-      const done = await pool.query('update qa_entry set feedback = $3, updated_at = now() where agent_name = $1 and external_id = $2 and key_id=$4', [key.name, text(b, 'externalId', '编号', 200, true), feedback, key.id]);
+      const externalId = text(b, 'externalId', '编号', 200, true);
+      const target = externalId.startsWith('coach-v1-') ? 'coach_entry' : 'qa_entry';
+      const done = await pool.query(
+        `update ${target} set feedback=$3, updated_at=now()
+          where agent_name=$1 and external_id=$2 and key_id=$4
+            and ($5 or exists (select 1 from coach_binding where key_id=$4 and owner_id=$6))`,
+        [key.name, externalId, feedback, key.id, target==='qa_entry',key.owner]);
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');
       send(res, 200, { ok: true });
     } else if (!(await agentCaptures(pool, req, res, url, key)) && !(await agentAi(pool, req, res, url, key))) throw new ApiError(404, '没有这个接口');
@@ -136,7 +144,7 @@ const toQa = (r: QaRow) => ({
 const FILTERS: Record<string, string> = { '': 'true', useless: `e.feedback = 'useless'`, unanswered: `e.answer = ''` };
 
 export async function listQa(pool: pg.Pool, f: { words?: string[]; filter?: string; id?: string; limit: number; offset?: number }) {
-  const from = `from qa_entry e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
+  const from = `from visible_qa e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
       left join coach_turn ct on ct.qa_id=e.id
       where (ct.qa_id is null or (not ct.private and not ct.recalled)) and ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
   const params = [f.words ?? [], f.id ?? null];
@@ -167,8 +175,8 @@ export async function usage(pool: pg.Pool) {
             (select count(*)::int from resource_help h where ${week('h.created_at')}) as helps,
             (select count(*)::int from resource r where ${week('r.published_at')}) as published,
             (select count(distinct owner_id)::int from resource r where ${week('r.published_at')}) as publishers,
-            (select count(*)::int from qa_entry e where ${week('e.asked_at')} and e.collected_by is null) as asked,
-            (select count(*)::int from qa_entry e where ${week('e.asked_at')} and e.feedback = 'useless') as useless
+            (select count(*)::int from visible_qa e where ${week('e.asked_at')} and e.collected_by is null) as asked,
+            (select count(*)::int from visible_qa e where ${week('e.asked_at')} and e.feedback = 'useless') as useless
        from w order by w.week desc`,
   );
   const members = await pool.query<{ n: number }>('select count(*)::int as n from member where disabled_at is null');
@@ -210,8 +218,10 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
       allow(req, 'PUT');
       needAdmin(member);
       const note = text(await bodyOf(req), 'text', '处理结果', 2000);
+      const target = (await pool.query('select 1 from coach_turn where qa_id=$1',[resolve[1]])).rowCount
+        ? 'coach_entry' : 'qa_entry';
       const done = await pool.query(
-        `update qa_entry set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1 and not exists (select 1 from coach_turn t where t.qa_id=$1 and (t.private or t.recalled))`,
+        `update ${target} set resolution = $2, resolved_by = case when $2 = '' then null else $3 end, resolved_at = case when $2 = '' then null else now() end where id = $1 and not exists (select 1 from coach_turn t where t.qa_id=$1 and (t.private or t.recalled))`,
         [resolve[1], note, member.id],
       );
       if (!done.rowCount) throw new ApiError(404, '没有这条问答');
