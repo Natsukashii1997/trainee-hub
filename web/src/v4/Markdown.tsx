@@ -4,12 +4,16 @@ import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 /**
- * 依次是：三个、两个、一个反引号的行内代码，加粗，页面链接，链接和图片，直接写出来的网址。
+ * 依次是：三个、两个、一个反引号的行内代码（开头几个、结尾就几个，中间可以夹更少的），加粗，页面链接，链接和图片，直接写出来的网址。
  * 网址到空白、引号、中文为止，成对的括号算在里面，结尾的标点不算
  */
-const INLINE = /(`{3}[^`\n]+`{3}|``(?:[^`\n]|`[^`\n])+``|`[^`\n]+`|\*\*[^*\n]+\*\*|\[\[[^[\]\n]+\]\]|!?\[[^[\]\n]*\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))+\)|https?:\/\/(?:[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]|\([^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]*\))*(?:[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef.,;:!?]|\([^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]*\)))/;
+const INLINE = /(`{3}(?!`)(?:[^`\n]|`{1,2}(?!`))+`{3}|``(?!`)(?:[^`\n]|`(?!`))+``|`[^`\n]+`|\*\*[^*\n]+\*\*|\[\[[^[\]\n]+\]\]|!?\[[^[\]\n]*\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))+\)|https?:\/\/(?:[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]|\([^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]*\))*(?:[^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef.,;:!?]|\([^\s<>()[\]"'`|*\u2018-\u201d\u3000-\u9fff\uff00-\uffef]*\)))/;
 /** 斜体只认整行都在一对星号里的。行中间的星号多半是乘号（流量*转化率*客单价），原样显示 */
 const EM = /^\*([^\s*](?:[^*\n]*[^\s*])?)\*$/;
+
+/** 双星号是字面意思的，不当加粗：打码（张**、李**，138****1234，139****5678）和乘方（a**2 + b**2） */
+const isMask = (before: string, part: string, after: string) => /^\*\*[\s、，。；：）,;:)]/.test(part) || before.endsWith('**') || after.startsWith('**')
+  || (/[A-Za-z0-9)]$/.test(before) && /^\*\*[\d(]/.test(part) && /^[\d(]/.test(after));
 
 function inline(text: string, links: Record<string, string>): ReactNode {
   return text.split('\n').map((line, i) => {
@@ -26,7 +30,10 @@ function marks(line: string, links: Record<string, string>): ReactNode[] {
       const code = part.slice(n, -n);
       return <code key={i}>{n > 1 ? code.trim() : code}</code>;
     }
-    if (part.startsWith('**')) return <strong key={i}>{marks(part.slice(2, -2), links)}</strong>;
+    if (part.startsWith('**')) {
+      const body = marks(part.slice(2, -2), links);
+      return isMask(all[i - 1], part, all[i + 1]) ? <Fragment key={i}>**{body}**</Fragment> : <strong key={i}>{body}</strong>;
+    }
     if (part.startsWith('[[')) {
       const name = part.slice(2, -2).trim();
       return Object.hasOwn(links, name) ? <Link key={i} className="v4-link" to={`/v4/knowledge/${links[name]}`}>{name}</Link> : <Fragment key={i}>{name}</Fragment>;

@@ -358,6 +358,20 @@ describe('精选问答：谁能看', () => {
     expect(coach()).toHaveLength(0);
   });
 
+  test('停在别的页面时登录过期：切回来入口就收起，不跳走', async () => {
+    me = CHEN;
+    records = [secret];
+    open('/v4/knowledge/qa');
+    await screen.findByRole('link', { name: '精选问答' });
+    await act(async () => goTo('/v4/share'));
+    fireEvent.mouseEnter(within(screen.getByRole('banner')).getByRole('link', { name: /知识/ }));
+    expect(await screen.findByText('自己确认过的标准答案。')).toBeTruthy();
+    override = c => (c.path === '/me' ? { status: 401, body: { error: '登录过期' } } : undefined);
+    await wake();
+    await waitFor(() => expect(screen.queryByText('自己确认过的标准答案。')).toBeNull());
+    expect(where()).toBe('/v4/share');
+  });
+
   test('换了人：上一个人展开到哪、滚到哪都不带过去', async () => {
     me = CHEN;
     open('/v4/knowledge/qa');

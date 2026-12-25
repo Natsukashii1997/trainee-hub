@@ -120,6 +120,14 @@ test('斜体只认整行；算式里的乘号一个不少', () => {
   }
 });
 
+test('打码和乘方里的双星号照原样；加粗挨着中文也认', () => {
+  for (const text of ['张**、李**', '电话 138****1234，139****5678', 'a**2 + b**2', '(x)**2+(y)**2']) {
+    const box = draw(text);
+    expect([box.querySelector('strong'), box.textContent]).toEqual([null, text]);
+  }
+  expect([...draw('先看**目标：**再看**2 个**动作，v**2.0**版').querySelectorAll('strong')].map(x => x.textContent)).toEqual(['目标：', '2 个', '2.0']);
+});
+
 describe('代码（issue #188）', () => {
   test('写在一行里的三个反引号是行内代码，后面的正文照常', () => {
     const box = draw('安装：\n```npm install```\n然后重启。\n\n**第二步**');
@@ -130,6 +138,17 @@ describe('代码（issue #188）', () => {
   test('四个反引号里套着三个的，里面照原样，收尾后的正文照常', () => {
     const box = draw('````md\n```js\nlet a = 1\n```\n````\n后面的话');
     expect([...box.children].map(x => [x.tagName, x.textContent])).toEqual([['PRE', '```js\nlet a = 1\n```'], ['P', '后面的话']]);
+  });
+
+  test('代码里夹着反引号也一个字不少', () => {
+    for (const [text, code] of [
+      ['```echo `date` > a.txt```', 'echo `date` > a.txt'],
+      ['```SELECT * FROM `user`;```', 'SELECT * FROM `user`;'],
+      ['运行 ```git log --format=`x` -n1``` 就行', 'git log --format=`x` -n1'],
+      ['写成 ```a``b```', 'a``b'],
+    ]) expect(draw(text).querySelector('code')!.textContent).toBe(code);
+    // 开头结尾个数对不上的，多出来的照原样显示
+    for (const text of ['```a``', '``a```', '````a```', '`a``']) expect(draw(`前 ${text} 后`).textContent!.match(/a/g)).toHaveLength(1);
   });
 
   test('两个反引号里能写一个反引号', () => {
