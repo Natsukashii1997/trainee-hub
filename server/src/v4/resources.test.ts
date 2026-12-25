@@ -220,10 +220,11 @@ describe('版本与编辑', () => {
 
   test('同时发两个新版本，编号不撞', async () => {
     const id = await create('alice');
-    const rs = await Promise.all([1, 2, 3].map(i => call('alice', `/api/v4/resources/${id}/versions`, 'POST', { content: `并发${i}`, exampleOutput: 'o' })));
-    assert.deepEqual(rs.map(r => r.status), [201, 201, 201]);
+    // 每人同时最多占 2 个上传名额（limits.ts），发 3 个时慢的那次会回 503
+    const rs = await Promise.all([1, 2].map(i => call('alice', `/api/v4/resources/${id}/versions`, 'POST', { content: `并发${i}`, exampleOutput: 'o' })));
+    assert.deepEqual(rs.map(r => r.status), [201, 201]);
     const { rows } = await pool.query('select no from resource_version where resource_id = $1 order by no', [id]);
-    assert.deepEqual(rows.map(r => r.no), [1, 2, 3, 4]);
+    assert.deepEqual(rows.map(r => r.no), [1, 2, 3]);
   });
 });
 
