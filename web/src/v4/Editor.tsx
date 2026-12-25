@@ -13,10 +13,10 @@ import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 import { Back, PageHead, Segmented } from './shell';
 import { looksLikeBatch } from './splitPrompts';
-import { PromptModes, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
+import { MarkNote, PromptModes, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
 import { readDetails, readSkill, type SkillInfo, zipFolder } from './skillFile';
 import { useAutoTags } from './useAutoTags';
-import { applyIdeas, type VariableIdea, variablesOf } from './variables';
+import { applyIdeas, markBlanks, type Marked, type VariableIdea, variablesOf } from './variables';
 
 type Info = InfoInput;
 /** image：新选的截图；kept：沿用当前版本截图时的地址 */
@@ -33,6 +33,7 @@ function draftProblem(type: ResourceType, d: Draft): string {
   if (d.githubUrl !== undefined) return parseGithubUrl(d.githubUrl) ? '' : BAD_REPO;
   return d.file ? packageProblem(d.file) ?? '' : 'Skill 的 ZIP 还没选';
 }
+const MAX_CONTENT = 50000;
 /** 归类只看开头，后端也只读这么多 */
 const CLASSIFY_READS = 8000;
 async function toVersion(type: ResourceType, { file, image, kept, ...rest }: Draft): Promise<VersionInput> {
@@ -47,6 +48,8 @@ export function NewResource() {
   const [type, setType] = useState<ResourceType>(params.get('type') === 'skill' ? 'skill' : 'prompt');
   const [skillSource, setSkillSource] = useState<'zip' | 'github'>('zip');
   const [content, setContent] = useState('');
+  /** AI 在正文里标的空；标过一次就不再自动标，整段换掉才重来 */
+  const [marked, setMarked] = useState<Marked | null>(null);
   /** 批量上传；auto：在「一条」里点了「拆开」过来的 */
   const [batch, setBatch] = useState<false | 'auto' | 'empty'>(false);
   const [title, setTitle] = useState('');
@@ -79,29 +82,46 @@ export function NewResource() {
   const vars = type === 'prompt' ? variablesOf(content) : [];
   const batchCount = useMemo(() => (type === 'prompt' && !batch ? looksLikeBatch(content) : 0), [type, batch, content]);
 
-  // 有内容可归类时给出它的特征；标题、介绍改了也重新归一次。手动选过标签就不再自动归，除非点「重新识别」
-  const source = type === 'prompt' ? content.trim() : skillSource === 'github' ? parsedGh?.url ?? '' : file ? `${file.name} ${file.size} ${file.lastModified}` : '';
+  // 有内容可归类时给出它的特征；标题、介绍改了也重新归一次。AI 自己写的标题、介绍、标的空不算改。
+  // 手动选过标签：Skill 不再自动归，Prompt 接着写介绍、标空，只是不动标签
+  const plain = marked && content === marked.after ? marked.before : content;
+  const byHand = (value: string, key: 'title' | 'summary') => (type === 'prompt' && value === autoFill.current[key] ? '' : value.trim());
+  const about = { type, title: byHand(title, 'title'), summary: byHand(summary, 'summary') };
+  const source = type === 'prompt' ? plain.trim() : skillSource === 'github' ? parsedGh?.url ?? '' : file ? `${file.name} ${file.size} ${file.lastModified}` : '';
   const ai = useAutoTags({
-    signature: source && !(batch && type === 'prompt') && availableTags.length ? JSON.stringify([type, skillSource, source, title.trim(), summary.trim()]) : '',
-    off: manualTags,
+    signature: source && !(batch && type === 'prompt') && availableTags.length ? JSON.stringify([type, skillSource, source, about.title, about.summary]) : '',
+    off: manualTags && type === 'skill',
     input: async () => {
-      const about = { type, title: title.trim(), summary: summary.trim() };
-      if (type === 'prompt') return { ...about, content: content.trim().slice(0, CLASSIFY_READS) };
+      if (type === 'prompt') return { ...about, content: plain.trim().slice(0, CLASSIFY_READS) };
       if (skillSource === 'github') return { ...about, repo: parsedGh!.display };
       // 包里读不出 SKILL.md 也能归，只是只看得到文件名
       const skill = await readDetails(file!).then(d => d.skill, () => '');
       return { ...about, content: skill.slice(0, CLASSIFY_READS), files: zipInfo?.files ?? [file!.name] };
     },
-    onTags: next => {
-      setTags(next);
-      if (!manualPaint) setPaint(smartPaintFor(next, type));
+    onIdea: (idea, taskId) => {
+      if (!manualTags) {
+        setTags(idea?.tags ?? []);
+        if (!manualPaint) setPaint(smartPaintFor(idea?.tags ?? [], type));
+      }
+      // 看着像好几条的，拆开以后每条分别做
+      if (type !== 'prompt' || batch || batchCount > 1) return;
+      const last = autoFill.current;
+      const next = { title: idea?.title ?? '', summary: idea?.summary ?? '' };
+      autoFill.current = next;
+      setTitle(cur => (!cur.trim() || cur === last.title ? next.title : cur));
+      setSummary(cur => (!cur.trim() || cur === last.summary ? next.summary : cur));
+      if (!idea || (marked && content !== marked.after)) return;
+      // 交给 AI 的是去掉开头空白的，位置要对上
+      const now = markBlanks(plain, idea, taskId, MAX_CONTENT, plain.trimStart().length - plain.length);
+      setMarked(now);
+      setContent(now?.after ?? plain);
     },
   });
   // 归完了，「正在归类」那句就不留着
   useEffect(() => { if (ai.phase !== 'scanning') setProblem(p => (p === WAIT_TAGS ? '' : p)); }, [ai.phase]);
   const chosen = tags.join('、');
   const aiText = manualTags ? (chosen ? `已选标签：${chosen}` : '还没选标签')
-    : ai.phase === 'scanning' ? 'AI 正在识别归类…'
+    : ai.phase === 'scanning' ? type === 'prompt' ? 'AI 正在归类、写介绍…' : 'AI 正在识别归类…'
       : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，${chosen ? `先沿用：${chosen}` : '请自己选标签'}`
         : ai.phase === 'done' ? (chosen ? `AI 已自动归类：${chosen}` : 'AI 没看出用途，请自己选标签')
           : '输入内容后由 AI 自动识别归类';
@@ -185,6 +205,7 @@ export function NewResource() {
     void act(async () => {
       const version: VersionInput = {
         content: type === 'prompt' ? content.trim() : '', exampleInput: '', exampleOutput: '', changelog: '',
+        ...(type === 'prompt' && marked && content === marked.after ? { aiTaskId: marked.taskId } : {}),
         ...(type === 'prompt' ? {} : skillSource === 'github' ? { githubUrl: parsedGh!.url } : { package: await readPackage(file!) }),
       };
       const made = await createResource(type, {
@@ -203,7 +224,7 @@ export function NewResource() {
     });
   };
 
-  const modes = <PromptModes batch={Boolean(batch)} onChange={on => { setBatch(on && 'empty'); setProblem(''); }} />;
+  const modes = <PromptModes batch={Boolean(batch)} onChange={on => { if (on) setContent(plain); setBatch(on && 'empty'); setProblem(''); }} />;
   const tagsProblem = tagsLoad.error && <button type="button" className="v4-btn-s" onClick={() => void tagsLoad.reload()}>标签没取到，重试</button>;
 
   return (
@@ -224,10 +245,15 @@ export function NewResource() {
               <div className="v4-prompt-canvas">
                 <textarea
                   id="v4-studio-prompt"
-                  maxLength={50000}
+                  maxLength={MAX_CONTENT}
                   placeholder="直接把好用的 Prompt 粘贴到这里…"
                   value={content}
-                  onChange={e => { setContent(e.target.value); setProblem(''); }}
+                  onPaste={e => {
+                    // 全选了再贴，是换了一条
+                    const { selectionStart, selectionEnd, value } = e.currentTarget;
+                    if (!selectionStart && selectionEnd === value.length) setMarked(null);
+                  }}
+                  onChange={e => { setContent(e.target.value); if (!e.target.value.trim()) setMarked(null); setProblem(''); }}
                 />
                 <div className="v4-prompt-canvas-foot">
                   {vars.length > 0 && (
@@ -238,6 +264,7 @@ export function NewResource() {
                   <span className="v4-char-count">{content.trim().length} 字</span>
                 </div>
               </div>
+              <MarkNote marked={marked} content={content} onChange={setContent} />
               {batchCount > 1 && (
                 <p className="v4-batch-hint">看着像 {batchCount} 条 Prompt。<button type="button" className="v4-btn-retag" onClick={() => setBatch('auto')}>拆成 {batchCount} 条分别录入</button></p>
               )}
@@ -376,7 +403,7 @@ export function NewResource() {
 
             <div className="v4-studio-field">
               <label className="v4-studio-label" htmlFor="v4-studio-summary">
-                一句话介绍 <span className="v4-note-opt">选填</span>
+                一句话介绍 <span className="v4-note-opt">{type === 'prompt' ? '选填，AI 会先写一句，能改' : '选填'}</span>
               </label>
               <input
                 id="v4-studio-summary"

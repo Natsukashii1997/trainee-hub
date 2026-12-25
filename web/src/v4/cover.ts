@@ -1,10 +1,11 @@
 // 分享页卡片的封面、色板、GitHub 地址解析（issue #140、#158）
 import { type Paint, PAINTS, type ResourceSummary, type ResourceType } from './api';
+import { shortVars } from './variables';
 
-/** 封面上放什么字：效果样例优先，没有就放 Prompt 正文的开头，都没有就放介绍。去掉 Markdown 的标题号、加粗、反引号，留下换行 */
+/** 封面上放什么字：效果样例优先，没有就放 Prompt 正文的开头，都没有就放介绍。去掉 Markdown 的标题号、加粗、反引号和变量的类型，留下换行 */
 export function coverText(r: Pick<ResourceSummary, 'example' | 'excerpt' | 'summary'>): string {
   const from = r.example.trim() ? r.example : r.excerpt;
-  const text = (from.trim() ? from : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const text = shortVars(from.trim() ? from : r.summary).replace(/^#{1,6}\s+/gm, '').replace(/\*\*|`+/g, '').replace(/\n{3,}/g, '\n\n').trim();
   // 服务端只给开头 200 字，后面还有就说明一下
   return from.length >= EXCERPT ? `${text}…` : text;
 }

@@ -7,7 +7,8 @@ import { traceText } from './AiAssist';
 import { smartPaintFor } from './cover';
 import { useAct, useV4 } from './session';
 import { BATCH_READS, MAX_BATCH, roughTitle, type SplitWay, splitWays } from './splitPrompts';
-import { Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
+import { MarkNote, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
+import { type Idea, markBlanks, type Marked } from './variables';
 
 const MAX_CONTENT = 50000;
 /** 一批最多贴这么多字 */
@@ -20,35 +21,48 @@ interface Item {
   key: number;
   /** 正文前面去掉的原文，并到上一条时接回去 */
   lead: string;
-  title: string; content: string; tags: string[]; paint: Paint;
+  title: string; summary: string; content: string; tags: string[]; paint: Paint;
+  /** 正文里的占位换成了空 */
+  marked?: Marked;
   /** 人改过的，AI 的结果来了也不动。named：原文里写明的标题 */
-  mine: { title?: boolean; content?: boolean; tags?: boolean; paint?: boolean; named?: boolean };
+  mine: { title?: boolean; summary?: boolean; content?: boolean; tags?: boolean; paint?: boolean; named?: boolean };
   /** 标签来自最近一次归类的第几条 */
   at?: number;
 }
-interface Ideas { items: { title: string; nameLine: boolean; tags: string[] }[] }
+interface Ideas { items: (Idea & { title: string; nameLine: boolean })[] }
 type Ai = { phase: 'idle' | 'scanning' | 'done' | 'failed'; problem: string; task: { id: string; trace: AiTrace } | null };
 
 let keys = 0;
 const toItems = (way: SplitWay): Item[] => way.parts.map(p => ({
-  key: ++keys, lead: p.lead, title: p.title || roughTitle(p.content), content: p.content, tags: [], paint: smartPaintFor([], 'prompt'), mine: p.title ? { named: true } : {},
+  key: ++keys, lead: p.lead, title: p.title || roughTitle(p.content), summary: '', content: p.content, tags: [], paint: smartPaintFor([], 'prompt'), mine: p.title ? { named: true } : {},
 }));
 
+/** 交给 AI 的正文：占位已经换过的给原来的 */
+const plainOf = (i: Item) => (i.marked && i.content === i.marked.after ? i.marked.before : i.content);
+
 /** 把 AI 的结果写进一条：人改过的不动；第一行只是名字的，挪到标题里 */
-function withIdea(item: Item, idea: Ideas['items'][number], at: number): Item {
+function withIdea(item: Item, idea: Ideas['items'][number], at: number, taskId: string): Item {
   const next = { ...item };
   if (!item.mine.tags) {
     next.tags = idea.tags;
     next.at = at;
     if (!item.mine.paint) next.paint = smartPaintFor(idea.tags, 'prompt');
   }
-  if (item.mine.title || item.mine.named) return next;
-  const [first, ...rest] = item.content.split('\n');
-  const name = first.replace(/^[#\s]+|\*\*|[：:]\s*$/g, '').trim();
-  const body = rest.join('\n').trim();
-  if (idea.nameLine && !item.mine.content && body && name && name.length <= 40) return { ...next, title: name, lead: `${item.lead}${first}\n`, content: body, mine: { ...item.mine, named: true } };
-  if (idea.title) next.title = idea.title;
-  return next;
+  if (!item.mine.summary && idea.summary) next.summary = idea.summary;
+  let content = plainOf(item).trim();
+  const whole = content.length;
+  if (!item.mine.title && !item.mine.named) {
+    const [first, ...rest] = content.split('\n');
+    const name = first.replace(/^[#\s]+|\*\*|[：:]\s*$/g, '').trim();
+    const body = rest.join('\n').trim();
+    if (idea.nameLine && !item.mine.content && body && name && name.length <= 40) {
+      Object.assign(next, { title: name, lead: `${item.lead}${first}\n`, mine: { ...item.mine, named: true } });
+      content = body;
+    } else if (idea.title) next.title = idea.title;
+  }
+  if (item.mine.content) return next;
+  const marked = markBlanks(content, idea, taskId, MAX_CONTENT, whole - content.length) ?? undefined;
+  return { ...next, marked, content: marked?.after ?? content };
 }
 
 /** 太多、太长的说清楚，不替人截掉 */
@@ -88,7 +102,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
     try {
       // 写明的、自己改过的标题告诉 AI；先顶上的第一行不算。正文每条平分着给开头
       const reads = Math.floor(BATCH_READS / list.length);
-      const id = await startAi('batch', { items: list.map(i => ({ title: i.mine.title || i.mine.named ? i.title.trim() : '', content: i.content.trim().slice(0, reads) })) });
+      const id = await startAi('batch', { items: list.map(i => ({ title: i.mine.title || i.mine.named ? i.title.trim() : '', content: plainOf(i).trim().slice(0, reads) })) });
       const until = Date.now() + GIVE_UP_MS;
       while (alive()) {
         try {
@@ -100,7 +114,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
             const at = new Map(list.map((i, n) => [i.key, n]));
             setItems(cur => cur && cur.map(i => {
               const n = at.get(i.key);
-              return n === undefined || !ideas[n] ? { ...i, at: undefined } : withIdea({ ...i, at: undefined }, ideas[n], n);
+              return n === undefined || !ideas[n] ? { ...i, at: undefined } : withIdea({ ...i, at: undefined }, ideas[n], n, id);
             }));
             setAi({ phase: 'done', problem: '', task: { id, trace: task.trace } });
             setProblem('');
@@ -206,8 +220,9 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
     setProblem('');
     void act(async () => {
       await createPrompts(items.map(i => ({
-        title: i.title.trim(), summary: '', tags: i.tags, original: false, paint: i.paint, content: i.content.trim(),
+        title: i.title.trim(), summary: i.summary.trim(), tags: i.tags, original: false, paint: i.paint, content: i.content.trim(),
         ...(ai.task && i.at !== undefined && !i.mine.tags ? { tagsAt: i.at } : {}),
+        ...(i.marked && i.content === i.marked.after ? { aiTaskId: i.marked.taskId } : {}),
       })), ai.task?.id ?? '');
       sent.current = true;
       navigate('/v4/share', { replace: true });
@@ -216,15 +231,15 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
   };
 
   const untagged = items.filter(i => !i.tags.length).length;
-  const aiText = ai.phase === 'scanning' ? `AI 正在给 ${items.length} 条起标题、归类，一般不到半分钟…`
+  const aiText = ai.phase === 'scanning' ? `AI 正在给 ${items.length} 条起标题、写介绍、归类，一般不到半分钟…`
     : ai.phase === 'failed' ? `${ai.problem.replace(/。?可以先自己填.*$/, '')}，标题先用了第一行，标签请自己选`
-      : untagged ? `AI 已归类，还有 ${untagged} 条没有标签，点开自己选` : 'AI 已起好标题、归好类，点开能改';
+      : untagged ? `AI 已归类，还有 ${untagged} 条没有标签，点开自己选` : 'AI 已写好标题和介绍、归好类，点开能改';
   return (
     <div className="v4-studio-grid">
       <form className="v4-studio-form" onSubmit={e => e.preventDefault()} noValidate>
         <div className="v4-studio-field">
           <div className="v4-studio-field-head v4-batch-head">
-            <span className="v4-studio-label">拆成 {items.length} 条 <span className="v4-note-opt">点开看正文、改标签</span></span>
+            <span className="v4-studio-label">拆成 {items.length} 条 <span className="v4-note-opt">点开看正文、改介绍和标签</span></span>
             <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => { turn.current++; setItems(null); }}>回到原文重新拆</button>
           </div>
           {ways.length > 1 && (
@@ -256,14 +271,16 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
                   </div>
                   {on ? (
                     <div className="v4-batch-body">
+                      <input type="text" className="v4-batch-summary" aria-label={`第 ${n + 1} 条的介绍`} maxLength={300} placeholder="一句话介绍，显示在标题下面，可以空着" value={i.summary} onChange={e => change(i.key, { summary: e.target.value }, { summary: true })} />
                       <textarea aria-label={`第 ${n + 1} 条的正文`} value={i.content} onChange={e => change(i.key, { content: e.target.value }, { content: true })} />
+                      <MarkNote marked={i.marked} content={i.content} disabled={busy} onChange={content => change(i.key, { content }, { content: content !== i.marked!.after })} />
                       <TagChips all={allTags} tags={i.tags} onToggle={t => {
                         const tags = toggledTags(i.tags, t);
                         change(i.key, { tags, ...(i.mine.paint ? {} : { paint: smartPaintFor(tags, 'prompt') }) }, { tags: true });
                       }} />
                       {n > 0 && <button type="button" className="v4-btn-retag" disabled={busy} onClick={() => joinUp(n)}>这不是单独一条，并到第 {n} 条</button>}
                     </div>
-                  ) : <button type="button" className="v4-batch-peek" tabIndex={-1} aria-hidden="true" onClick={() => setActive(i.key)}>{i.content.replace(/\s+/g, ' ').slice(0, 160)}</button>}
+                  ) : <button type="button" className="v4-batch-peek" tabIndex={-1} aria-hidden="true" onClick={() => setActive(i.key)}>{i.summary.trim() && <span>{i.summary.trim()}</span>}{i.content.replace(/\s+/g, ' ').slice(0, 160)}</button>}
                 </li>
               );
             })}
@@ -276,7 +293,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
         </div>
       </form>
       <StudioPreview title={`第 ${at + 1} 条的卡片`} onPaint={paint => change(now.key, { paint }, { paint: true })}
-        draft={{ type: 'prompt', skillSource: 'zip', paint: now.paint, title: now.title, summary: '', content: now.content, zipName: '', zipSize: '', githubRepo: '', tags: now.tags }} />
+        draft={{ type: 'prompt', skillSource: 'zip', paint: now.paint, title: now.title, summary: now.summary, content: now.content, zipName: '', zipSize: '', githubRepo: '', tags: now.tags }} />
     </div>
   );
 }

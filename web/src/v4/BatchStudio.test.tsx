@@ -96,6 +96,49 @@ test('很长的一批：交给 AI 的每条只给开头、整个请求不超过�
   expect(batch()[0].body.items.map((i: any) => i.content.length)).toEqual([20005, 20005, 20005]);
 });
 
+test('介绍写在标题下面；占位换成空、别的字不动，能还原；发布时一起存', async () => {
+  const text = '1. 标题生成器\n看最近XX天的 PR，发给[负责人]\n2. 从第一性原理出发，修复一下';
+  // 位置是连着第一行「标题生成器」数的
+  const body = '标题生成器\n看最近XX天的 PR，发给[负责人]';
+  task = { ...task, result: { items: [
+    { title: '标题生成器', summary: '找出最慢的几个', nameLine: true, tags: ['编程与开发'], blanks: [{ at: body.indexOf('XX'), text: 'XX', name: '天数', multiline: false }, { at: body.indexOf('['), text: '[负责人]', name: '负责人', multiline: false }] },
+    { title: '根因修复', summary: '先找本质原因再动手', nameLine: false, tags: ['编程与开发'], blanks: [{ at: 1, text: '对不上的', name: '坏的', multiline: false }] }] } };
+  open();
+  paste(text);
+  await ready();
+  expect(box('第 1 条的正文').value).toBe('看最近{{天数}}天的 PR，发给{{负责人}}');
+  expect(screen.getByText(/标出 2 处要填的：「XX」换成 天数，「\[负责人\]」换成 负责人/)).toBeTruthy();
+  expect(within(screen.getByLabelText('卡片实时预览', { selector: 'article' })).getByText('找出最慢的几个')).toBeTruthy();
+  click('还原');
+  expect(box('第 1 条的正文').value).toBe('看最近XX天的 PR，发给[负责人]');
+  click('重新标上');
+  click('看第 2 条');
+  expect(box('第 2 条的正文').value).toBe('从第一性原理出发，修复一下');
+  expect(screen.queryByText(/处要填的/)).toBeNull();
+  fireEvent.change(box('第 2 条的介绍'), { target: { value: '我写的介绍' } });
+  click('发布 2 条');
+  await screen.findByText('分享页');
+  expect(batch()[0].body.items.map((i: any) => [i.summary, i.content, i.aiTaskId])).toEqual([['找出最慢的几个', '看最近{{天数}}天的 PR，发给{{负责人}}', 't1'], ['我写的介绍', '从第一性原理出发，修复一下', undefined]]);
+});
+
+test('重新识别：交给 AI 的是没换过占位的原文；还原过的、自己改过的正文不再标', async () => {
+  const blanks = [{ at: 1, text: 'XX', name: '天数', multiline: false }];
+  task = { ...task, result: { items: [1, 2, 3].map(n => ({ title: `第${n}个`, summary: '', nameLine: false, tags: [], blanks })) } };
+  open();
+  paste('1. 看XX天\n2. 查XX天\n3. 改XX天');
+  await ready();
+  click('看第 2 条');
+  click('还原');
+  click('看第 3 条');
+  fireEvent.change(box('第 3 条的正文'), { target: { value: '改XX天，再查一遍' } });
+  click('重新识别');
+  await screen.findByText(/AI 正在/);
+  await ready();
+  expect(sent.filter(s => s.path === '/ai/tasks')[1].body.items.map((i: any) => i.content)).toEqual(['看XX天', '查XX天', '改XX天，再查一遍']);
+  const seen = [1, 2, 3].map(n => { if (screen.queryByRole('button', { name: `看第 ${n} 条` })) click(`看第 ${n} 条`); return box(`第 ${n} 条的正文`).value; });
+  expect(seen).toEqual(['看{{天数}}天', '查XX天', '改XX天，再查一遍']);
+});
+
 test('去掉一条、并到上一条：剩下的标签还对得上原来那一条；并回去一个字不少', async () => {
   open();
   paste();

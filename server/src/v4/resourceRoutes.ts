@@ -75,14 +75,14 @@ function versionInput(body: Body): VersionInput {
   };
 }
 
-/** 批量上传：每条是标题、介绍、标签、底色、正文；tagsAt 是 AI 归类时的第几条 */
+/** 批量上传：每条是标题、介绍、标签、底色、正文；tagsAt 是 AI 归类时的第几条；正文里的空是 AI 标的，另带 aiTaskId */
 function promptInput(raw: unknown, no: number, tagsTaskId: string): { info: ResourceInput; version: VersionInput } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(`第 ${no} 条要是 JSON 对象`);
   const body = raw as Body;
   try {
     const { tagsAt } = body;
     if (tagsAt !== undefined && !(Number.isInteger(tagsAt) && (tagsAt as number) >= 0 && (tagsAt as number) < MAX_BATCH)) throw bad('AI 归类的序号不对');
-    const version = versionInput({ content: body.content });
+    const version = versionInput({ content: body.content, aiTaskId: body.aiTaskId });
     if (!version.content.trim()) throw bad('正文不能为空');
     return { info: { ...resourceInput(body), ...(tagsAt === undefined ? { tagsTaskId: '' } : { tagsTaskId, tagsAt: tagsAt as number }) }, version };
   } catch (e) {

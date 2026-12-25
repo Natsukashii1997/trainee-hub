@@ -3,6 +3,7 @@ import { MAX_TAGS, type Paint } from './api';
 import { PAINT_META } from './cover';
 import { ShareCardPreview } from './ShareCard';
 import type { ComponentProps } from 'react';
+import type { Marked } from './variables';
 
 export const Sparkle = () => (
   <svg className="v4-ai-sparkle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -39,6 +40,18 @@ export function StudioPreview({ draft, onPaint, title = '卡片预览' }: { draf
         ))}
       </div>
     </aside>
+  );
+}
+
+/** AI 在正文里标了哪些空：写明每一处改了什么，能还原。正文后来又改过的就不提了 */
+export function MarkNote({ marked, content, disabled, onChange }: { marked?: Marked | null; content: string; disabled?: boolean; onChange: (content: string) => void }) {
+  if (!marked || (content !== marked.after && content !== marked.before)) return null;
+  const on = content === marked.after;
+  return (
+    <p className="v4-mark-note">
+      <span>{on ? `标出 ${marked.notes.length} 处要填的：${marked.notes.join('，')}。` : '已还原成贴进来的原文。'}</span>
+      <button type="button" className="v4-btn-retag" disabled={disabled} onClick={() => onChange(on ? marked.before : marked.after)}>{on ? '还原' : '重新标上'}</button>
+    </p>
   );
 }
 

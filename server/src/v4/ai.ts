@@ -1,4 +1,4 @@
-// v4.0 平台里的 AI 功能（PRD v4.0 第 4.2、5.1、5.2、11 节，issue #132、#158、#176）：补全 Skill 的使用说明和标签、建议 Prompt 里的变量、上传时归类用途标签、批量上传时给每条起标题和归类、自动整理知识库。
+// v4.0 平台里的 AI 功能（PRD v4.0 第 4.2、5.1、5.2、11 节，issue #132、#158、#176）：补全 Skill 的使用说明和标签、建议 Prompt 里的变量、上传时归类用途标签（Prompt 还起标题、写介绍、标填空）、批量上传时每条都做这几样、自动整理知识库。
 // 平台只排任务、验结果；真正调 AI 的是 Mac 上的 AI 助手（aiWorker.ts），用本机登录的 Claude 或 Codex。
 // 前四项的结果只是建议：作者在表单里确认、存下来才生效，存的那一版记着是哪次任务。知识库整理没有人点，AI 助手空下来就自动排，结果直接发布（wikiAuto.ts）。
 import type http from 'node:http';
@@ -6,6 +6,7 @@ import type pg from 'pg';
 import { send } from '../http.ts';
 import type { AgentKey } from './captures.ts';
 import { allow, bad, type Body, bodyOf, jsonOf, needAdmin, text } from './input.ts';
+import { blanksOf, holderList } from './blanks.ts';
 import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
 import { applyWiki, queueWiki, WIKI_PER_HOUR, WIKI_SPEC } from './wikiAuto.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
@@ -37,6 +38,26 @@ const CLASSIFY_READS = 8000;
 export const MAX_BATCH = 30;
 const BATCH_READS = 60000;
 const knownTags = (given: unknown, tags: string[]) => [...new Set(strings(given))].filter(t => tags.includes(t)).slice(0, 3);
+
+/* 上传 Prompt 时一次给全：标题、介绍、标签、占位的名字。一条和批量用同一套说法和检查 */
+const IDEA_FIELDS = {
+  title: { type: 'string' }, summary: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
+  blanks: { type: 'array', items: closed({ no: { type: 'integer' }, name: { type: 'string' }, multiline: { type: 'boolean' } }) },
+};
+const ideaRules = (tags: string[]) => [
+  'title：这条 Prompt 的名字，简体中文，4 到 16 个字，说清它帮人做成什么（如「周报改写助手」），不加书名号、序号和句号；已经给了标题的照抄。',
+  'summary：放在标题下面的一句话介绍，简体中文，6 到 18 个字，说标题没说到的特点、做法或得到什么（如标题「客服回复润色」配「语气友好但不过度道歉」），不重复标题，只说正文里有的，句末不加句号。',
+  `tags：1 到 3 个用途标签，按它帮人做成的事归类，不按里面出现的个别词，最贴切的放第一个，只在确实符合时才给第二、第三个；只能从这些里选：${tags.join('、')}。看不出用途时给空数组。`,
+  'blanks：「可能是占位的地方」里，确实是留给使用的人自己填的，才给一项：no 是清单里的编号；name 是这个空的名字，简体中文，2 到 8 个字，放回原处读得通（如「最近〔XX〕天」叫「天数」），同一样东西用同一个名字，不同的用不同的名字；multiline 表示要填一大段。小标题（如【角色】【要求】）、代码、示例、固定写法都不是占位。没有清单就给空数组。',
+].join('\n');
+/** 正文，加上程序找出来的可能是占位的地方 */
+const promptData = (label: string, title: unknown, content: string) => {
+  const list = holderList(content);
+  return data(label, `${str(title) && `标题：${str(title)}\n`}正文：\n${content}${list && `\n\n可能是占位的地方（用〔〕圈出，前后是它旁边的字）：\n${list}`}`);
+};
+const ideaOf = (x: Body, content: string, tags: string[]) => ({
+  title: str(x.title).slice(0, 100), summary: str(x.summary).replace(/\s+/g, ' ').replace(/。$/, '').slice(0, 60), tags: knownTags(x.tags, tags), blanks: blanksOf(x.blanks, content),
+});
 
 const SPECS: Record<Feature, Spec> = {
   skill_info: {
@@ -85,42 +106,47 @@ const SPECS: Record<Feature, Spec> = {
       if (!input.content && !input.repo && !input.files.length) throw bad('还没有能归类的内容');
       return input;
     },
-    schema: closed({ tags: { type: 'array', items: { type: 'string' } } }),
-    prompt: (i, tags) => [
-      `下面是同事要分享到团队平台的一个 ${i.type === 'skill' ? 'Agent Skill' : 'Prompt'}。按它帮人做成的事归类，不按里面出现的个别词。`,
+    schema: (i: Body) => closed(i.type === 'prompt' ? IDEA_FIELDS : { tags: IDEA_FIELDS.tags }),
+    prompt: (i, tags) => (i.type === 'prompt' ? [
+      '下面是要分享出去给别人反复使用的一条 Prompt，太长的只给了开头。', ideaRules(tags), DATA_ONLY,
+      ...(i.summary ? [data('作者写的介绍', String(i.summary))] : []), promptData('Prompt', i.title, String(i.content)),
+    ] : [
+      '下面是同事要分享到团队平台的一个 Agent Skill。按它帮人做成的事归类，不按里面出现的个别词。',
       `tags：1 到 3 个用途标签，最贴切的放第一个，只在确实符合时才给第二、第三个；只能从这些里选：${tags.join('、')}。内容看不出用途时给空数组。`,
       DATA_ONLY,
-      ...([['标题', i.title], ['一句话介绍', i.summary], ['GitHub 仓库', i.repo], ['文件列表', strings(i.files).join('\n')], [i.type === 'skill' ? 'SKILL.md' : 'Prompt 正文', i.content]] as [string, unknown][])
+      ...([['标题', i.title], ['一句话介绍', i.summary], ['GitHub 仓库', i.repo], ['文件列表', strings(i.files).join('\n')], ['SKILL.md', i.content]] as [string, unknown][])
         .filter(([, v]) => v).map(([label, v]) => data(label, String(v))),
-    ].join('\n\n'),
-    check: (out, _input, tags) => (Array.isArray(out.tags) ? { tags: knownTags(out.tags, tags) } : null),
+    ]).join('\n\n'),
+    check: (out, i, tags) => (!Array.isArray(out.tags) ? null : i.type === 'prompt' ? ideaOf(out, str(i.content), tags) : { tags: knownTags(out.tags, tags) }),
   },
   batch: {
     input(b) {
       const given = Array.isArray(b.items) ? b.items.map(obj) : [];
       if (!given.length || given.length > MAX_BATCH) throw bad(`一次要有 1 到 ${MAX_BATCH} 条`);
-      const items = given.map((i, at) => ({ title: text(i, 'title', '标题', 100), content: text(i, 'content', `第 ${at + 1} 条的正文`, 60000, true).slice(0, Math.floor(BATCH_READS / given.length)) }));
+      const reads = Math.floor(BATCH_READS / given.length);
+      const items = given.map((i, at) => {
+        return { title: text(i, 'title', '标题', 100), content: text(i, 'content', `第 ${at + 1} 条的正文`, 60000, true).slice(0, reads) };
+      });
       return { items };
     },
-    schema: closed({ items: { type: 'array', items: closed({ no: { type: 'integer' }, title: { type: 'string' }, name_line: { type: 'boolean' }, tags: { type: 'array', items: { type: 'string' } } }) } }),
+    schema: closed({ items: { type: 'array', items: closed({ no: { type: 'integer' }, name_line: { type: 'boolean' }, ...IDEA_FIELDS }) } }),
     prompt: (i, tags) => {
       const items = (i.items as Body[]).map(obj);
       return [
-        `下面是同事要一起分享到团队平台的 ${items.length} 条 Prompt，太长的只给了开头。每条单独判断，互不影响；items 里每条一项，不多不少，no 是第几条。`,
-        'title：这条 Prompt 的名字，简体中文，4 到 16 个字，说清它帮人做成什么（如「周报改写助手」），不加书名号、序号和句号；已经给了标题的照抄。',
+        `下面是要一起分享出去给别人反复使用的 ${items.length} 条 Prompt，太长的只给了开头。每条单独判断，互不影响；items 里每条一项，不多不少，no 是第几条。`,
         'name_line：正文的第一行只是这条 Prompt 的名字、删掉它 Prompt 照样完整，才是 true；第一行是给 AI 的话（角色、要求、任务），或者拿不准，都是 false。是 true 的，title 就照抄这一行。',
-        `tags：1 到 3 个用途标签，按它帮人做成的事归类，不按里面出现的个别词，最贴切的放第一个，只在确实符合时才给第二、第三个；只能从这些里选：${tags.join('、')}。看不出用途时给空数组。`,
+        ideaRules(tags),
         DATA_ONLY,
-        ...items.map((x, at) => data(`第${at + 1}条`, `${str(x.title) && `标题：${str(x.title)}\n`}正文：\n${str(x.content)}`)),
+        ...items.map((x, at) => promptData(`第${at + 1}条`, x.title, str(x.content))),
       ].join('\n\n');
     },
     // 按 no 对回原来的顺序；漏了的那条给空的，由人自己填
     check(out, input, tags) {
       if (!Array.isArray(out.items)) return null;
       const got = new Map(out.items.map(obj).map(x => [x.no, x]));
-      const items = (input.items as Body[]).map((_, at) => {
-        const x = got.get(at + 1);
-        return { title: str(x?.title).slice(0, 100), nameLine: x?.name_line === true, tags: knownTags(x?.tags, tags) };
+      const items = (input.items as Body[]).map((i, at) => {
+        const x = got.get(at + 1) ?? {};
+        return { ...ideaOf(x, str(i.content), tags), nameLine: x.name_line === true };
       });
       return items.some(x => x.title || x.tags.length) ? { items } : null;
     },
@@ -222,7 +248,7 @@ async function readTask(pool: pg.Pool, m: Member, id: string) {
 
 /** 存版本时带的任务编号：要是自己的、做完的、和资源类型对得上 */
 export async function checkAiTask(c: pg.PoolClient, m: Member, id: string, type: string) {
-  const { rowCount } = await c.query(`select 1 from ai_task where id = $1 and member_id = $2 and status = 'done' and feature = $3`, [id, m.id, type === 'skill' ? 'skill_info' : 'prompt_vars']);
+  const { rowCount } = await c.query(`select 1 from ai_task where id = $1 and member_id = $2 and status = 'done' and feature = any ($3)`, [id, m.id, type === 'skill' ? ['skill_info'] : ['prompt_vars', 'classify', 'batch']]);
   if (!rowCount) throw bad('AI 建议的编号不对，请重新生成一次');
 }
 
@@ -264,6 +290,11 @@ export async function handleAi(pool: pg.Pool, req: http.IncomingMessage, res: ht
 
 /* ---------- AI 助手：取任务、交结果 ---------- */
 
+const schemaOf = (feature: Feature, input: Body) => {
+  const { schema } = SPECS[feature];
+  return typeof schema === 'function' ? schema(input) : schema;
+};
+
 async function next(pool: pg.Pool, key: AgentKey, b: Body) {
   const given = obj(b.executors);
   for (const e of EXECUTORS) {
@@ -284,7 +315,7 @@ async function next(pool: pg.Pool, key: AgentKey, b: Body) {
      ) returning id, feature, executor, input`, [key.tenant]);
   if (!rows[0]) return null;
   const { id, feature, executor, input } = rows[0];
-  return { id, executor, prompt: SPECS[feature].prompt(input, await tagNames(pool)), schema: SPECS[feature].schema };
+  return { id, executor, prompt: SPECS[feature].prompt(input, await tagNames(pool)), schema: schemaOf(feature, input) };
 }
 
 async function finish(pool: pg.Pool, key: AgentKey, b: Body) {

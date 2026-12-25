@@ -131,7 +131,7 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
               </div>
             </div>
             <div className="v4-skill-hero-copy">
-              <h2 className="v4-skill-hero-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
+              <h2 className="v4-skill-hero-title"><Link className="v4-tile-mark" to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
               <p className="v4-skill-hero-desc">{r.summary || NO_SUMMARY[gh ? 'github' : 'zip']}</p>
             </div>
           </div>
@@ -139,7 +139,7 @@ export default function ShareCard({ resource: r, paint, onFavorite }: { resource
       </div>
 
       <div className="v4-tile-foot">
-        {!isSkill && <h2 className="v4-tile-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>}
+        {!isSkill && <h2 className="v4-tile-title"><Link className="v4-tile-mark" to={`/v4/share/${r.id}`}>{r.title}</Link></h2>}
         {showPromptSummary && <p className="v4-tile-summary">{r.summary}</p>}
         <div className="v4-tile-meta">
           {tagText ? <span className="v4-tile-tag">{tagText}</span> : <span />}
@@ -229,7 +229,7 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
               </div>
             </div>
             <div className="v4-skill-hero-copy">
-              <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
+              <h2 className="v4-skill-hero-title"><span className="v4-tile-mark">{draft.title.trim() || '未命名 Skill'}</span></h2>
               <p className="v4-skill-hero-desc">{draft.summary.trim() || NO_SUMMARY.github}</p>
             </div>
           </div>
@@ -243,7 +243,7 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
               </div>
             </div>
             <div className="v4-skill-hero-copy">
-              <h2 className="v4-skill-hero-title">{draft.title.trim() || '未命名 Skill'}</h2>
+              <h2 className="v4-skill-hero-title"><span className="v4-tile-mark">{draft.title.trim() || '未命名 Skill'}</span></h2>
               <p className="v4-skill-hero-desc">{draft.summary.trim() || NO_SUMMARY.zip}</p>
             </div>
           </div>
@@ -251,7 +251,7 @@ export function ShareCardPreview({ draft }: { draft: PreviewDraft }) {
       </div>
 
       <div className="v4-tile-foot">
-        {!isSkill && <h2 className="v4-tile-title">{draft.title.trim() || '未命名 Prompt'}</h2>}
+        {!isSkill && <h2 className="v4-tile-title"><span className="v4-tile-mark">{draft.title.trim() || '未命名 Prompt'}</span></h2>}
         {showPromptSummary && <p className="v4-tile-summary">{draft.summary.trim()}</p>}
         <div className="v4-tile-meta">
           <span className="v4-tile-tag">{tagText}</span>

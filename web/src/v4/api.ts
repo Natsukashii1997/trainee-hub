@@ -167,7 +167,7 @@ export const fetchResource = (id: string) => one(`/resources/${id}`);
 export const fetchVersion = (id: string, no: number) => json<{ version: ResourceVersion }>(`/resources/${id}/versions/${no}`).then(r => r.version);
 
 export const createResource = (type: ResourceType, info: InfoInput, version: VersionInput) => one('/resources', 'POST', { type, ...info, ...version });
-export interface PromptInput extends InfoInput { content: string; /** 标签来自那次归类的第几条，从 0 数 */ tagsAt?: number }
+export interface PromptInput extends InfoInput { content: string; /** 标签来自那次归类的第几条，从 0 数 */ tagsAt?: number; /** 正文里的空是哪次任务标的 */ aiTaskId?: string }
 /** 一次录入并上架多条 Prompt：有一条不行就都不录 */
 export const createPrompts = (items: PromptInput[], tagsTaskId: string) => json<{ ids: string[] }>('/resources/batch', 'POST', { items, tagsTaskId }).then(r => r.ids);
 export const editResource = (id: string, info: InfoInput) => one(`/resources/${id}/edit`, 'POST', info);

@@ -472,6 +472,42 @@ describe('用途标签由 AI 归类（issue #158）', () => {
     expect(sent('POST', '/resources')[0].body.tagsTaskId).toBeUndefined();
     expect(asked).toHaveLength(2);
   });
+
+  test('Prompt：AI 一起写标题、介绍，占位换成空；自己写过的不动；AI 填的不会让它再问一遍（#176）', async () => {
+    const idea = (over: object) => ({ title: '近期 PR 分析', summary: '找出最慢的几个', tags: ['数据处理'], blanks: [], ...over });
+    const results: Record<string, object> = {
+      '看最近XX天的 PR': idea({ blanks: [{ at: 3, text: 'XX', name: '天数', multiline: false }] }), 换了一条: idea({ title: '另一条', summary: '另一句' }) };
+    const plain = override;
+    override = c => {
+      const id = c.path.match(/^\/ai\/tasks\/t(\d)$/)?.[1];
+      return id ? { body: { task: { id: `t${id}`, status: 'done', error: '', result: results[asked[Number(id)]] ?? idea({ title: '改过以后的' }), trace } } } : plain(c);
+    };
+    const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    open('/v4/share/new');
+    await screen.findByRole('button', { name: '数据处理' });
+    // 贴进来的前面有空行，位置照样对得上
+    type(/^Prompt 内容/, '\n看最近XX天的 PR');
+    await waitFor(() => expect(value(/^Prompt 内容/)).toBe('\n看最近{{天数}}天的 PR'));
+    expect([value(/^标题/), value(/^一句话介绍/)]).toEqual(['近期 PR 分析', '找出最慢的几个']);
+    click('还原');
+    expect(value(/^Prompt 内容/)).toBe('\n看最近XX天的 PR');
+    click('重新标上');
+    await new Promise(done => setTimeout(done, 1500));
+    expect(asked).toEqual(['看最近XX天的 PR']);
+    type(/^一句话介绍/, '我写的');
+    type(/^Prompt 内容/, '换了一条');
+    await waitFor(() => expect(value(/^标题/)).toBe('另一条'));
+    expect(value(/^一句话介绍/)).toBe('我写的');
+    type(/^Prompt 内容/, '');
+    await waitFor(() => expect(value(/^标题/)).toBe(''));
+    type(/^Prompt 内容/, '看最近XX天的 PR');
+    await waitFor(() => expect(value(/^Prompt 内容/)).toBe('看最近{{天数}}天的 PR'));
+    click('发布分享');
+    await waitFor(() => expect(sent('POST', '/resources')).toHaveLength(1));
+    const { body } = sent('POST', '/resources')[0];
+    expect(body).toMatchObject({ title: '近期 PR 分析', summary: '我写的', content: '看最近{{天数}}天的 PR' });
+    expect(body.aiTaskId).toMatch(/^t\d$/);
+  }, 15000);
 });
 
 describe('放在 GitHub 上的 Skill（issue #158）', () => {
