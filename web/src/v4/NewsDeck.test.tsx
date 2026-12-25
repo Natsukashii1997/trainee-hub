@@ -35,7 +35,10 @@ describe('速读循环牌组', () => {
     expect(dotsState()).toBe('A - - - -');
     fireEvent.click(queueButtons()[3]);
     expect([activeHeading(), dotsState()]).toEqual(['第4条', 'P P P A -']);
-    expect(within(deckRegion()).getByText('04 / 05')).toBeTruthy();
+    expect(deckRegion().querySelector('.v4-deck-active .v4-deck-pos')?.textContent).toBe('04 / 05');
+    expect(deckRegion().querySelector('.v4-deck-active .v4-deck-ghost-num')?.textContent).toBe('04');
+    expect(deckRegion().querySelector('.v4-deck-active .v4-deck-meta-time')?.textContent).toBe('12.21');
+    expect(within(deckRegion()).queryByText('12.21 14:17')).toBeNull();
 
     fireEvent.click(within(deckRegion()).getByRole('button', { name: '第 2 条' }));
     expect([activeHeading(), dotsState()]).toEqual(['第2条', 'P A - - -']);
@@ -47,11 +50,11 @@ describe('速读循环牌组', () => {
     expect(activeHeading()).toBe('第1条');
     fireEvent.click(within(deckRegion()).getByRole('button', { name: '上一条' }));
     expect(activeHeading()).toBe('第10条');
-    expect(within(deckRegion()).getByText('10 / 10')).toBeTruthy();
+    expect(deckRegion().querySelector('.v4-deck-active .v4-deck-pos')?.textContent).toBe('10 / 10');
 
     fireEvent.click(within(deckRegion()).getByRole('button', { name: '下一条' }));
     expect(activeHeading()).toBe('第1条');
-    expect(within(deckRegion()).getByText('01 / 10')).toBeTruthy();
+    expect(deckRegion().querySelector('.v4-deck-active .v4-deck-pos')?.textContent).toBe('01 / 10');
   });
 
   test('键盘翻页后焦点还在新卡片的同一个按钮上，能接着按；焦点在别处不抢', () => {
@@ -113,9 +116,10 @@ describe('速读循环牌组', () => {
     const list = within(archive).getByRole('list');
     expect(within(list).getByText('Anthropic · Research')).toBeTruthy();
     expect(within(list).getByText('TechCrunch · AI')).toBeTruthy();
-    // 按给的顺序排，每条的类别对得上
+    // 按给的顺序排，每条的类别对得上，发布日期只留月日
     expect(within(list).getAllByRole('listitem').map(r => [r.querySelector('h3')!.textContent, r.querySelector('.v4-ed-cat')!.textContent])).toEqual([['第11条', '论文'], ['第12条', '其他'], ['第13条', '模型']]);
-    expect(within(list).getAllByText('12.21 14:17')).toHaveLength(3);
+    expect(within(list).getAllByText('12.21')).toHaveLength(3);
+    expect(within(list).queryByText('12.21 14:17')).toBeNull();
 
     fireEvent.click(within(archive).getByRole('button', { name: /论文/ }));
     expect(within(archive).getByText('1 条')).toBeTruthy();
