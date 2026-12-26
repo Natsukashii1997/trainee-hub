@@ -44,11 +44,12 @@
 - 改了哪些文件：
   - `web/src/v4/pages.css`：字号从半像素收到整数档，圆角收到六档加全圆，开头写明刻度；修好没定义的 `--v4-font`；补对比度；Tidings 两个榜的表头等高，主卡和头像的投影不再被裁出硬边；详情弹窗、上传页左右两栏的标题行对齐；折叠的原生三角换成站内同款尖角；FAQ 行悬停、右侧入口静止时更轻；内容进场、FAQ 展开收起、时间线和弹窗退场；管理页「停用」和「已停用」对齐。
   - `web/src/v4/parts.tsx`：`useLeave`（先放完退场动画再收，减少动态效果时立刻收）、`keepFocus`（弹层里 Tab 不跑到底下的页面）。`Detail.tsx`、`Qa.tsx`、`Trail.tsx`、`qaParts.tsx` 用上这两个；详情弹窗打开时焦点进弹窗。
-  - `web/src/v4/styles.test.ts`（新）：查字号、圆角只用定好的几档，变量都有定义。`Share.test.tsx`、`Qa.test.tsx` 各加一条。
+  - `web/src/v4/styles.test.ts`（新）：查字号、圆角只用定好的几档，变量都有定义。`leave.test.tsx`（新）：查退场只收一次、途中变了不收、收不掉会恢复。`Share.test.tsx` 加一条，`Qa.test.tsx` 加两条。
   - `docs/DECIDED.md`、`AGENTS.md`、`docs/design/v4/细节打磨-*.png` 三张。
-- 测试：`npx vitest run` 原样结果 `Test Files  45 passed (45)` / `Tests  560 passed (560)`；`npm run test:server` 原样结果 `ℹ tests 572` / `ℹ pass 572` / `ℹ fail 0`；`npm run typecheck`、`node --test tests/*.test.mjs`、`check-rules` 退出码都是 0。
+- 测试：`npx vitest run` 原样结果 `Test Files  46 passed (46)` / `Tests  564 passed (564)`；`npm run test:server` 原样结果 `ℹ tests 572` / `ℹ pass 572` / `ℹ fail 0`；`npm run typecheck`、`node --test tests/*.test.mjs`、`check-rules` 退出码都是 0。
 - 验证：改前版（和线上文件哈希一致）和改后版接同一份虚构数据的本机假接口（5341、5342），无头 Chromium 实拍 18 个页面和状态 × 1280、1440、1920，另看了空态、报错、加载中、未登录、悬停、键盘操作。标题左边线和高度三种宽度每页一致。按真实底色取样，1440 宽下低于 4.5 的文字从 101 处降到两类：首页滚动带（3.54，首页已定稿没动）、分享蓝卡标题压着荧光笔的下半截（2.93 提到 3.6，再调荧光笔就看不见了）。减少动态效果时 7 个页面没有在跑的动画。没在真实数据、Safari 上验过。
 - 交付前自查（ui-preflight，1280、1440，只做电脑版）：14 页。不通过两类都是误报：首页滚动带的字本来就要滚出画面；管理页「操作」表头和按钮的字是对齐的，脚本量的是按钮的透明外框。没有设排除项。报告在 `evidence/206/after-preflight/`。这次没有新加界面文字。
+- 审查：独立 Claude 审 `72fb810`，无 P0/P1，6 条 P2 全部补改（补改未复审）：收起途中后退会卡住的行；换分类和榜单提示重放进场动画；失效密钥的「停用」压住前面的字；两层时间线关闭途中按 Esc 只关一层；字号取整后多出来的截断（用真实公开资讯量过，每页不多于改前）；测试拦不住的四种改坏，现在都拦得住。
 - 截图：仓库内三张见上；全部改前改后在 `evidence/206/`。
 - 发布与回读：未发布。
 - 与授权不一致之处、遗留问题、范围外发现：无未授权改动。留给用户定的：首页滚动带文字对比度 3.54；知识库正文页 1440 宽时右侧约三分之一空着；AI News「技巧」和「观点」同色。

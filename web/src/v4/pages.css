@@ -100,7 +100,7 @@ body:has(.v4-root) { min-width: 1260px; }
 p.v4-state[role="status"] { animation: v4-appear 240ms ease 260ms both; }
 @keyframes v4-appear { from { opacity: 0; } }
 /* 换页时顶栏和标题不动，下面的内容到了就浮上来一次；刷新和加载更多不重来 */
-:is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head), .v4-main > :is(.v4-detail, .v4-studio-wrap) { animation: v4-rise 360ms var(--v4-ease); }
+:is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, :has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-studio-wrap) { animation: v4-rise 360ms var(--v4-ease); }
 @keyframes v4-rise { from { opacity: 0; transform: translateY(8px); } }
 /* 空状态上面四个小方块，用首页点阵的四种颜色 */
 .v4-empty::before { content: ""; width: 8px; height: 8px; margin-left: -48px; border-radius: 2px; background: var(--v4-tier-0); box-shadow: 16px 0 var(--v4-tier-1), 32px 0 var(--v4-tier-2), 48px 0 var(--v4-tier-3); opacity: 0.85; }
@@ -402,7 +402,7 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-deck-queue button { width: 100%; height: 40px; display: flex; align-items: center; gap: 11px; padding: 0 12px; border-radius: 10px; text-align: left; color: var(--v4-fg-2); transition: background-color 150ms ease, color 150ms ease; }
 .v4-deck-queue button:hover:not([aria-current]) { background: var(--v4-hover); }
 .v4-deck-queue i { flex: none; width: 7.5px; height: 7.5px; border-radius: 2px; background: var(--dot); transition: opacity 220ms ease; }
-.v4-deck-queue span { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 180ms ease; }
+.v4-deck-queue span { flex: 1; min-width: 0; font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 180ms ease; }
 .v4-deck-queue wbr { display: none; }
 .v4-deck-queue .seen { color: var(--v4-faint); }
 .v4-deck-queue .seen i { opacity: 0.34; }
@@ -452,7 +452,7 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-ed-title a::after { content: ""; position: absolute; inset: 0; z-index: 1; }
 .v4-ed-cell:hover .v4-ed-title a { color: var(--v4-blue); }
 
-.v4-ed-summary { margin: 7px 0 0; font-size: 14px; line-height: 22px; color: var(--v4-muted); overflow-wrap: break-word; word-break: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.v4-ed-summary { margin: 7px 0 0; font-size: 13px; line-height: 22px; color: var(--v4-muted); overflow-wrap: break-word; word-break: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .v4-deck-exit-fwd, .v4-deck-enter-fwd, .v4-deck-exit-bwd, .v4-deck-enter-bwd,
@@ -517,7 +517,7 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 html:has(.v4-trail) { overflow: hidden; }
 .v4-trail-veil { position: fixed; inset: 0; z-index: 30; background: rgb(11 27 43 / 0.28); animation: v4-appear 160ms ease both; }
 .v4-trail { position: fixed; top: 0; right: 0; bottom: 0; z-index: 31; width: 880px; display: flex; flex-direction: column; background: var(--v4-bg); box-shadow: -24px 0 60px -30px rgb(0 72 150 / 0.4); outline: none; animation: v4-trail-in 240ms var(--v4-ease) both; }
-.v4-trail.leaving { animation: v4-trail-out 180ms ease-in forwards; }
+.v4-trail.leaving { pointer-events: none; animation: v4-trail-out 180ms ease-in forwards; }
 :is(.v4-trail-veil, .v4-dm-backdrop).leaving { animation: v4-vanish 180ms ease-in forwards; }
 @keyframes v4-trail-in { from { opacity: 0; transform: translateX(32px); } }
 @keyframes v4-trail-out { to { opacity: 0; transform: translateX(32px); } }
@@ -551,7 +551,7 @@ html:has(.v4-trail) { overflow: hidden; }
 :is(.v4-table .v4-row, .v4-table td:not(:has(.v4-confirm)), .v4-source-list) .v4-btn-s:not(.primary):hover:not(:disabled) { background: var(--v4-tint); }
 :is(.v4-table .v4-row, .v4-table td:not(:has(.v4-confirm)), .v4-source-list) .v4-btn-s.danger:hover:not(:disabled) { background: #fef2f2; }
 .v4-table .v4-row { gap: 2px; margin-left: -12px; }
-.v4-table td > .v4-btn-s { margin-left: -12px; }
+.v4-table td > .v4-btn-s:first-child { margin-left: -12px; }
 .v4-source-list .v4-btn-s { flex: none; margin-right: -12px; }
 .v4-token { margin: 8px 0 12px; font-family: var(--v4-mono); font-size: 14px; overflow-wrap: anywhere; user-select: all; }
 
@@ -1232,7 +1232,7 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 .v4-rank-name-row { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
 .v4-rank-name-row b { flex: 0 1 auto; min-width: 0; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--v4-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 150ms ease; }
 .v4-rank:hover .v4-rank-name-row b { color: var(--v4-blue); }
-.v4-rank-name-row small { flex: 0 10 auto; min-width: 0; font-family: var(--v4-mono); font-size: 12px; line-height: 18px; color: var(--v4-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v4-rank-name-row small { flex: 0 10 auto; min-width: 0; font-family: var(--v4-mono); font-size: 11px; line-height: 18px; color: var(--v4-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v4-rank-desc { font-size: 13px; line-height: 18px; color: var(--v4-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 左榜：带面积柔光的趋势折线 */
@@ -1313,7 +1313,7 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 @media (prefers-reduced-motion: reduce) {
   .v4-seg-thumb, .v4-searchbox, .v4-card, .v4-btn-s, .v4-back svg, .v4-qa-mark, .v4-notice, :is(.v4-package, .v4-ai-trace) summary::before { transition: none; }
   .v4-trail, .v4-trail-veil, .v4-dm-shell, .v4-dm-popover, .v4-qa-body { animation: none; }
-  :is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head), .v4-main > :is(.v4-detail, .v4-studio-wrap) { animation: none; }
+  :is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, :has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-studio-wrap) { animation: none; }
   .v4-grid > .v4-card:hover, .v4-btn-s:active:not(:disabled) { transform: none; }
   p.v4-state[role="status"], .v4-account-menu { animation: none; }
 }

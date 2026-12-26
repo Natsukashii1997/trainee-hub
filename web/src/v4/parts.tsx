@@ -29,7 +29,11 @@ export function useLeave(done: () => void, now?: unknown) {
     if (leaving) return;
     if (!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) return done();
     setLeaving(true);
-    timer.current = window.setTimeout(done, LEAVE_MS);
+    timer.current = window.setTimeout(() => {
+      // 正常情况下收完就卸载或 now 变了；都没有（途中退回了别的位置）就恢复原样，不留在看不见的样子
+      timer.current = window.setTimeout(() => setLeaving(false), LEAVE_MS);
+      done();
+    }, LEAVE_MS);
   };
   return { leaving, leave };
 }

@@ -53,7 +53,7 @@ export function Trail({ kind, from, covered, leaving, onOpen, onBack, onClose }:
 
   useEffect(() => { if (!covered) panel.current!.focus({ preventScroll: true }); }, []);
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') { e.stopPropagation(); (onBack ?? onClose)(); }
+    if (e.key === 'Escape') { e.stopPropagation(); if (!leaving) (onBack ?? onClose)(); }
     keepFocus(e, panel.current!);
   };
 
