@@ -1036,7 +1036,8 @@ describe('知识库', () => {
     wiki();
     open('/v4/knowledge');
     expect((await screen.findByRole('link', { name: '怎样提问' })).getAttribute('href')).toBe('/v4/knowledge/p1');
-    fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '方法' } });
+    const topicsBar = within(await screen.findByRole('group', { name: '主题' }));
+    fireEvent.click(topicsBar.getByRole('button', { name: '方法' }));
     type('搜索知识库', ' 目标 ');
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(asked()).toBe('/knowledge?q=目标&topic=方法'));
@@ -1046,7 +1047,7 @@ describe('知识库', () => {
     fireEvent.click(range.getByRole('button', { name: 'WIKI' }));
     expect(range.getByRole('button', { name: 'WIKI' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('link', { name: '怎样提问' })).toBeTruthy();
-    expect([(screen.getByLabelText('主题') as HTMLSelectElement).value, (screen.getByLabelText('搜索知识库') as HTMLInputElement).value]).toEqual(['方法', '目标']);
+    expect([topicsBar.getByRole('button', { name: '方法' }).getAttribute('aria-pressed'), (screen.getByLabelText('搜索知识库') as HTMLInputElement).value]).toEqual(['true', '目标']);
     expect(asked()).toBe('/knowledge?q=目标&topic=方法');
   });
 

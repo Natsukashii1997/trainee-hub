@@ -29,7 +29,12 @@ export function RouteTide() {
   );
 }
 
-/** 子页安全外缘微光点阵：延续首页 pixelSim 四色竖条语言，按 1200px 主内容区外侧真实留白带轻柔漂移 */
+/**
+ * 子页页头清浅流动点阵（#214，按常浩校准）：
+ * 保留上一版柔和单格圆角竖条与四色设定，从 1200px 外缘窄缝扩展至整个页头通栏白底区（210px），
+ * 提升出现频率（16 路柔和漂移流）与半档清晰度（0.46），在标题/导航/按钮后方自动柔光避让，
+ * 并延续首页鼠标经过页头时的极轻像素星尘。减少动态效果或隐藏页签时自动停帧。
+ */
 export function SubAmbient() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -43,55 +48,98 @@ export function SubAmbient() {
     let h = 0;
     let cols = 1;
     let rows = 1;
-    let gutterCols = 0;
     let heat = new Float32Array(1);
     interface Drop { x: number; y: number; dx: number; dy: number; stepMs: number; halfLen: number; age: number; dur: number; strength: number }
+    interface Dust { x: number; y: number; vx: number; vy: number; tier: number; h: number; born: number; life: number }
     let heads: Drop[] = [];
+    const dust: Dust[] = [];
+    let lastPtr: { x: number; y: number } | null = null;
+    let accum = 0;
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = canvas.clientWidth || window.innerWidth;
-      h = canvas.clientHeight || 200;
+      h = canvas.clientHeight || 210;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       cols = Math.max(1, Math.ceil(w / CELL));
       rows = Math.max(1, Math.ceil(h / CELL));
-      // 仅使用 1200px 主轴外侧留白带（1280px 约 40px、1440px 约 120px、1920px 约 360px，最多取 120px）
-      const gutterPx = Math.min(120, Math.max(0, (w - 1200) / 2 - CELL));
-      gutterCols = Math.floor(gutterPx / CELL);
       heat = new Float32Array(cols * rows);
     };
 
     const spawn = (warm = false) => {
-      if (gutterCols < 2) return;
-      const left = Math.random() < 0.5;
-      const offset = 1 + Math.floor(Math.random() * Math.max(1, gutterCols - 1));
-      const x0 = left ? offset : Math.max(0, cols - 1 - offset);
-      const horiz = Math.random() < 0.6;
-      const dx = horiz ? (Math.random() < 0.5 ? 1 : -1) : 0;
+      // 重点分布在中右开阔天空带与左右外翼，保持页头全幅均匀持续呼吸
+      const band = Math.random();
+      const fx = band < 0.46 ? 0.36 + Math.random() * 0.40 : band < 0.73 ? 0.02 + Math.random() * 0.14 : 0.84 + Math.random() * 0.14;
+      const horiz = Math.random() < 0.68;
+      const dx = horiz ? (Math.random() < 0.52 ? 1 : -1) : 0;
       const dy = horiz ? 0 : (Math.random() < 0.5 ? 1 : -1);
-      const dur = 3400 + Math.random() * 2000;
+      const dur = 3200 + Math.random() * 2000;
       const lanes = 2 + Math.floor(Math.random() * 2);
-      const y0 = 2 + Math.floor(Math.random() * Math.max(1, rows - 5));
+      const x0 = Math.floor(fx * cols);
+      const y0 = 1 + Math.floor(Math.random() * Math.max(1, rows - 3));
       for (let i = 0; i < lanes; i++) {
         heads.push({
           x: x0 + (dy ? i * 2 : 0),
           y: y0 + (dx ? i * 2 : 0),
           dx,
           dy,
-          stepMs: 180 + Math.random() * 90,
-          halfLen: 3.6 + Math.random() * 2.6,
-          age: warm ? Math.random() * dur * 0.6 : 0,
+          stepMs: 165 + Math.random() * 85,
+          halfLen: 4.0 + Math.random() * 2.8,
+          age: warm ? Math.random() * dur * 0.65 : 0,
           dur,
-          strength: 1.2 - i * 0.16,
+          strength: 1.24 - i * 0.16,
         });
       }
     };
 
+    // 文字与控件区柔光避让，保证标题、导航和按钮始终清透易读
+    const quietAt = (cx: number, cy: number) => {
+      const px = cx * CELL;
+      const py = cy * CELL;
+      const mainLeft = Math.max(0, (w - 1200) / 2);
+      const mainRight = w - mainLeft;
+      if (px > mainLeft + 16 && px < mainLeft + 88 && py < 64) return 0.14;
+      if (px > mainRight - 140 && px < mainRight - 16 && py < 64) return 0.16;
+      if (px > mainLeft + 24 && px < mainLeft + 460 && py > 62) return 0.16;
+      if (px > mainRight - 440 && px < mainRight - 16 && py > 62) return 0.22;
+      if (px > w * 0.36 && px < w * 0.64 && py < 58) return 0.24;
+      return 1;
+    };
+
     resize();
-    for (let i = 0; i < 3; i++) spawn(true);
+    for (let i = 0; i < 6; i++) spawn(true);
     window.addEventListener('resize', resize);
+
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || e.clientY > h) { lastPtr = null; return; }
+      const x = e.clientX;
+      const y = e.clientY;
+      if (lastPtr) {
+        accum += Math.hypot(x - lastPtr.x, y - lastPtr.y);
+        if (accum >= 16) {
+          accum = 0;
+          const p = Math.random();
+          const tier = p < 0.16 ? 0 : p < 0.42 ? 1 : p < 0.72 ? 2 : 3;
+          dust.push({
+            x: x + (Math.random() - 0.5) * 14,
+            y: y + (Math.random() - 0.5) * 14,
+            vx: (x - lastPtr.x) * 0.03 + (Math.random() - 0.5) * 0.4,
+            vy: (y - lastPtr.y) * 0.03 - 0.32,
+            tier,
+            h: 6 + Math.random() * 5,
+            born: performance.now(),
+            life: 820 + Math.random() * 240,
+          });
+          while (dust.length > 32) dust.shift();
+        }
+      }
+      lastPtr = { x, y };
+    };
+    const onLeave = () => { lastPtr = null; };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    document.addEventListener('pointerleave', onLeave);
 
     let raf = 0;
     let last = 0;
@@ -101,46 +149,62 @@ export function SubAmbient() {
         const dt = Math.min(100, last ? t - last : 40);
         last = t;
         ctx.clearRect(0, 0, w, h);
-        if (gutterCols >= 2) {
-          heat.fill(0);
-          for (const hd of heads) {
-            hd.age += dt;
-            hd.x += hd.dx * (dt / hd.stepMs);
-            hd.y += hd.dy * (dt / hd.stepMs);
-            const p = hd.age / hd.dur;
-            if (p <= 0 || p >= 1) continue;
-            const peak = hd.strength * Math.pow(Math.sin(Math.PI * p), 0.65);
-            const span = Math.ceil(hd.halfLen * 1.4);
-            for (let s = -span; s <= span; s++) {
-              const cx = Math.round(hd.x) + hd.dx * s;
-              const cy = Math.round(hd.y) + hd.dy * s;
-              if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
-              if (cx >= gutterCols && cx < cols - gutterCols) continue;
-              const u = s / hd.halfLen;
-              const v = peak * Math.exp(-1.8 * u * u);
-              if (v > heat[cy * cols + cx]) heat[cy * cols + cx] = v;
-            }
+        heat.fill(0);
+        for (const hd of heads) {
+          hd.age += dt;
+          hd.x += hd.dx * (dt / hd.stepMs);
+          hd.y += hd.dy * (dt / hd.stepMs);
+          const p = hd.age / hd.dur;
+          if (p <= 0 || p >= 1) continue;
+          const peak = hd.strength * Math.pow(Math.sin(Math.PI * p), 0.65);
+          const span = Math.ceil(hd.halfLen * 1.4);
+          for (let s = -span; s <= span; s++) {
+            const cx = Math.round(hd.x) + hd.dx * s;
+            const cy = Math.round(hd.y) + hd.dy * s;
+            if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+            const u = s / hd.halfLen;
+            const v = peak * Math.exp(-1.8 * u * u) * quietAt(cx, cy);
+            if (v > heat[cy * cols + cx]) heat[cy * cols + cx] = v;
           }
-          heads = heads.filter(hd => hd.age < hd.dur);
-          while (heads.length < 6) spawn(false);
-
-          for (let c = 0; c < cols; c++) {
-            if (c >= gutterCols && c < cols - gutterCols) continue;
-            for (let r = 0; r < rows; r++) {
-              const v = heat[r * cols + c];
-              if (v < 0.22) continue;
-              const tier = v < 0.42 ? 0 : v < 0.62 ? 1 : v < 0.82 ? 2 : 3;
-              const cfg = TIERS[tier];
-              const bw = cfg.width * CELL;
-              ctx.globalAlpha = cfg.alpha * 0.3;
-              ctx.fillStyle = cfg.color;
-              ctx.beginPath();
-              ctx.roundRect(c * CELL + (CELL - bw) / 2, r * CELL + 0.3, bw, CELL - 0.6, bw * 0.44);
-              ctx.fill();
-            }
-          }
-          ctx.globalAlpha = 1;
         }
+        heads = heads.filter(hd => hd.age < hd.dur);
+        while (heads.length < 16) spawn(false);
+
+        for (let c = 0; c < cols; c++) {
+          for (let r = 0; r < rows; r++) {
+            const v = heat[r * cols + c];
+            if (v < 0.20) continue;
+            const tier = v < 0.40 ? 0 : v < 0.60 ? 1 : v < 0.80 ? 2 : 3;
+            const cfg = TIERS[tier];
+            const bw = cfg.width * CELL;
+            ctx.globalAlpha = cfg.alpha * 0.46;
+            ctx.fillStyle = cfg.color;
+            ctx.beginPath();
+            ctx.roundRect(c * CELL + (CELL - bw) / 2, r * CELL + 0.3, bw, CELL - 0.6, bw * 0.44);
+            ctx.fill();
+          }
+        }
+        for (let i = dust.length - 1; i >= 0; i--) {
+          const pt = dust[i];
+          const age = t - pt.born;
+          if (age < 0) continue;
+          if (age >= pt.life) { dust.splice(i, 1); continue; }
+          const u = age / pt.life;
+          pt.x += pt.vx;
+          pt.y += pt.vy;
+          pt.vx *= 0.975;
+          pt.vy *= 0.975;
+          const cfg = TIERS[pt.tier];
+          const dw = Math.max(1.5, cfg.width * CELL * 0.92);
+          const dh = pt.h * (1 - u * 0.2);
+          const fade = Math.min(1, u * 5.5) * Math.pow(1 - u, 1.35);
+          ctx.globalAlpha = 0.38 * fade;
+          ctx.fillStyle = cfg.color;
+          ctx.beginPath();
+          ctx.roundRect(pt.x - dw / 2, pt.y - dh / 2, dw, dh, dw * 0.44);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
       }
       raf = requestAnimationFrame(frame);
     };
@@ -158,6 +222,8 @@ export function SubAmbient() {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerleave', onLeave);
     };
   }, []);
 

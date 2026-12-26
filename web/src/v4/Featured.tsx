@@ -5,18 +5,18 @@ import { type CoachRecord, fetchCoach } from './api';
 import { answerLabel, CoachBadges, type OpenTrail, TrailLinks } from './coachParts';
 import { SwapList } from './motion';
 import { Empty, Loaded, More } from './parts';
-import type { QaHead } from './Qa';
+import { AskerFilter, type QaHead } from './Qa';
 import { useQaPages, useReading, useWake } from './qaPages';
 import { Answer, askerOf, CHANNEL_TEXT, joined, QaRow, timeOf } from './qaParts';
 import { useV4 } from './session';
 import { Band } from './shell';
 
-export function FeaturedList({ q, channel, base, head, onTrail, onChannel, onClear }: {
-  q: string; channel: string; base: string; head: QaHead; onTrail: OpenTrail; onChannel: (channel: string) => void; onClear: () => void;
+export function FeaturedList({ q, asker = '', channel, base, head, onTrail, onAsker, onChannel, onClear }: {
+  q: string; asker?: string; channel: string; base: string; head: QaHead; onTrail: OpenTrail; onAsker?: (asker: string) => void; onChannel: (channel: string) => void; onClear: () => void;
 }) {
   const { learnReview, placeOf } = useV4();
   const place = placeOf(base);
-  const load = useQaPages((offset, signal) => fetchCoach('featured', { q, channel }, offset, signal), JSON.stringify([q, channel]), { pages: place.pages, onDenied: () => learnReview(false) });
+  const load = useQaPages((offset, signal) => fetchCoach('featured', { q, askerName: asker, channel }, offset, signal), JSON.stringify([q, asker, channel]), { pages: place.pages, onDenied: () => learnReview(false) });
   const { open, toggle } = useReading(place, load.ready);
   const { ready, pages } = load;
   useEffect(() => { if (ready) place.pages = pages; }, [place, ready, pages]);
@@ -26,19 +26,20 @@ export function FeaturedList({ q, channel, base, head, onTrail, onChannel, onCle
     <>
       {head({
         total: load.data?.total ?? null,
-        tools: <button type="button" className="v4-btn-s" disabled={load.loading} onClick={() => void load.refresh()}>刷新</button>,
-        pick: (
+        tools: <>
           <select className="v4-pick" aria-label="渠道" value={channel} onChange={e => onChannel(e.target.value)}>
             <option value="">群聊和私聊</option>
             <option value="group">{CHANNEL_TEXT.group}</option>
             <option value="p2p">{CHANNEL_TEXT.p2p}</option>
           </select>
-        ),
+          <button type="button" className="v4-btn-s" disabled={load.loading} onClick={() => void load.refresh()}>刷新</button>
+        </>,
+        pick: onAsker ? <AskerFilter askers={load.data?.askers ?? []} value={asker} onChange={onAsker} /> : undefined,
       })}
       <Band>
         <Loaded load={load}>
           {({ rows, total }) => rows.length === 0
-            ? q || channel
+            ? q || asker || channel
               ? <Empty action={<button type="button" className="v4-btn-s" onClick={onClear}>清空条件</button>}>没有符合条件的问答。</Empty>
               : <Empty>还没有精选。</Empty>
             : (

@@ -127,18 +127,24 @@ export async function coachList(pool:pg.Pool,member:Member,url:URL,featured:bool
   if(!await isCoachOwner(pool,member))throw forbidden();
   const channel=url.searchParams.get('channel')||'';
   if(channel&&!['group','p2p'].includes(channel))throw bad('未知渠道');
-  const args=[member.id,wordsOf(url),url.searchParams.get('asker')||'',url.searchParams.get('thread')||'',channel];
+  const askerName=url.searchParams.get('askerName')?.trim()||'';
+  const args=[member.id,wordsOf(url),url.searchParams.get('asker')||'',url.searchParams.get('thread')||'',channel,askerName];
   const from=`from coach_turn_all t join coach_entry e on e.id=t.qa_id
     where t.owner_id=$1 ${featured?'and not t.private and not t.recalled and t.approved_at is not null':''}
     and ${hasWords('$2',"concat_ws(' ', e.question,e.answer,t.asker_name)")}
-    and ($3='' or t.asker_code=$3) and ($4='' or t.conversation=$4) and ($5='' or t.channel=$5)`;
-  const {rows}=await pool.query(`select e.id,e.question,e.answer,e.sources,e.asked_at as "askedAt",t.answered_at as "answeredAt",
+    and ($3='' or t.asker_code=$3) and ($4='' or t.conversation=$4) and ($5='' or t.channel=$5) and ($6='' or t.asker_name=$6)`;
+  const [{rows}, totalRes, askersRes] = await Promise.all([
+    pool.query(`select e.id,e.question,e.answer,e.sources,e.asked_at as "askedAt",t.answered_at as "answeredAt",
      e.model,t.effort,t.elapsed_ms as "elapsedMs",t.model_configured as "modelConfigured",t.revision,t.channel,t.delivery,t.private,
      t.asker_name as "askerName",t.asker_code as "askerId",t.conversation as "threadId",t.recalled,t.approved_at as "approvedAt",
      array(select distinct v.emoji from coach_vote v join coach_card k using(message_id) where k.qa_id=e.id and v.active order by v.emoji) as reactions
-    ${from} order by ${featured?'t.approved_at desc,':''}e.asked_at desc,e.id limit 50 offset $6`,[...args,offsetOf(url)]);
-  const total=(await pool.query('select count(*)::int n '+from,args)).rows[0].n;
-  return {entries:rows,total};
+    ${from} order by ${featured?'t.approved_at desc,':''}e.asked_at desc,e.id limit 50 offset $7`,[...args,offsetOf(url)]),
+    pool.query<{n:number}>('select count(*)::int n '+from,args),
+    featured
+      ? pool.query<{name:string}>(`select distinct t.asker_name as name from coach_turn_all t where t.owner_id=$1 and not t.private and not t.recalled and t.approved_at is not null and t.asker_name is not null and btrim(t.asker_name)<>'' order by t.asker_name`,[member.id])
+      : Promise.resolve(null),
+  ]);
+  return {entries:rows,total:totalRes.rows[0].n,...(askersRes?{askers:askersRes.rows.map(r=>r.name)}:{})};
 }
 
 export async function coachingReferences(pool:pg.Pool,agent:Agent,url:URL){

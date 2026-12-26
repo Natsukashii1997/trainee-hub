@@ -39,3 +39,18 @@ test('一次都没取到：说明原因，点重试能取回来', async () => {
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByRole('link', { name: '一条资讯' })).toBeTruthy();
 });
+
+test('更新日期胶囊按北京时间显示（含跨日），非法或空日期不崩溃也不显示胶囊（#214）', async () => {
+  open({ selected: { data: [item], checkedAt: '2026-12-25T16:30:00.000Z', failed: false } });
+  expect(await screen.findByText('12.26 更新')).toBeTruthy();
+  cleanup();
+
+  open({ selected: { data: [{ ...item, publishedAt: '刚刚' }], checkedAt: 'invalid-date', failed: false } });
+  expect(await screen.findByRole('link', { name: '一条资讯' })).toBeTruthy();
+  expect(document.querySelector('.v4-date-pill')).toBeNull();
+  cleanup();
+
+  open({ selected: { data: [{ ...item, publishedAt: null }], checkedAt: null, failed: false } });
+  expect(await screen.findByRole('link', { name: '一条资讯' })).toBeTruthy();
+  expect(document.querySelector('.v4-date-pill')).toBeNull();
+});

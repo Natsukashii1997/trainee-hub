@@ -15,11 +15,14 @@ export default function Knowledge() {
   const { me } = useV4();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
-  const topic = params.get('topic') ?? '';
+  const topic = params.get('topic')?.trim() ?? '';
   const view = params.get('view') === 'wiki' ? 'wiki' : '';
   const topics = useLoad(fetchTopics, []);
   const load = usePages(offset => fetchKnowledge({ q, topic, status: '' }, offset), [q, topic]);
   const go = (next: Partial<Filter>) => setParams(Object.fromEntries(Object.entries({ q, topic, view, ...next }).filter(([, v]) => v)));
+
+  const topicNames = topics.data ? topics.data.map(t => t.name) : [];
+  const topicList = topic && !topicNames.includes(topic) ? [...topicNames, topic] : topicNames;
 
   return (
     <>
@@ -32,12 +35,14 @@ export default function Knowledge() {
         </>}
         sub={<>
           {topics.error ? <button type="button" className="v4-link" onClick={() => void topics.reload()}>主题没取到，重试</button>
-            : topics.data?.length ? (
-              <select className="v4-pick" aria-label="主题" value={topic} onChange={e => go({ topic: e.target.value })}>
-                <option value="">全部主题</option>
-                {topics.data.map(t => <option key={t.name} value={t.name}>{t.name}（{t.count}）</option>)}
-              </select>
-            ) : <span />}
+            : (
+              <div className="v4-uses" role="group" aria-label="主题">
+                <button type="button" aria-pressed={!topic} onClick={() => go({ topic: '' })}>全部主题</button>
+                {topicList.map(name => (
+                  <button key={name} type="button" aria-pressed={topic === name} onClick={() => go({ topic: name })}>{name}</button>
+                ))}
+              </div>
+            )}
           {load.data && <p className="v4-count">共 {load.data.total} 页</p>}
         </>}
       />

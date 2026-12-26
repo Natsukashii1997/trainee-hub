@@ -144,22 +144,31 @@ const toQa = (r: QaRow) => ({
   // 从飞书收录的：原话是谁说的、谁确认的
   collected: r.collected_by ? { by: r.collected_by, author: r.author_name } : null,
 });
-/** reader：带教负责人本人，能多看到他自己的提问；faq：FAQ 列表，人名也能搜，本人的还连编号一起给 */
-export async function listQa(pool: pg.Pool, f: { reader?: string; faq?: boolean; words?: string[]; id?: string; limit: number; offset?: number }) {
+/** reader：带教负责人本人，能多看到他自己的提问；faq：FAQ 列表，人名也能搜，本人的还连编号一起给，并按当前可见范围返回提问人名单 */
+export async function listQa(pool: pg.Pool, f: { reader?: string; faq?: boolean; words?: string[]; asker?: string; id?: string; limit: number; offset?: number }) {
   const from = `from qa_audience e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
       left join coach_turn_all ct on ct.qa_id=e.id
-      where (e.reader_id is null or e.reader_id=$3) and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution, case when $4 then ct.asker_name end)`)} and ($2::text is null or e.id = $2)`;
-  const params = [f.words ?? [], f.id ?? null, f.reader ?? null, f.faq === true];
-  const [page, all] = await Promise.all([
+      where (e.reader_id is null or e.reader_id=$3) and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution, case when $4 then ct.asker_name end)`)} and ($2::text is null or e.id = $2) and ($5::text is null or ct.asker_name = $5)`;
+  const params = [f.words ?? [], f.id ?? null, f.reader ?? null, f.faq === true, f.asker ?? null];
+  const [page, all, askers] = await Promise.all([
     pool.query<QaRow>(
       `select e.id, ct.delivery, ct.answered_at, ct.channel, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at, coalesce(ct.asker_name,e.author_name) as author_name, cm.name as collected_by,
               case when $4 and ct.owner_id = $3 then ct.asker_code end as asker_code, case when $4 and ct.owner_id = $3 then ct.conversation end as conversation
-         ${from} order by e.asked_at desc, e.id limit $5 offset $6`,
+         ${from} order by e.asked_at desc, e.id limit $6 offset $7`,
       [...params, f.limit, f.offset ?? 0],
     ),
     pool.query<{ n: number }>(`select count(*)::int as n ${from}`, params),
+    f.faq
+      ? pool.query<{ name: string }>(
+        `select distinct ct.asker_name as name
+           from qa_audience e join coach_turn_all ct on ct.qa_id = e.id
+          where (e.reader_id is null or e.reader_id = $1) and ct.asker_name is not null and btrim(ct.asker_name) <> ''
+          order by ct.asker_name`,
+        [f.reader ?? null],
+      )
+      : Promise.resolve(null),
   ]);
-  return { entries: page.rows.map(toQa), total: all.rows[0].n };
+  return { entries: page.rows.map(toQa), total: all.rows[0].n, ...(askers ? { askers: askers.rows.map(r => r.name) } : {}) };
 }
 
 /* ---------- 使用数据（第 7 节） ---------- */
@@ -209,7 +218,8 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
     } else if (pathname === '/api/v4/qa') {
       allow(req, 'GET');
       const viewer=await reader();
-      send(res, 200, {...await listQa(pool, { reader:viewer, faq: true, words: wordsOf(url), limit: LIMIT, offset: offsetOf(url) }),canReviewCoach:!!viewer});
+      const asker = url.searchParams.get('asker')?.trim() || undefined;
+      send(res, 200, {...await listQa(pool, { reader:viewer, faq: true, words: wordsOf(url), asker, limit: LIMIT, offset: offsetOf(url) }),canReviewCoach:!!viewer});
     } else if (pathname === '/api/v4/search') {
       allow(req, 'GET');
       const words = wordsOf(url);

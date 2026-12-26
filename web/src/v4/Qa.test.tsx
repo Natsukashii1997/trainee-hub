@@ -41,14 +41,18 @@ function backend({ path, params }: Call): Reply {
   const from = Number(params.get('offset') ?? 0);
   const has = (r: { question: string; answer: string }) => !params.get('q') || `${r.question} ${r.answer}`.includes(params.get('q')!);
   if (path === '/qa') {
-    const hit = entries.filter(has);
-    return { body: { entries: hit.slice(from, from + 50), total: hit.length, canReviewCoach: me === CHEN } };
+    const askers = [...new Set(entries.map(e => e.askerName).filter((x): x is string => Boolean(x)))].sort();
+    const hit = entries.filter(e => has(e) && (!params.get('asker') || e.askerName === params.get('asker')));
+    return { body: { entries: hit.slice(from, from + 50), total: hit.length, askers, canReviewCoach: me === CHEN } };
   }
   if (path === '/search') return { body: { knowledge: [], knowledgeTotal: 0, tools: [], toolTotal: 0, qa: entries.filter(has).slice(0, 6), qaTotal: entries.filter(has).length } };
   if (path.startsWith('/coach/')) {
     if (me !== CHEN) return { status: 403, body: { error: '没有权限' } };
-    const hit = records.filter(r => has(r) && (path === '/coach/records' || (r.approvedAt && !r.recalled)) && ['asker', 'thread', 'channel'].every(k => !params.get(k) || params.get(k) === { asker: r.askerId, thread: r.threadId, channel: r.channel }[k]));
-    return { body: { entries: hit.slice(from, from + 50), total: hit.length } };
+    const featured = path === '/coach/featured';
+    const base = records.filter(r => !featured || (r.approvedAt && !r.recalled));
+    const askers = featured ? [...new Set(base.map(r => r.askerName).filter(Boolean))].sort() : undefined;
+    const hit = base.filter(r => has(r) && ['asker', 'askerName', 'thread', 'channel'].every(k => !params.get(k) || params.get(k) === { asker: r.askerId, askerName: r.askerName, thread: r.threadId, channel: r.channel }[k]));
+    return { body: { entries: hit.slice(from, from + 50), total: hit.length, ...(askers ? { askers } : {}) } };
   }
   return { body: { resources: [], tags: [], used: { prompt: [], skill: [] }, helped: { people: 0, noted: 0 }, pages: [], total: 0 } };
 }
@@ -98,8 +102,8 @@ describe('FAQ：全部', () => {
     open('/v4/knowledge/qa');
     expect(await screen.findByText('共 2 条')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'FAQ' })).toBeTruthy();
-    // 不放说明，也没有原来的两个筛选（#198）
-    expect(document.querySelector('.v4-head')!.textContent).toBe('FAQ共 2 条');
+    // 不放说明，也没有原来的「答得没用/没答上来」两个筛选（#198），第二行改为按提问人横向筛选（#214）
+    expect(document.querySelector('.v4-head')!.textContent).toBe('FAQ全部人员许诺共 2 条');
     expect(screen.getByText('许诺 · 12.24 11:00 · 群聊')).toBeTruthy();
     expect(screen.getByText('许诺 · 12.24 11:00 · 私聊')).toBeTruthy();
     const row = await unfold('能写名字吗？');
@@ -108,6 +112,49 @@ describe('FAQ：全部', () => {
     expect(row.getByText('名字换成代号').closest('li')).toBeTruthy();
     // 问题只出现一次，不再抄成回答的标题
     expect(row.getAllByText('能写名字吗？')).toHaveLength(1);
+  });
+
+  test('按提问人筛选：先列全部人员，后面列真实提问人，点选与清空按人过滤（#214）', async () => {
+    entries = [
+      entry({ id: 'q-hu', askerName: '胡贵兰', question: '胡贵兰的问题' }),
+      entry({ id: 'q-lin', askerName: '林瑶', question: '林瑶的问题' }),
+      entry({ id: 'q-yang', askerName: '杨菲', question: '杨菲的问题' }),
+    ];
+    open('/v4/knowledge/qa');
+    const bar = within(await screen.findByRole('group', { name: '提问人' }));
+    expect(await screen.findByText('共 3 条')).toBeTruthy();
+    expect(bar.getAllByRole('button').map(b => b.textContent)).toEqual(['全部人员', '杨菲', '林瑶', '胡贵兰']);
+    fireEvent.click(bar.getByRole('button', { name: '胡贵兰' }));
+    expect(await screen.findByText('共 1 条')).toBeTruthy();
+    expect(screen.getByText('胡贵兰的问题')).toBeTruthy();
+    expect(screen.queryByText('林瑶的问题')).toBeNull();
+    expect(where()).toBe('/v4/knowledge/qa?asker=胡贵兰');
+    fireEvent.click(bar.getByRole('button', { name: '全部人员' }));
+    expect(await screen.findByText('共 3 条')).toBeTruthy();
+    expect(where()).toBe('/v4/knowledge/qa');
+  });
+
+  test('精选视图按提问人筛选，且与全部切换时保留提问人条件（#214）', async () => {
+    me = CHEN;
+    entries = [
+      entry({ id: 'q-hu', askerName: '胡贵兰', question: '全部里的胡贵兰' }),
+      entry({ id: 'q-lin', askerName: '林瑶', question: '全部里的林瑶' }),
+    ];
+    records = [
+      record({ id: 'c-hu', askerName: '胡贵兰', question: '精选里的胡贵兰', approvedAt: at }),
+      record({ id: 'c-lin', askerName: '林瑶', question: '精选里的林瑶', approvedAt: at }),
+    ];
+    open('/v4/knowledge/qa?view=featured');
+    const bar = within(await screen.findByRole('group', { name: '提问人' }));
+    expect(await screen.findByText('共 2 条')).toBeTruthy();
+    fireEvent.click(bar.getByRole('button', { name: '胡贵兰' }));
+    expect(await screen.findByText('共 1 条')).toBeTruthy();
+    expect(screen.getByText('精选里的胡贵兰')).toBeTruthy();
+    expect(screen.queryByText('精选里的林瑶')).toBeNull();
+    fireEvent.click(within(screen.getByRole('group', { name: '范围' })).getByRole('button', { name: '全部' }));
+    expect(await screen.findByText('全部里的胡贵兰')).toBeTruthy();
+    expect(screen.queryByText('全部里的林瑶')).toBeNull();
+    expect(where()).toBe('/v4/knowledge/qa?asker=胡贵兰');
   });
 
   test('没送达的不当正式回答；状态按约定写', async () => {

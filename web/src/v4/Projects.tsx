@@ -22,8 +22,9 @@ export default function Projects() {
     <div className="v4-tidings">
       <PageHead
         title="GitHub Tidings"
+        line
         beside={latest && (
-          <span className="v4-tidings-date">
+          <span className="v4-date-pill v4-tidings-date">
             <i aria-hidden="true" />
             {fmtDate(latest)} 更新
           </span>

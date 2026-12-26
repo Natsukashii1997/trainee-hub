@@ -1,5 +1,5 @@
 // v4 发现页的 AI News（PRD v4.0 第 4.4 节）：aihot.news 的精选，由后端取数和缓存。
-import { fmtDateTime } from '../lib/time';
+import { fmtDate, fmtDateTime } from '../lib/time';
 import { fetchNews } from './api';
 import { NewsDeck } from './NewsDeck';
 import { Loaded } from './parts';
@@ -12,14 +12,24 @@ const ArrowUpRight = () => (
   </svg>
 );
 
+const validDate = (v?: string | null) => (v && !Number.isNaN(Date.parse(v)) ? v : '');
+
 export default function Discover() {
   const load = useLoad(fetchNews, []);
   const count = load.data?.selected.data?.length ?? 0;
+  const updated = validDate(load.data?.selected.checkedAt) || validDate(load.data?.selected.data?.find(item => validDate(item.publishedAt))?.publishedAt);
 
   return (
     <div className="v4-news">
       <PageHead
         title="AI News"
+        line
+        beside={updated && (
+          <span className="v4-date-pill">
+            <i aria-hidden="true" />
+            {fmtDate(updated)} 更新
+          </span>
+        )}
         actions={
           <div className="v4-news-source-bar">
             {count > 0 && (
@@ -45,8 +55,8 @@ export default function Discover() {
           </div>
         ) : (
           <>
-            {selected.failed && selected.checkedAt && (
-              <p className="v4-alert">没更新成功，现在显示的是 {fmtDateTime(selected.checkedAt)} 的内容。</p>
+            {selected.failed && validDate(selected.checkedAt) && (
+              <p className="v4-alert">没更新成功，现在显示的是 {fmtDateTime(selected.checkedAt!)} 的内容。</p>
             )}
             <NewsDeck items={selected.data} />
           </>

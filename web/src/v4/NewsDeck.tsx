@@ -68,12 +68,14 @@ function fitBody(body: HTMLElement) {
   sum.style.setProperty('-webkit-line-clamp', String(Math.max(1, Math.floor((sum.offsetHeight - over) / line + 0.01))));
 }
 
+const safeDate = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? fmtDate(iso) : '');
+
 function DeckCardInner({ item, index, total, interactive, onJump, onStep }: CardContentProps) {
   const kind = kindOf(item.category);
   const head = splitHeadline(item.title);
   const body = pureSummary(item);
   const src = cleanSource(item.source);
-  const ts = item.publishedAt ? fmtDate(item.publishedAt) : '';
+  const ts = safeDate(item.publishedAt);
   const num = String(index + 1).padStart(2, '0');
   const totalStr = String(total).padStart(2, '0');
 
@@ -469,7 +471,7 @@ export function NewsDeck({ items }: { items: NewsEvent[] }) {
               const k = kindOf(x.category);
               const body = pureSummary(x);
               const src = cleanSource(x.source);
-              const ts = x.publishedAt ? fmtDate(x.publishedAt) : '';
+              const ts = safeDate(x.publishedAt);
               const animDelay = filterGen > 0 ? Math.min(idx * 16, 110) : 0;
 
               return (
