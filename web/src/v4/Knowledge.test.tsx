@@ -35,7 +35,7 @@ test('搜索词去掉首尾空格，换主题时保留搜索词', async () => {
   fireEvent.change(screen.getByLabelText('搜索知识库'), { target: { value: ' 目标 ' } });
   fireEvent.submit(screen.getByRole('search'));
   await waitFor(() => expect(last('q')).toBe('目标'));
-  fireEvent.change(await screen.findByLabelText('主题'), { target: { value: '方法' } });
+  fireEvent.click(await screen.findByRole('button', { name: '方法' }));
   await waitFor(() => expect([last('q'), last('topic')]).toEqual(['目标', '方法']));
 });
 

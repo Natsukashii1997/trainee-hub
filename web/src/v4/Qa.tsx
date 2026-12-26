@@ -16,8 +16,8 @@ import { Trail } from './Trail';
 const FAQ = '/v4/knowledge/qa';
 const VIEWS = [['', '全部'], ['featured', '精选']] as const;
 type View = (typeof VIEWS)[number][0];
-/** channel 只在精选里用 */
-interface Filter { view: View; q: string; channel: string }
+/** channel 只在精选里用；asker 为按提问人名字筛选 */
+interface Filter { view: View; q: string; asker: string; channel: string }
 const addressOf = (f: Partial<Filter>) => Object.fromEntries(Object.entries(f).filter(([, v]) => v));
 
 /** 能不能看精选只认问答接口给的结果：不知道就先问，没有明确说能看就回到全部，不去取 */
@@ -25,10 +25,11 @@ export default function Qa() {
   const { canReview } = useV4();
   const [params] = useSearchParams();
   const q = params.get('q') ?? '';
-  if (params.get('view') !== 'featured') return <Library filter={{ view: '', q, channel: '' }} />;
+  const asker = params.get('asker') ?? '';
+  if (params.get('view') !== 'featured') return <Library filter={{ view: '', q, asker, channel: '' }} />;
   if (canReview === undefined) return <Ask />;
-  if (!canReview) return <Navigate to={{ pathname: FAQ, search: `${new URLSearchParams(addressOf({ q }))}` }} replace />;
-  return <Library filter={{ view: 'featured', q, channel: ['p2p', 'group'].find(c => c === params.get('channel')) ?? '' }} />;
+  if (!canReview) return <Navigate to={{ pathname: FAQ, search: `${new URLSearchParams(addressOf({ q, asker }))}` }} replace />;
+  return <Library filter={{ view: 'featured', q, asker, channel: ['p2p', 'group'].find(c => c === params.get('channel')) ?? '' }} />;
 }
 
 /** 直接打开精选、还不知道有没有权限：先问一次问答接口 */
@@ -51,7 +52,7 @@ interface Spot { base?: string; trail?: { kind: TrailKind; id: string }[] }
 
 function Library({ filter }: { filter: Filter }) {
   const { canReview } = useV4();
-  const { view, q, channel } = filter;
+  const { view, q, asker, channel } = filter;
   const [, setParams] = useSearchParams();
   const { key, search, state } = useLocation();
   const navigate = useNavigate();
@@ -87,8 +88,8 @@ function Library({ filter }: { filter: Filter }) {
     <>
       <div inert={trail.length > 0}>
         {view
-          ? <FeaturedList q={q} channel={channel} base={base} head={head} onTrail={openTrail} onChannel={c => go({ channel: c })} onClear={() => go({ q: '', channel: '' })} />
-          : <AllList q={q} base={base} head={head} onTrail={canReview ? openTrail : undefined} onClear={() => go({ q: '' })} />}
+          ? <FeaturedList q={q} asker={asker} channel={channel} base={base} head={head} onTrail={openTrail} onAsker={a => go({ asker: a })} onChannel={c => go({ channel: c })} onClear={() => go({ q: '', asker: '', channel: '' })} />
+          : <AllList q={q} asker={asker} base={base} head={head} onTrail={canReview ? openTrail : undefined} onAsker={a => go({ asker: a })} onClear={() => go({ q: '', asker: '' })} />}
       </div>
       {trail.length > 0 && <div className={`v4-trail-veil${leaving ? ' leaving' : ''}`} onClick={closeTrail} aria-hidden="true" />}
       {trail.map((t, i) => (
@@ -104,10 +105,23 @@ function Library({ filter }: { filter: Filter }) {
 /** 两个切换共用的页头。tools 放在搜索框左边，pick 放在第二行最左 */
 export type QaHead = (p: { total: number | null; tools?: ReactNode; pick?: ReactNode }) => ReactNode;
 
-function AllList({ q, base, head, onTrail, onClear }: { q: string; base: string; head: QaHead; onTrail?: OpenTrail; onClear: () => void }) {
+/** 提问人横向筛选条（与分享页用途、知识库主题同款 .v4-uses）：前面是「全部人员」，后面列真实提问人 */
+export function AskerFilter({ askers, value, onChange }: { askers: string[]; value: string; onChange: (asker: string) => void }) {
+  const list = value && !askers.includes(value) ? [...askers, value] : askers;
+  return (
+    <div className="v4-uses" role="group" aria-label="提问人">
+      <button type="button" aria-pressed={!value} onClick={() => onChange('')}>全部人员</button>
+      {list.map(name => (
+        <button key={name} type="button" aria-pressed={value === name} onClick={() => onChange(name)}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+function AllList({ q, asker, base, head, onTrail, onAsker, onClear }: { q: string; asker: string; base: string; head: QaHead; onTrail?: OpenTrail; onAsker: (asker: string) => void; onClear: () => void }) {
   const { learnReview, placeOf } = useV4();
   const place = placeOf(base);
-  const load = useQaPages((offset, signal) => fetchQa(q, offset, signal), q, { pages: place.pages });
+  const load = useQaPages((offset, signal) => fetchQa(q, offset, signal, asker), JSON.stringify([q, asker]), { pages: place.pages });
   const { open, toggle } = useReading(place, load.ready);
   const { data, ready, pages } = load;
   useEffect(() => { if (ready) place.pages = pages; }, [place, ready, pages]);
@@ -117,11 +131,14 @@ function AllList({ q, base, head, onTrail, onClear }: { q: string; base: string;
 
   return (
     <>
-      {head({ total: data?.total ?? null })}
+      {head({
+        total: data?.total ?? null,
+        pick: <AskerFilter askers={data?.askers ?? []} value={asker} onChange={onAsker} />,
+      })}
       <Band>
         <Loaded load={load}>
           {({ rows, total }) => rows.length === 0
-            ? q
+            ? q || asker
               ? <Empty action={<button type="button" className="v4-btn-s" onClick={onClear}>清空条件</button>}>没有符合条件的问答。</Empty>
               : <Empty>还没有问答。</Empty>
             : (

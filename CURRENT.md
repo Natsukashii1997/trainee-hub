@@ -38,6 +38,23 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## v4.0 页头统一（B 版）、FAQ 按提问人筛选、AI News 更新胶囊与轻盈高频页头点阵（2026-12-26，Antigravity，常浩看过三版对比页后选 B 并指定 FAQ 按提问人筛选与轻盈高频页头点阵；待提交与发布）
+
+- 时间：开工 `2026-12-26 21:04`。来由：#214（落实常浩选定的 B 版统一双行页头、FAQ 按人名筛选、AI News 更新胶囊与校准后的清浅高频页头流动点阵）。已登记 DECIDED.md 一行。
+- 改了哪些文件：
+  - `server/src/v4/qa.ts`、`server/src/v4/coachQa.ts`：`GET /api/v4/qa` 新增 `asker` 精确过滤与当前身份可见范围聚合的 `askers` 名单（不泄露常浩私密问答人名）；`GET /api/v4/coach/featured` 新增 `askerName` 过滤与精选提问人 `askers` 名单。
+  - `web/src/v4/api.ts`、`web/src/v4/Qa.tsx`、`web/src/v4/Featured.tsx`：FAQ「全部」与「精选」第二行统一采用与分享页同款的 `.v4-uses` 横向「提问人」筛选条（首位「全部人员」，后面动态列真实提问人），彻底消除原 FAQ「全部」下方 68px 白色空洞；「精选」保留渠道筛选在第一行工具区。
+  - `web/src/v4/Knowledge.tsx`：知识库第二行主题筛选从下拉胶囊改为与分享页、FAQ 同款的横向无框文字标签条（`全部主题` + 各主题）。
+  - `web/src/v4/Discover.tsx`、`web/src/v4/Projects.tsx`：`AI News` 标题旁补齐与 `GitHub Tidings` 同款的 `● MM.DD 更新` 胶囊（经 `fmtDate` 按北京时间格式化）及底边 `1px` 分隔线（`<PageHead line />`），双发现页镜像对齐。
+  - `web/src/v4/pages.css`、`web/src/v4/ambient.tsx`：子页 `.v4-h1` 校准为 `"Geist Sans", "PingFang SC", "Hiragino Sans GB"` / `font-weight: 500` / `letter-spacing: 0` 对齐中英视觉字重（首页冬青黑体 300 不变）；收紧 `.v4-head-sub` 高度；`SubAmbient` 保留上一版清浅单格圆角竖条与四色设定，舞台扩展至整个顶部 210px 页头通栏白底带、提高至 16 路并发流与 0.46 轻透度（文字区柔光避让）并延续页头鼠标轻柔星尘。
+  - `server/src/v4/coachQa.test.ts`、`web/src/v4/Qa.test.tsx`、`web/src/v4/V4App.test.tsx`、`docs/DECIDED.md`、`docs/design/v4/页头统一与流动点阵-三版-2026-12-26.html`。
+- 测试：`npm run typecheck` 通过；`npx vitest run` 原样结果 `Test Files  47 passed (47)` / `Tests  589 passed (589)`；`npm run test:server` 原样结果 `ℹ tests 573` / `ℹ pass 573` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 28` / `ℹ pass 28` / `ℹ fail 0`；`check-rules` 通过；`npm run build` 通过。
+- 验证：本机编译 `dist/` 用 `chrome-headless-shell` 在 1440 宽实拍并测量 FAQ、知识库、AI News 三页：H1 均为 `30px / weight 500`，FAQ 与知识库页头高度严格同为 `100px`，FAQ 展示 `全部人员 / 胡贵兰 / 林瑶 / 杨菲` 横向筛选，AI News 展示 `12.26 更新` 胶囊与底线，清浅页头流动点阵可见度自然且不压文字、Logo 与账号区，0 溢出、0 报错。未在 Safari 或登录后真实数据上验过。
+- 截图：三版对比页 `docs/design/v4/页头统一与流动点阵-三版-2026-12-26.html`，实装基线图 `docs/design/v4/页头统一-FAQ按人名筛选-1440-2026-12-26.png`、`docs/design/v4/页头统一-AI-News更新胶囊-1440-2026-12-26.png`；其余在 `evidence/header-unify-214/` 与 `evidence/three-versions-2026-12-26-r2/`。
+- 发布与回读：未发布。
+- 与授权不一致之处、遗留问题、范围外发现：无未授权改动；首页 1:1 结构与冬青黑体 300、分享页 280ms 卡片墙发牌、书签丝带收藏均未改动。
+- 本轮新坑：无
+
 ## v4.0 全站获奖级视觉精修与 8 项主题呼应动效（2026-12-26，Antigravity，常浩看过独立 HTML 验收页后回复「全部保留」并确认收藏保留原书签丝带；PR #213 已合并，20:23 已上线，线上实观等常浩验收）
 
 - 时间：开工 `2026-12-26 19:09`。来由：#212（按获奖级网站品质标准自检精修并加入与首页四色像素场呼应的 8 项动效）。已登记 DECIDED.md 两行。

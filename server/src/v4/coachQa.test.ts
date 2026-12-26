@@ -355,6 +355,39 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
     await queueWiki(pool,'example',{wanted:'claude',executor:'claude',backup:null,handover:'',problem:''});
     assert.equal((await pool.query('select * from wiki_source')).rowCount,0);
   });
+  await t.test('FAQ 按提问人筛选与提问人名单隔离（#214）：只返回当前身份可见的提问人',async()=>{
+    const askersOf=(res:unknown)=>(res as {askers:string[]}).askers;
+    const hu=fixture('ask-hu','group','如何梳理周目标？');
+    hu.question.askerOpenId='ou_hu';hu.question.askerName='胡贵兰';
+    const lin=fixture('ask-lin','group','如何做项目复盘？');
+    lin.question.askerOpenId='ou_lin';lin.question.askerName='林瑶';
+    const secret=fixture('ask-owner','p2p','负责人私密讨论');
+    secret.question.askerOpenId='ou_reviewer';secret.question.askerName='仅负责人私名';
+    await push({...hu,reactions:[voter('HEART',true,1000,hu.answer.replyIds[0])]});
+    await push(lin);
+    await push({...secret,audience:'owner'});
+
+    const readerAll=await req('/qa','reader');
+    assert.ok(askersOf(readerAll).includes('胡贵兰'));
+    assert.ok(askersOf(readerAll).includes('林瑶'));
+    assert.ok(!askersOf(readerAll).includes('仅负责人私名'));
+    const adminAll=await req('/qa','admin');
+    assert.ok(!askersOf(adminAll).includes('仅负责人私名'));
+    const ownerAll=await req('/qa','owner');
+    assert.ok(askersOf(ownerAll).includes('仅负责人私名'));
+
+    const onlyHu=await req('/qa?asker='+encodeURIComponent('胡贵兰'),'reader');
+    assert.equal(onlyHu.total,1);
+    assert.equal(onlyHu.entries[0].question,'如何梳理周目标？');
+    assert.ok(askersOf(onlyHu).includes('林瑶'));
+    // 非负责人直接传私密人名也查不出结果
+    assert.equal((await req('/qa?asker='+encodeURIComponent('仅负责人私名'),'admin')).total,0);
+    // 精选视图按提问人筛选并只列有精选的提问人
+    const feat=await req('/coach/featured?askerName='+encodeURIComponent('胡贵兰'),'owner');
+    assert.equal(feat.total,1);
+    assert.equal(feat.entries[0].question,'如何梳理周目标？');
+    assert.ok(askersOf(feat).includes('胡贵兰'));
+  });
   await t.test('撤销密钥后管理接口和能力查询均关闭',async()=>{
     await pool.query('update agent_key set revoked_at=now() where id=$1',[kid]);
     await req('/agent/coach/standards?q=coach_binding_check_v1','bot',undefined,401);

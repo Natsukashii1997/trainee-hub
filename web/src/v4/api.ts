@@ -235,11 +235,11 @@ export interface QaEntry {
 }
 export type Channel = 'p2p' | 'group';
 export type Delivery = 'pending' | 'sent' | 'failed' | 'uncertain';
-/** canReviewCoach：当前登录的是不是带教负责人，只有他能看精选 */
-export interface QaPage extends Page<QaEntry> { canReviewCoach: boolean }
-export const fetchQa = (q: string, offset: number, signal?: AbortSignal): Promise<QaPage> =>
-  json<{ entries: QaEntry[]; total: number; canReviewCoach?: boolean }>(`/qa${query({ q, offset })}`, 'GET', undefined, signal)
-    .then(r => ({ rows: r.entries, total: r.total, canReviewCoach: r.canReviewCoach === true }));
+/** canReviewCoach：当前登录的是不是带教负责人，只有他能看精选；askers：当前可见问答里的提问人名单 */
+export interface QaPage extends Page<QaEntry> { canReviewCoach: boolean; askers: string[] }
+export const fetchQa = (q: string, offset: number, signal?: AbortSignal, asker = ''): Promise<QaPage> =>
+  json<{ entries: QaEntry[]; total: number; askers?: string[]; canReviewCoach?: boolean }>(`/qa${query({ q, asker, offset })}`, 'GET', undefined, signal)
+    .then(r => ({ rows: r.entries, total: r.total, askers: r.askers ?? [], canReviewCoach: r.canReviewCoach === true }));
 /** 带教问答的管理记录，只给负责人本人；和 QaEntry 分开，管理字段不进成员页面 */
 export interface CoachRecord {
   id: string; question: string; answer: string; sources: { title: string; url: string }[];
@@ -249,11 +249,12 @@ export interface CoachRecord {
   model: string; effort: string; /** true 是没拿到实际模型、用配置里的名字顶上的 */ modelConfigured: boolean; elapsedMs: number | null;
   revision: string; private: boolean; recalled: boolean;
 }
-export interface CoachFilter { q?: string; asker?: string; thread?: string; channel?: string }
-export const fetchCoach = (view: 'featured' | 'records', filter: CoachFilter, offset: number, signal?: AbortSignal): Promise<Page<CoachRecord>> =>
-  json<{ entries: CoachRecord[]; total: number }>(`/coach/${view}${query({ q: '', asker: '', thread: '', channel: '', ...filter, offset })}`, 'GET', undefined, signal)
+export interface CoachFilter { q?: string; asker?: string; askerName?: string; thread?: string; channel?: string }
+export interface CoachPage extends Page<CoachRecord> { askers: string[] }
+export const fetchCoach = (view: 'featured' | 'records', filter: CoachFilter, offset: number, signal?: AbortSignal): Promise<CoachPage> =>
+  json<{ entries: CoachRecord[]; total: number; askers?: string[] }>(`/coach/${view}${query({ q: '', asker: '', askerName: '', thread: '', channel: '', ...filter, offset })}`, 'GET', undefined, signal)
     // 撤回了的后端仍带着正文，进页面之前就去掉
-    .then(r => ({ rows: r.entries.map(e => (e.recalled ? { ...e, question: '', answer: '', sources: [], reactions: [] } : e)), total: r.total }));
+    .then(r => ({ rows: r.entries.map(e => (e.recalled ? { ...e, question: '', answer: '', sources: [], reactions: [] } : e)), total: r.total, askers: r.askers ?? [] }));
 export const resolveQa = (id: string, text: string) => json<{ entry: QaEntry }>(`/qa/${id}/resolution`, 'PUT', { text }).then(r => r.entry);
 /** 知识库的一页（列表里的样子） */
 export interface KnowledgeCard { id: string; title: string; summary: string; topic: string; status: 'draft' | 'published'; updatedAt: string }

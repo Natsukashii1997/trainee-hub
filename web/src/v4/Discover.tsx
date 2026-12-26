@@ -1,5 +1,5 @@
 // v4 发现页的 AI News（PRD v4.0 第 4.4 节）：aihot.news 的精选，由后端取数和缓存。
-import { fmtDateTime } from '../lib/time';
+import { fmtDate, fmtDateTime } from '../lib/time';
 import { fetchNews } from './api';
 import { NewsDeck } from './NewsDeck';
 import { Loaded } from './parts';
@@ -15,11 +15,19 @@ const ArrowUpRight = () => (
 export default function Discover() {
   const load = useLoad(fetchNews, []);
   const count = load.data?.selected.data?.length ?? 0;
+  const updated = load.data?.selected.checkedAt || load.data?.selected.data?.find(item => item.publishedAt)?.publishedAt || '';
 
   return (
     <div className="v4-news">
       <PageHead
         title="AI News"
+        line
+        beside={updated && (
+          <span className="v4-date-pill">
+            <i aria-hidden="true" />
+            {fmtDate(updated)} 更新
+          </span>
+        )}
         actions={
           <div className="v4-news-source-bar">
             {count > 0 && (
