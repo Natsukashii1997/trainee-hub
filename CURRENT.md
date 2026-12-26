@@ -48,7 +48,7 @@
   - `web/src/v4/Discover.tsx`、`web/src/v4/Projects.tsx`：`AI News` 标题旁补齐与 `GitHub Tidings` 同款的 `● MM.DD 更新` 胶囊（经 `fmtDate` 按北京时间格式化）及底边 `1px` 分隔线（`<PageHead line />`），双发现页镜像对齐。
   - `web/src/v4/pages.css`、`web/src/v4/ambient.tsx`：子页 `.v4-h1` 校准为 `"Geist Sans", "PingFang SC", "Hiragino Sans GB"` / `font-weight: 500` / `letter-spacing: 0` 对齐中英视觉字重（首页冬青黑体 300 不变）；收紧 `.v4-head-sub` 高度；`SubAmbient` 保留上一版清浅单格圆角竖条与四色设定，舞台扩展至整个顶部 210px 页头通栏白底带、提高至 16 路并发流与 0.46 轻透度（文字区柔光避让）并延续页头鼠标轻柔星尘。
   - `server/src/v4/coachQa.test.ts`、`web/src/v4/Qa.test.tsx`、`web/src/v4/V4App.test.tsx`、`docs/DECIDED.md`、`docs/design/v4/页头统一与流动点阵-三版-2026-12-26.html`。
-- 测试：`npm run typecheck` 通过；`npx vitest run` 原样结果 `Test Files  47 passed (47)` / `Tests  589 passed (589)`；`npm run test:server` 原样结果 `ℹ tests 573` / `ℹ pass 573` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 28` / `ℹ pass 28` / `ℹ fail 0`；`check-rules` 通过；`npm run build` 通过。
+- 测试：`npm run typecheck` 通过；`npx vitest run` 原样结果 `Test Files  47 passed (47)` / `Tests  591 passed (591)`；`npm run test:server` 原样结果 `ℹ tests 573` / `ℹ pass 573` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 28` / `ℹ pass 28` / `ℹ fail 0`；`check-rules` 通过；`npm run build` 通过。
 - 验证：本机编译 `dist/` 用 `chrome-headless-shell` 在 1440 宽实拍并测量 FAQ、知识库、AI News 三页：H1 均为 `30px / weight 500`，FAQ 与知识库页头高度严格同为 `100px`，FAQ 展示 `全部人员 / 胡贵兰 / 林瑶 / 杨菲` 横向筛选，AI News 展示 `12.26 更新` 胶囊与底线，清浅页头流动点阵可见度自然且不压文字、Logo 与账号区，0 溢出、0 报错。未在 Safari 或登录后真实数据上验过。
 - 截图：三版对比页 `docs/design/v4/页头统一与流动点阵-三版-2026-12-26.html`，实装基线图 `docs/design/v4/页头统一-FAQ按人名筛选-1440-2026-12-26.png`、`docs/design/v4/页头统一-AI-News更新胶囊-1440-2026-12-26.png`；其余在 `evidence/header-unify-214/` 与 `evidence/three-versions-2026-12-26-r2/`。
 - 发布与回读：未发布。

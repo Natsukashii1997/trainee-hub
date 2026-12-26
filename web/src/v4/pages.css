@@ -26,7 +26,7 @@ body:has(.v4-root) { min-width: 1260px; }
 .v4-head-left > .v4-hint { flex: none; margin-left: -8px; transform: translateY(4px); }
 .v4-head-about { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: translateY(3px); font-size: 14px; line-height: 20px; color: var(--v4-muted); }
 .v4-head-right { flex: none; min-height: 38px; display: flex; align-items: center; gap: 10px; }
-.v4-head-sub { margin-top: 14px; min-height: 30px; padding-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.v4-head-sub { margin-top: 14px; min-height: 48px; padding-bottom: 18px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .v4-head-sub > .v4-hint, .v4-head-sub > .v4-count, .v4-head-sub > .v4-link { line-height: 30px; }
 .v4-head.line { padding-bottom: 18px; border-bottom: 1px solid var(--v4-hair); }
 

@@ -12,10 +12,12 @@ const ArrowUpRight = () => (
   </svg>
 );
 
+const validDate = (v?: string | null) => (v && !Number.isNaN(Date.parse(v)) ? v : '');
+
 export default function Discover() {
   const load = useLoad(fetchNews, []);
   const count = load.data?.selected.data?.length ?? 0;
-  const updated = load.data?.selected.checkedAt || load.data?.selected.data?.find(item => item.publishedAt)?.publishedAt || '';
+  const updated = validDate(load.data?.selected.checkedAt) || validDate(load.data?.selected.data?.find(item => validDate(item.publishedAt))?.publishedAt);
 
   return (
     <div className="v4-news">
@@ -53,8 +55,8 @@ export default function Discover() {
           </div>
         ) : (
           <>
-            {selected.failed && selected.checkedAt && (
-              <p className="v4-alert">没更新成功，现在显示的是 {fmtDateTime(selected.checkedAt)} 的内容。</p>
+            {selected.failed && validDate(selected.checkedAt) && (
+              <p className="v4-alert">没更新成功，现在显示的是 {fmtDateTime(selected.checkedAt!)} 的内容。</p>
             )}
             <NewsDeck items={selected.data} />
           </>

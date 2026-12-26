@@ -15,7 +15,7 @@ export default function Knowledge() {
   const { me } = useV4();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
-  const topic = params.get('topic') ?? '';
+  const topic = params.get('topic')?.trim() ?? '';
   const view = params.get('view') === 'wiki' ? 'wiki' : '';
   const topics = useLoad(fetchTopics, []);
   const load = usePages(offset => fetchKnowledge({ q, topic, status: '' }, offset), [q, topic]);

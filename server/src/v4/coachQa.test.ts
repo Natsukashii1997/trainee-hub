@@ -382,11 +382,23 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
     assert.ok(askersOf(onlyHu).includes('林瑶'));
     // 非负责人直接传私密人名也查不出结果
     assert.equal((await req('/qa?asker='+encodeURIComponent('仅负责人私名'),'admin')).total,0);
-    // 精选视图按提问人筛选并只列有精选的提问人
+    // 精选视图按提问人筛选并只列有精选的提问人（未精选与私密的不出现）
     const feat=await req('/coach/featured?askerName='+encodeURIComponent('胡贵兰'),'owner');
     assert.equal(feat.total,1);
     assert.equal(feat.entries[0].question,'如何梳理周目标？');
     assert.ok(askersOf(feat).includes('胡贵兰'));
+    assert.ok(!askersOf(feat).includes('林瑶'));
+    assert.ok(!askersOf(feat).includes('仅负责人私名'));
+    // 已撤回与私密标记不进入任何人的 /qa 提问人名单
+    const hidden=fixture('ask-hidden','p2p','隐蔽问题');
+    hidden.question.askerOpenId='ou_hidden';hidden.question.askerName='私密撤回人';
+    await push({...hidden,private:true});
+    const recalled=fixture('ask-rec','group','撤回问题');
+    recalled.question.askerOpenId='ou_rec';recalled.question.askerName='已撤回人';
+    await push({...recalled,recalled:true});
+    const ownerAfter=await req('/qa','owner');
+    assert.ok(!askersOf(ownerAfter).includes('私密撤回人'));
+    assert.ok(!askersOf(ownerAfter).includes('已撤回人'));
   });
   await t.test('撤销密钥后管理接口和能力查询均关闭',async()=>{
     await pool.query('update agent_key set revoked_at=now() where id=$1',[kid]);

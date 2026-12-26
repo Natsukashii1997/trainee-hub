@@ -25,7 +25,7 @@ export default function Qa() {
   const { canReview } = useV4();
   const [params] = useSearchParams();
   const q = params.get('q') ?? '';
-  const asker = params.get('asker') ?? '';
+  const asker = params.get('asker')?.trim() ?? '';
   if (params.get('view') !== 'featured') return <Library filter={{ view: '', q, asker, channel: '' }} />;
   if (canReview === undefined) return <Ask />;
   if (!canReview) return <Navigate to={{ pathname: FAQ, search: `${new URLSearchParams(addressOf({ q, asker }))}` }} replace />;

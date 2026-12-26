@@ -187,6 +187,7 @@ export function SubAmbient() {
         for (let i = dust.length - 1; i >= 0; i--) {
           const pt = dust[i];
           const age = t - pt.born;
+          if (age < 0) continue;
           if (age >= pt.life) { dust.splice(i, 1); continue; }
           const u = age / pt.life;
           pt.x += pt.vx;

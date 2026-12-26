@@ -134,6 +134,29 @@ describe('FAQ：全部', () => {
     expect(where()).toBe('/v4/knowledge/qa');
   });
 
+  test('精选视图按提问人筛选，且与全部切换时保留提问人条件（#214）', async () => {
+    me = CHEN;
+    entries = [
+      entry({ id: 'q-hu', askerName: '胡贵兰', question: '全部里的胡贵兰' }),
+      entry({ id: 'q-lin', askerName: '林瑶', question: '全部里的林瑶' }),
+    ];
+    records = [
+      record({ id: 'c-hu', askerName: '胡贵兰', question: '精选里的胡贵兰', approvedAt: at }),
+      record({ id: 'c-lin', askerName: '林瑶', question: '精选里的林瑶', approvedAt: at }),
+    ];
+    open('/v4/knowledge/qa?view=featured');
+    const bar = within(await screen.findByRole('group', { name: '提问人' }));
+    expect(await screen.findByText('共 2 条')).toBeTruthy();
+    fireEvent.click(bar.getByRole('button', { name: '胡贵兰' }));
+    expect(await screen.findByText('共 1 条')).toBeTruthy();
+    expect(screen.getByText('精选里的胡贵兰')).toBeTruthy();
+    expect(screen.queryByText('精选里的林瑶')).toBeNull();
+    fireEvent.click(within(screen.getByRole('group', { name: '范围' })).getByRole('button', { name: '全部' }));
+    expect(await screen.findByText('全部里的胡贵兰')).toBeTruthy();
+    expect(screen.queryByText('全部里的林瑶')).toBeNull();
+    expect(where()).toBe('/v4/knowledge/qa?asker=胡贵兰');
+  });
+
   test('没送达的不当正式回答；状态按约定写', async () => {
     entries = (['pending', 'failed', 'uncertain'] as const).map(delivery => entry({ id: delivery, question: `问题 ${delivery}`, answer: `拟稿 ${delivery}`, delivery, answeredAt: null }));
     open('/v4/knowledge/qa');
