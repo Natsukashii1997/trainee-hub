@@ -57,3 +57,9 @@ it('首页以外的节奏：时长只用五档，曲线只用一条，成套的�
   }
   expect(odd).toEqual([]);
 });
+
+it('残影在 z-index: -1，放残影的容器都要自成一层，不然被压在底色下面看不见', () => {
+  for (const host of ['.v4-grid', '.v4-qa', '.v4-captures', '.v4-batch-bookmarks', '.v4-section:has(> .v4-tags)']) {
+    expect(pages.split('\n').some(l => l.includes(host) && l.includes('isolation: isolate')), host).toBe(true);
+  }
+});

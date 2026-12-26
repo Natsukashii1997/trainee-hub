@@ -112,6 +112,8 @@ p.v4-state[role="status"] { animation: v4-appear 240ms ease 260ms both; }
 [data-stale]:not(.v4-wall) { opacity: 0.45; transition: opacity 180ms ease 120ms; }
 /* 分享页的卡片墙不在内，它的入场不改 */
 :is(.v4-grid, .v4-qa, .v4-captures, .v4-batch-bookmarks) { position: relative; isolation: isolate; }
+/* 表格的残影挂在外面的区块里，区块自己是白底：不隔开，残影会被压在白底下面 */
+.v4-section:has(> .v4-tags) { isolation: isolate; }
 .v4-ghosts { position: absolute !important; inset: 0; z-index: -1 !important; display: block !important; margin: 0; padding: 0 !important; border: 0 !important; pointer-events: none; background: none !important; }
 /* 小菜单、小弹层（motion.tsx 的 Pop）：从按钮那一角长出来，收起时淡回去 */
 .v4-pop { --from: -6px; transform-origin: right top; animation: v4-pop-in 180ms var(--v4-ease); }
