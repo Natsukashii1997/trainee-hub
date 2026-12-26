@@ -2,7 +2,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, test } from 'vitest';
-import { Markdown } from './Markdown';
+import { extractHeadings, Markdown } from './Markdown';
 
 afterEach(cleanup);
 const draw = (text: string) => render(<MemoryRouter><Markdown text={text} /></MemoryRouter>).container.querySelector('.v4-md')!;
@@ -194,4 +194,16 @@ describe('外来内容一律当数据（issue #188）', () => {
     expect([draw(text).querySelector('a'), draw(text).textContent]).toEqual([null, text]);
     expect(draw('见https://example.com/a的说明').querySelector('a')!.getAttribute('href')).toBe('https://example.com/a');
   });
+});
+
+test('目录提取：跳过代码块里的 #，剥掉行内标记，并与锚点 id 一一对应', () => {
+  const md = '## **第一步** `目标`\n正文\n```\n## 不是标题\n```\n### 见 [[复盘]] 细则\n## 收尾';
+  const toc = extractHeadings(md, 'kb');
+  expect(toc).toEqual([
+    { id: 'kb-0', level: 2, text: '第一步 目标' },
+    { id: 'kb-1', level: 3, text: '见 复盘 细则' },
+    { id: 'kb-2', level: 2, text: '收尾' },
+  ]);
+  const { container } = render(<MemoryRouter><Markdown text={md} anchorPrefix="kb" /></MemoryRouter>);
+  expect([...container.querySelectorAll('h2, h3')].map(h => h.id)).toEqual(['kb-0', 'kb-1', 'kb-2']);
 });

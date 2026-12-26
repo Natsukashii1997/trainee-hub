@@ -33,17 +33,24 @@ const percent = (part: number, all: number) => (all ? `${Math.round((part / all)
 
 function Usage() {
   const load = useLoad(fetchUsage, []);
+  const cell = (n: number) => <td className={n === 0 ? 'is-zero' : undefined}>{n}</td>;
   return (
     <section className="v4-section" aria-label="使用数据">
       <h2 className="v4-h2">使用数据</h2>
       <Loaded load={load}>
         {({ members, weeks }) => (
-          <table className="v4-table">
+          <table className="v4-table v4-usage-table">
             <thead><tr><th>周一日期</th><th>打开人数（共 {members} 人）</th><th>取用次数</th><th>帮到我了</th><th>新上架</th><th>上架人数</th><th>问答没用占比</th></tr></thead>
             <tbody>
-              {weeks.map(w => (
-                <tr key={w.week}>
-                  <td>{fmtDate(w.week)}</td><td>{w.opened}（{percent(w.opened, members)}）</td><td>{w.uses}</td><td>{w.helps}</td><td>{w.published}</td><td>{w.publishers}</td><td>{percent(w.useless, w.asked)}</td>
+              {weeks.map((w, i) => (
+                <tr key={w.week} className={i === 0 ? 'is-latest' : undefined}>
+                  <td className="v4-usage-date">{fmtDate(w.week)}</td>
+                  <td className={w.opened === 0 ? 'is-zero' : undefined}>{w.opened}（{percent(w.opened, members)}）</td>
+                  {cell(w.uses)}
+                  {cell(w.helps)}
+                  {cell(w.published)}
+                  {cell(w.publishers)}
+                  <td className={!w.asked ? 'is-zero' : undefined}>{percent(w.useless, w.asked)}</td>
                 </tr>
               ))}
             </tbody>

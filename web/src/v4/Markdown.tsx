@@ -118,9 +118,43 @@ function Table({ lines, links }: { lines: string[]; links: Record<string, string
   );
 }
 
-export function Markdown({ text, links = {} }: { text: string; links?: Record<string, string> }) {
+export interface HeadingItem { id: string; level: 2 | 3; text: string }
+
+/** 去掉行内 Markdown 标记，给目录显示纯文字 */
+const plainHeading = (raw: string) => raw
+  .replace(/`+([^`]+)`+/g, '$1')
+  .replace(/\*\*([^*]+)\*\*/g, '$1')
+  .replace(/\[\[([^[\]]+)\]\]/g, '$1')
+  .replace(/!?\[([^[\]]*)\]\([^)]+\)/g, '$1')
+  .trim();
+
+/** 抽出正文里的二级、三级标题，顺序和 Markdown 渲染出来的锚点一致 */
+export function extractHeadings(text: string, prefix = 'kb'): HeadingItem[] {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const items: HeadingItem[] = [];
+  for (let i = 0; i < lines.length;) {
+    const fence = lines[i].match(FENCE);
+    if (fence) {
+      const close = new RegExp(`^\\s*\`{${fence[1].length},}\\s*$`);
+      i++;
+      while (i < lines.length && !close.test(lines[i])) i++;
+      i++;
+      continue;
+    }
+    const m = lines[i].match(HEADING);
+    if (m) {
+      const label = plainHeading(m[2]);
+      if (label) items.push({ id: `${prefix}-${items.length}`, level: m[1].length <= 2 ? 2 : 3, text: label });
+    }
+    i++;
+  }
+  return items;
+}
+
+export function Markdown({ text, links = {}, anchorPrefix }: { text: string; links?: Record<string, string>; anchorPrefix?: string }) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const out: ReactNode[] = [];
+  let headingNo = 0;
   /** 从第 i 行起连续符合的行 */
   const run = (from: number, ok: (l: string) => boolean) => { let to = from; while (to < lines.length && ok(lines[to])) to++; return to; };
   for (let i = 0; i < lines.length;) {
@@ -142,7 +176,8 @@ export function Markdown({ text, links = {} }: { text: string; links?: Record<st
       i = end;
     } else if (heading) {
       // 页面标题已经是一级，正文里最高只到二级
-      out.push(heading[1].length <= 2 ? <h2 key={i}>{inline(heading[2], links)}</h2> : <h3 key={i}>{inline(heading[2], links)}</h3>);
+      const id = anchorPrefix && plainHeading(heading[2]) ? `${anchorPrefix}-${headingNo++}` : undefined;
+      out.push(heading[1].length <= 2 ? <h2 key={i} id={id}>{inline(heading[2], links)}</h2> : <h3 key={i} id={id}>{inline(heading[2], links)}</h3>);
       i++;
     } else if (LINE.test(line)) {
       out.push(<hr key={i} />);

@@ -24,7 +24,10 @@ export function PageHead({ title, back, beside, actions, sub, line }: {
 
 /** 通栏的浅雾色内容带，白卡片放在上面。panels：里面每个 v4-section 各成一张白卡片 */
 export const Band = ({ children, panels }: { children: ReactNode; panels?: boolean }) => (
-  <div className={`v4-band v4-band-list${panels ? ' v4-panels' : ''}`}>{children}</div>
+  <div className={`v4-band v4-band-list${panels ? ' v4-panels' : ''}`}>
+    <div className="v4-mist-aurora" aria-hidden="true" />
+    {children}
+  </div>
 );
 
 /** 返回上一层：圆按钮挂在标题左边的页边上，不占标题的位置，二级页和一级页的标题才能对齐 */

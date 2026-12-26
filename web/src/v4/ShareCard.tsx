@@ -4,6 +4,7 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type Paint, recordGithub, type ResourceSummary, type ResourceType, setFavorite, sizeText, takeResource, TYPE_TEXT } from './api';
+import { burstPixels } from './ambient';
 import { coverText, EXCERPT, parseGithubUrl, promptStyleOf } from './cover';
 import { isFresh, seenFresh } from './fresh';
 import { Bookmark } from './motion';
@@ -92,12 +93,14 @@ export default function ShareCard({ resource: r, paint, onFavorite, onOpen }: {
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   // 服务端记下了才翻数字；GitHub 的由链接自己打开新标签页，这里只记一次
-  const onTake = () => {
+  const onTake = (e: MouseEvent<HTMLElement>) => {
+    const btn = e.currentTarget;
     void takeAct(async () => {
       const msg = gh ? void await recordGithub(r.id) : await takeResource(r);
       setCount(c => c + 1);
       setRollKey(k => k + 1);
       setDone(true);
+      burstPixels(btn);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setDone(false), 1150);
       return msg;

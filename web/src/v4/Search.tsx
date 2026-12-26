@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { searchAll } from './api';
 import { KnowledgeGrid } from './Knowledge';
 import { SwapGrid } from './motion';
-import { Loaded, ResourceCard } from './parts';
+import { Empty, Loaded, ResourceCard } from './parts';
 import { QaList } from './Qa';
 import { useReading, useWake } from './qaPages';
 import { useLoad, useV4 } from './session';
@@ -29,20 +29,31 @@ export default function Search() {
         </>}
       />
       <Band>
-        {q && (
+        {!q ? (
+          <Empty>输入关键词后按回车，一次搜遍知识库、FAQ 和工具。</Empty>
+        ) : (
           <Loaded load={load}>
             {({ knowledge, knowledgeTotal, tools, toolTotal, qa, qaTotal }) => (
               <div aria-busy={load.loading} data-stale={load.stale || undefined}>
-                <section className="v4-section" aria-label="知识库">
-                  <div className="v4-section-head"><h2 className="v4-h2">知识库</h2>{more('/v4/knowledge', knowledge.length, knowledgeTotal)}</div>
+                <section className="v4-section v4-search-group" aria-label="知识库">
+                  <div className="v4-section-head">
+                    <div className="v4-section-title-group"><h2 className="v4-h2">知识库</h2><span className="v4-count">{knowledgeTotal} 页</span></div>
+                    {more('/v4/knowledge', knowledge.length, knowledgeTotal)}
+                  </div>
                   {knowledge.length ? <KnowledgeGrid cards={knowledge} /> : <p className="v4-hint">没有相关的页面。</p>}
                 </section>
-                <section className="v4-section" aria-label="FAQ">
-                  <div className="v4-section-head"><h2 className="v4-h2">FAQ</h2>{more('/v4/knowledge/qa', qa.length, qaTotal)}</div>
+                <section className="v4-section v4-search-group" aria-label="FAQ">
+                  <div className="v4-section-head">
+                    <div className="v4-section-title-group"><h2 className="v4-h2">FAQ</h2><span className="v4-count">{qaTotal} 条</span></div>
+                    {more('/v4/knowledge/qa', qa.length, qaTotal)}
+                  </div>
                   {qa.length ? <QaList entries={qa} open={open} onToggle={toggle} /> : <p className="v4-hint">没有相关的问答。</p>}
                 </section>
-                <section className="v4-section" aria-label="工具">
-                  <div className="v4-section-head"><h2 className="v4-h2">工具</h2>{more('/v4/share', tools.length, toolTotal)}</div>
+                <section className="v4-section v4-search-group" aria-label="工具">
+                  <div className="v4-section-head">
+                    <div className="v4-section-title-group"><h2 className="v4-h2">工具</h2><span className="v4-count">{toolTotal} 个</span></div>
+                    {more('/v4/share', tools.length, toolTotal)}
+                  </div>
                   {tools.length ? (
                     <SwapGrid>
                       {tools.map(r => (

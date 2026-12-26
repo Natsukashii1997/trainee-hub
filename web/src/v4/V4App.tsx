@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PageFrame } from '../components/Layout';
+import { RouteTide, SubAmbient, useMicroCraft } from './ambient';
 import Admin from './Admin';
 import { FEISHU_LOGIN_URL, fetchLoginOptions, type LoginOptions } from './api';
 import Detail from './Detail';
@@ -24,9 +25,15 @@ import { TopNav } from './TopNav';
 import './v4.css';
 import './pages.css';
 
+function Effects() {
+  useMicroCraft();
+  return <RouteTide />;
+}
+
 export default function V4App() {
   return (
     <V4Provider>
+      <Effects />
       <Routes>
         <Route index element={<PageFrame><Home /></PageFrame>} />
         <Route element={<Gate />}>
@@ -95,6 +102,7 @@ function Gate() {
   }
   return (
     <div className="v4-root v4-page">
+      <SubAmbient />
       <TopNav account={status === 'in' ? <Account /> : undefined} />
       <main className="v4-main">
         {status === 'loading' && <p className="v4-state" role="status"><Loading /></p>}

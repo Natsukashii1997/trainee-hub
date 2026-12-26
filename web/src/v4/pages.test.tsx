@@ -103,6 +103,7 @@ test('知识页面：标题、摘要、主题、最近变化、正文、来源�
   expect(screen.getByText('方法 · 2026.12.20 周日 更新')).toBeTruthy();
   expect(within(screen.getByRole('region', { name: '最近变化' })).getByText(/示例改成一个/)).toBeTruthy();
   expect(screen.getByRole('heading', { level: 2, name: '怎么做' })).toBeTruthy();
+  expect(within(screen.getByRole('navigation', { name: '目录' })).getByRole('link', { name: '怎么做' }).getAttribute('href')).toBe('#kb-0');
   expect(within(screen.getByRole('region', { name: '来源' })).getByRole('link', { name: '原文档' }).getAttribute('href')).toBe('https://example.com/doc');
   expect(screen.getByRole('link', { name: /知识库/ }).getAttribute('href')).toBe('/v4/knowledge');
   expect(screen.queryByRole('link', { name: '编辑' })).toBeNull();
