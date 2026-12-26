@@ -1,53 +1,130 @@
-// v4 问答记录（PRD v4.0 第 5.3 节）：大家在飞书里问过、机器人答过的问题，能搜、能只看没用和没答上来的；管理者写处理结果。
-// 能看到哪些由后端按身份定，这里收到什么显示什么（issue #188）。
-import { useEffect, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+// v4 FAQ（PRD v4.0 第 5.3 节）：「全部」是所有问答；「精选」是带教负责人在飞书点过认可的回答，只有他本人能看，其他人没有这个切换。
+// 能看到哪些由后端按身份定，这里收到什么显示什么（issue #188、#198）。
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchQa, type QaEntry, resolveQa } from './api';
+import { type OpenTrail, type TrailFrom, type TrailKind, TrailLinks } from './coachParts';
+import { FeaturedList } from './Featured';
 import { Empty, Loaded, More } from './parts';
 import { useQaPages, useReading, useWake } from './qaPages';
 import { Answer, askerOf, CHANNEL_TEXT, DELIVERY_TEXT, joined, missingOf, QaRow, timeOf } from './qaParts';
-import { useAct, useV4 } from './session';
+import { useAct, useLoad, useV4 } from './session';
 import { Band, PageHead, SearchBox, Segmented } from './shell';
+import { Trail } from './Trail';
 
-const FILTERS = [['', '全部'], ['useless', '答得没用'], ['unanswered', '没答上来']] as const;
+const FAQ = '/v4/knowledge/qa';
+const VIEWS = [['', '全部'], ['featured', '精选']] as const;
+type View = (typeof VIEWS)[number][0];
+/** channel 只在精选里用 */
+interface Filter { view: View; q: string; channel: string }
+const addressOf = (f: Partial<Filter>) => Object.fromEntries(Object.entries(f).filter(([, v]) => v));
 
+/** 能不能看精选只认问答接口给的结果：不知道就先问，没有明确说能看就回到全部，不去取 */
 export default function Qa() {
-  const { canReview, learnReview, placeOf } = useV4();
-  const [params, setParams] = useSearchParams();
+  const { canReview } = useV4();
+  const [params] = useSearchParams();
   const q = params.get('q') ?? '';
-  const filter = params.get('filter') ?? '';
-  const place = placeOf(useLocation().key);
-  const load = useQaPages((offset, signal) => fetchQa(q, filter, offset, signal), JSON.stringify([q, filter]), { pages: place.pages });
+  if (params.get('view') !== 'featured') return <Library filter={{ view: '', q, channel: '' }} />;
+  if (canReview === undefined) return <Ask />;
+  if (!canReview) return <Navigate to={{ pathname: FAQ, search: `${new URLSearchParams(addressOf({ q }))}` }} replace />;
+  return <Library filter={{ view: 'featured', q, channel: ['p2p', 'group'].find(c => c === params.get('channel')) ?? '' }} />;
+}
+
+/** 直接打开精选、还不知道有没有权限：先问一次问答接口 */
+function Ask() {
+  const { askReview } = useV4();
+  return <Loaded load={useLoad(askReview, [])}>{() => null}</Loaded>;
+}
+
+/** 原来单独一页的精选问答，旧地址转过来 */
+export function OldFeatured() {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams(params);
+  if (next.get('view') === 'records') next.delete('view');
+  else next.set('view', 'featured');
+  return <Navigate to={{ pathname: FAQ, search: `${next}` }} replace />;
+}
+
+/** 时间线从哪条记录点开的。放在浏览记录里，按后退能关；只放记录编号，不放是谁 */
+interface Spot { base?: string; trail?: { kind: TrailKind; id: string }[] }
+
+function Library({ filter }: { filter: Filter }) {
+  const { canReview } = useV4();
+  const { view, q, channel } = filter;
+  const [, setParams] = useSearchParams();
+  const { key, search, state } = useLocation();
+  const navigate = useNavigate();
+  const go = (next: Partial<Filter>) => setParams(addressOf({ ...filter, ...next }));
+
+  const spot = (state ?? {}) as Spot;
+  const base = spot.base ?? key;
+  /** 点开过时间线的记录，只在内存里；刷新后没有了，时间线也就不再打开 */
+  const known = useRef(new Map<string, TrailFrom>());
+  const trail = canReview ? (spot.trail ?? []).filter(t => known.current.has(t.id)) : [];
+  /** 从哪个按钮点开的，关掉后焦点还给它 */
+  const from = useRef<(HTMLElement | null)[]>([]);
+  const openTrail: OpenTrail = (kind, r) => {
+    known.current.set(r.id, r);
+    from.current = [...from.current.slice(0, trail.length), document.activeElement as HTMLElement | null];
+    navigate({ search }, { state: { base, trail: [...trail, { kind, id: r.id }] } satisfies Spot });
+  };
+  useEffect(() => {
+    const [back] = from.current.splice(trail.length);
+    back?.focus({ preventScroll: true });
+  }, [trail.length]);
+
+  const head: QaHead = ({ total, tools, pick, searches }) => (
+    <PageHead
+      title="FAQ"
+      beside={canReview && <Segmented label="范围" options={VIEWS} value={view} onChange={v => go({ view: v, channel: '' })} />}
+      actions={<>{tools}<SearchBox label={searches} placeholder={searches} value={q} onSearch={v => go({ q: v })} /></>}
+      sub={<>{pick ?? <span />}{total !== null && <p className="v4-count">共 {total} 条</p>}</>}
+    />
+  );
+  return (
+    <>
+      <div inert={trail.length > 0}>
+        {view
+          ? <FeaturedList q={q} channel={channel} base={base} head={head} onTrail={openTrail} onChannel={c => go({ channel: c })} onClear={() => go({ q: '', channel: '' })} />
+          : <AllList q={q} base={base} head={head} onTrail={canReview ? openTrail : undefined} onClear={() => go({ q: '' })} />}
+      </div>
+      {trail.length > 0 && <div className="v4-trail-veil" onClick={() => navigate(-trail.length)} aria-hidden="true" />}
+      {trail.map((t, i) => (
+        <Trail
+          key={`${i} ${t.kind} ${t.id}`} kind={t.kind} from={known.current.get(t.id)!} covered={i < trail.length - 1}
+          onOpen={openTrail} onBack={i > 0 ? () => navigate(-1) : undefined} onClose={() => navigate(-trail.length)}
+        />
+      ))}
+    </>
+  );
+}
+
+/** 两个切换共用的页头。tools 放在搜索框左边，pick 放在第二行最左，searches 是搜索框里的字 */
+export type QaHead = (p: { total: number | null; searches: string; tools?: ReactNode; pick?: ReactNode }) => ReactNode;
+
+function AllList({ q, base, head, onTrail, onClear }: { q: string; base: string; head: QaHead; onTrail?: OpenTrail; onClear: () => void }) {
+  const { learnReview, placeOf } = useV4();
+  const place = placeOf(base);
+  const load = useQaPages((offset, signal) => fetchQa(q, offset, signal), q, { pages: place.pages });
   const { open, toggle } = useReading(place, load.ready);
   const { data, ready, pages } = load;
   useEffect(() => { if (ready) place.pages = pages; }, [place, ready, pages]);
-  useEffect(() => { if (data) learnReview(data.canReviewCoach); }, [data, learnReview]);
+  // 赶在画出来之前记下，切换和时间线入口跟列表一起出现，不晚一下
+  useLayoutEffect(() => { if (data) learnReview(data.canReviewCoach); }, [data, learnReview]);
   useWake(() => void load.refresh());
-  const go = (next: { q: string; filter: string }) => setParams({ ...(next.q && { q: next.q }), ...(next.filter && { filter: next.filter }) });
 
   return (
     <>
-      <PageHead
-        title="问答记录"
-        beside={<Segmented label="筛选" options={FILTERS} value={FILTERS.find(([v]) => v === filter)?.[0] ?? ''} onChange={v => go({ q, filter: v })} />}
-        actions={<>
-          {canReview && <Link className="v4-btn-s" to="/v4/knowledge/featured">精选问答</Link>}
-          <SearchBox label="搜索问题和答案" placeholder="搜索问题和答案" value={q} onSearch={v => go({ q: v, filter })} />
-        </>}
-        sub={<>
-          <p className="v4-hint">管培生的群聊和私聊问答会实名收录，登录成员可查。</p>
-          {data && <p className="v4-count">共 {data.total} 条</p>}
-        </>}
-      />
+      {head({ total: data?.total ?? null, searches: '搜索问题和答案' })}
       <Band>
         <Loaded load={load}>
           {({ rows, total }) => rows.length === 0
-            ? q || filter
-              ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => setParams({})}>清空条件</button>}>没有符合条件的问答。</Empty>
-              : <Empty>还没有问答记录。Agent 在飞书里答过的问题会出现在这里。</Empty>
+            ? q
+              ? <Empty action={<button type="button" className="v4-btn-s" onClick={onClear}>清空条件</button>}>没有符合条件的问答。</Empty>
+              : <Empty>还没有问答。</Empty>
             : (
               <div aria-busy={load.loading}>
-                <QaList entries={rows} open={open} onToggle={toggle} onChange={e => load.setRow(e.id, e)} />
+                <QaList entries={rows} open={open} onToggle={toggle} onChange={e => load.setRow(e.id, { ...rows.find(r => r.id === e.id), ...e })} onTrail={onTrail} />
                 <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
               </div>
             )}
@@ -57,13 +134,16 @@ export default function Qa() {
   );
 }
 
-export function QaList({ entries, open, onToggle, onChange }: { entries: QaEntry[]; open: ReadonlySet<string>; onToggle: (id: string) => void; onChange?: (e: QaEntry) => void }) {
+export function QaList({ entries, open, onToggle, onChange, onTrail }: {
+  entries: QaEntry[]; open: ReadonlySet<string>; onToggle: (id: string) => void; onChange?: (e: QaEntry) => void; onTrail?: OpenTrail;
+}) {
   const { me } = useV4();
   return (
     <ul className="v4-qa">
       {entries.map(e => (
         <QaRow
           key={e.id} question={e.question} open={open.has(e.id)} onToggle={() => onToggle(e.id)}
+          side={onTrail && (e.askerId || e.threadId) && <TrailLinks record={{ askerId: '', threadId: '', askerName: '', ...e }} onTrail={onTrail} />}
           // 飞书收录的只知道原话是谁说的、谁确认的，都不是提问人
           meta={joined([askerOf(e.askerName), timeOf(e.askedAt), e.channel && CHANNEL_TEXT[e.channel], e.collected && `飞书收录：${e.collected.author}说的，${e.collected.by}确认`])}
           badges={<>

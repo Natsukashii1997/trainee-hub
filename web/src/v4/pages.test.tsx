@@ -1,4 +1,4 @@
-// 详情、知识页面、问答记录、搜索四页现在的行为：显示什么、谁能看到什么、条件怎么进地址和请求
+// 详情、知识页面、FAQ、搜索四页现在的行为：显示什么、谁能看到什么、条件怎么进地址和请求
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -118,24 +118,21 @@ test('知识页面：管理者能编辑、能看历史版本；并走的页面�
   expect(screen.getByRole('button', { name: '历史版本' })).toBeTruthy();
 });
 
-test('问答记录：搜索和筛选都进地址和请求，互相保留；显示条数', async () => {
+test('FAQ：搜索进地址和请求；显示条数', async () => {
   replies = { '/qa': { entries: [entry()], total: 7 } };
   open('/v4/knowledge/qa');
   expect(await screen.findByText('怎么写目标')).toBeTruthy();
   expect(screen.getByText('共 7 条')).toBeTruthy();
   search('搜索问题和答案', ' 目标 ');
   await waitFor(() => expect(calls.at(-1)).toBe('/qa?q=目标'));
-  fireEvent.click(screen.getByRole('button', { name: '没答上来' }));
-  await waitFor(() => expect(calls.at(-1)).toBe('/qa?q=目标&filter=unanswered'));
-  expect(where()).toBe('/v4/knowledge/qa?q=目标&filter=unanswered');
-  expect(screen.getByRole('button', { name: '没答上来' }).getAttribute('aria-pressed')).toBe('true');
+  expect(where()).toBe('/v4/knowledge/qa?q=目标');
 });
 
-test('问答记录：没有结果能清空条件；一条都没有时说清楚', async () => {
+test('FAQ：没有结果能清空条件；一条都没有时说清楚', async () => {
   replies = { '/qa': { entries: [], total: 0 } };
   open('/v4/knowledge/qa?q=没有的词');
   fireEvent.click(await screen.findByRole('button', { name: '清空条件' }));
-  expect(await screen.findByText(/^还没有问答记录/)).toBeTruthy();
+  expect(await screen.findByText('还没有问答。')).toBeTruthy();
   expect(where()).toBe('/v4/knowledge/qa');
 });
 
@@ -150,7 +147,7 @@ test('搜索：没有词不请求；搜了分三组显示，超出的能看全�
   expect(where()).toBe('/v4/search?q=目标');
   expect(within(knowledge).getByRole('link', { name: '先写目标' }).getAttribute('href')).toBe('/v4/knowledge/p1');
   expect(decodeURIComponent(within(knowledge).getByRole('link', { name: '看全部 9 条' }).getAttribute('href')!)).toBe('/v4/knowledge?q=目标');
-  expect(within(screen.getByRole('region', { name: '历史问答' })).getByText('怎么写目标')).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'FAQ' })).getByText('怎么写目标')).toBeTruthy();
   const tools = screen.getByRole('region', { name: '工具' });
   expect(within(tools).getByRole('link', { name: '周报助手' }).getAttribute('href')).toBe('/v4/share/r1');
   expect(within(tools).queryByRole('link', { name: /看全部/ })).toBeNull();

@@ -98,9 +98,10 @@ describe('v4 首页', () => {
     expect(tab()).toBe('知识');
     expect([found, know].map(x => x.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
     expect(tab()).toMatch(/^知识库/);
+    expect(nav.getAllByRole('menuitem').map(x => x.querySelector('.v4-menu-title')!.textContent)).toEqual(['知识库', 'FAQ']); // 只有两项（#198）
     expect(tab(true)).toBe('知识');
     expect(tab(true)).toBeNull();
-    act(() => nav.getByRole('menuitem', { name: /问答记录/ }).focus());
+    act(() => nav.getByRole('menuitem', { name: /^FAQ/ }).focus());
     expect(tab()).toBeNull(); // 最后一条后面就是右上角
     act(() => nav.getByRole('link', { name: '分享' }).focus());
     expect(tab()).toBeNull();

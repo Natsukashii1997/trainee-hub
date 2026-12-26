@@ -849,8 +849,8 @@ function PackagePicker({ file, onPick, onRead }: { file: File | null; onPick: (f
           <ul>{found.files.map(f => <li key={f}>{f}</li>)}</ul>
         </details>
       )}
-      {needs.length > 0 && <p className="v4-hint">脚本里用到：{needs.join('、')}。使用说明里最好写一句要先装好。</p>}
-      {found && onRead && found.description.length > 300 && <p className="v4-hint">介绍超过 300 字，只填了前面一段，记得改短。</p>}
+      {needs.length > 0 && <p className="v4-hint">脚本里用到：{needs.join('、')}</p>}
+      {found && onRead && found.description.length > 300 && <p className="v4-hint">介绍超过 300 字，只填了前面一段。</p>}
     </div>
   );
 }

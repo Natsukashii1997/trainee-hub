@@ -1,4 +1,4 @@
-// v4 知识库列表：平台自己存的 Wiki 页面，按主题看，标题、摘要、正文都能搜。管理者另有草稿和「更新记录」。
+// v4 知识库列表：平台自己存的 Wiki 页面，按主题看，标题、摘要、正文都能搜。管理者另有「更新记录」，草稿也在那里。
 import { Link, useSearchParams } from 'react-router-dom';
 import { fmtFull } from '../lib/time';
 import { fetchKnowledge, fetchTopics, type KnowledgeCard } from './api';
@@ -6,37 +6,37 @@ import { Empty, Loaded, More } from './parts';
 import { useLoad, usePages, useV4 } from './session';
 import { Band, PageHead, SearchBox, Segmented } from './shell';
 
-const STATES = [['', '已发布'], ['draft', '草稿']] as const;
-type Filter = { q: string; topic: string; status: string };
+/** 「WIKI」只放 Wiki 页面，「全部」放所有知识。现在的知识都是 Wiki 页面，两边内容一样；以后有了别的知识再分开（常浩 2026-12-26，#198） */
+const VIEWS = [['', '全部'], ['wiki', 'WIKI']] as const;
+type Filter = { q: string; topic: string; view: string };
 
 export default function Knowledge() {
   const { me } = useV4();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const topic = params.get('topic') ?? '';
-  const status = me?.isAdmin && params.get('status') === 'draft' ? 'draft' : '';
+  const view = params.get('view') === 'wiki' ? 'wiki' : '';
   const topics = useLoad(fetchTopics, []);
-  const load = usePages(offset => fetchKnowledge({ q, topic, status }, offset), [q, topic, status]);
-  const go = (next: Partial<Filter>) => setParams(Object.fromEntries(Object.entries({ q, topic, status, ...next }).filter(([, v]) => v)));
+  const load = usePages(offset => fetchKnowledge({ q, topic, status: '' }, offset), [q, topic]);
+  const go = (next: Partial<Filter>) => setParams(Object.fromEntries(Object.entries({ q, topic, view, ...next }).filter(([, v]) => v)));
 
   return (
     <>
       <PageHead
         title="知识库"
-        beside={me?.isAdmin && <Segmented label="状态" options={STATES} value={status} onChange={v => go({ status: v, topic: '' })} />}
+        beside={<Segmented label="范围" options={VIEWS} value={view} onChange={v => go({ view: v })} />}
         actions={<>
           {me?.isAdmin && <Link className="v4-btn-s" to="/v4/knowledge/updates">更新记录</Link>}
           <SearchBox label="搜索知识库" placeholder="搜索标题和正文" value={q} onSearch={v => go({ q: v })} />
         </>}
         sub={<>
-          {status ? <p className="v4-hint">草稿只有管理者看得到。</p>
-            : topics.error ? <button type="button" className="v4-link" onClick={() => void topics.reload()}>主题没取到，重试</button>
-              : topics.data?.length ? (
-                <select className="v4-pick" aria-label="主题" value={topic} onChange={e => go({ topic: e.target.value })}>
-                  <option value="">全部主题</option>
-                  {topics.data.map(t => <option key={t.name} value={t.name}>{t.name}（{t.count}）</option>)}
-                </select>
-              ) : <span />}
+          {topics.error ? <button type="button" className="v4-link" onClick={() => void topics.reload()}>主题没取到，重试</button>
+            : topics.data?.length ? (
+              <select className="v4-pick" aria-label="主题" value={topic} onChange={e => go({ topic: e.target.value })}>
+                <option value="">全部主题</option>
+                {topics.data.map(t => <option key={t.name} value={t.name}>{t.name}（{t.count}）</option>)}
+              </select>
+            ) : <span />}
           {load.data && <p className="v4-count">共 {load.data.total} 页</p>}
         </>}
       />
@@ -44,8 +44,8 @@ export default function Knowledge() {
         <Loaded load={load}>
           {({ rows, total }) => rows.length === 0
             ? q || topic
-              ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => setParams(status ? { status } : {})}>清空条件</button>}>没有符合条件的页面。</Empty>
-              : <Empty>{status ? '没有草稿。' : '知识库里还没有页面。'}</Empty>
+              ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => go({ q: '', topic: '' })}>清空条件</button>}>没有符合条件的页面。</Empty>
+              : <Empty>知识库里还没有页面。</Empty>
             : (
               <div aria-busy={load.loading}>
                 <KnowledgeGrid cards={rows} />

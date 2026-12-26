@@ -485,11 +485,10 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 .v4-qa-src ul { padding-left: 18px; list-style: disc; font-size: 13.5px; line-height: 24px; }
 .v4-qa-src li::marker { color: var(--v4-faint); }
 /* 行右边的入口：和第二行小字对齐，平时灰，悬停才变蓝 */
-.v4-qa > .has-side .v4-qa-head, .v4-qa-gone { padding-right: 190px; }
+.v4-qa > .has-side .v4-qa-head { padding-right: 190px; }
 .v4-qa-side { position: absolute; right: 0; top: 17px; display: flex; gap: 16px; font-size: 13px; line-height: 24px; }
 :is(.v4-qa-side, .v4-trail-meta) .v4-link { color: var(--v4-muted); white-space: nowrap; }
 :is(.v4-qa-side, .v4-trail-meta) .v4-link:hover { color: var(--v4-blue); }
-.v4-qa .v4-qa-gone { padding-left: 22px; color: var(--v4-muted); }
 
 /* 追问时间线：从右边盖上来的一块，列表留在下面不动（issue #188） */
 html:has(.v4-trail) { overflow: hidden; }
@@ -946,7 +945,6 @@ html:has(.v4-dm-backdrop) { overflow: hidden; }
 .v4-dm-pkg-mini { margin-top: auto; padding: 10px 12px; border-radius: 11px; background: rgb(255 255 255 / 0.84); border: 1px solid var(--v4-hair); font-family: var(--v4-mono); font-size: 12px; color: var(--v4-muted); }
 .v4-dm-demo-empty { margin: auto 0; padding: 26px 18px; border-radius: 14px; background: rgb(255 255 255 / 0.72); border: 1px dashed var(--v4-line); text-align: center; display: flex; flex-direction: column; gap: 6px; }
 .v4-dm-demo-empty p { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--v4-muted); }
-.v4-dm-demo-empty span { font-size: 12px; color: var(--v4-faint); }
 
 .v4-dm-foot { flex: none; height: 60px; padding: 0 22px 0 26px; border-top: 1px solid var(--v4-hair); background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .v4-dm-foot-left { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }

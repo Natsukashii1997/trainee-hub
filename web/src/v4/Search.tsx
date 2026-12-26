@@ -36,8 +36,8 @@ export default function Search() {
                   <div className="v4-section-head"><h2 className="v4-h2">知识库</h2>{more('/v4/knowledge', knowledge.length, knowledgeTotal)}</div>
                   {knowledge.length ? <KnowledgeGrid cards={knowledge} /> : <p className="v4-hint">没有相关的页面。</p>}
                 </section>
-                <section className="v4-section" aria-label="历史问答">
-                  <div className="v4-section-head"><h2 className="v4-h2">历史问答</h2>{more('/v4/knowledge/qa', qa.length, qaTotal)}</div>
+                <section className="v4-section" aria-label="FAQ">
+                  <div className="v4-section-head"><h2 className="v4-h2">FAQ</h2>{more('/v4/knowledge/qa', qa.length, qaTotal)}</div>
                   {qa.length ? <QaList entries={qa} open={open} onToggle={toggle} /> : <p className="v4-hint">没有相关的问答。</p>}
                 </section>
                 <section className="v4-section" aria-label="工具">

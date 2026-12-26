@@ -112,7 +112,13 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
     assert.equal(list.entries[0].askerId,row.askerId);
     assert.equal(list.entries[0].threadId,row.threadId);
     assert.doesNotMatch(JSON.stringify(row),/ou_asker|oc_chat|om_part|om_q/);
-    assert.doesNotMatch(JSON.stringify(await req('/qa','owner')),/askerId|threadId/);
+    // 追问时间线用的两个编号只给负责人本人的问答列表，别的人、别的接口都不带（issue #198）
+    const mine=(await req('/qa','owner')).entries[0];
+    assert.deepEqual([mine.askerId,mine.threadId],[row.askerId,row.threadId]);
+    assert.doesNotMatch(JSON.stringify(mine),/ou_asker|oc_chat|om_part|om_q|approvedAt|reactions/);
+    for(const who of ['reader','admin'])assert.doesNotMatch(JSON.stringify(await req('/qa',who)),/askerId|threadId/);
+    assert.doesNotMatch(JSON.stringify(await req('/search?q=卡点','owner')),/askerId|threadId/);
+    assert.doesNotMatch(JSON.stringify(await req('/agent/search?q=卡点')),/askerId|threadId/);
     assert.doesNotMatch(JSON.stringify(await req('/search?q=卡点','reader')),/askerId|threadId/);
     await req('/agent/qa/feedback','bot',{externalId:'coach-v1-'+sha256hex(b.question.messageId),feedback:'useless'});
     assert.equal((await owner()).total,1);

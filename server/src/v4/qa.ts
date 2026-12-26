@@ -133,26 +133,29 @@ type QaRow = {
   id: string; agent_name: string; model: string; question: string; answer: string; sources: { title: string; url: string }[];
   feedback: string | null; resolution: string; resolved_by: string | null; resolved_at: Date | null; asked_at: Date;
   channel: string | null; delivery: string|null; answered_at: Date|null; author_name: string; collected_by: string | null;
+  asker_code: string | null; conversation: string | null;
 };
 const toQa = (r: QaRow) => ({
   ...(r.delivery ? { delivery:r.delivery, answeredAt:r.answered_at, channel:r.channel, askerName:r.author_name }:{}),
+  // 打开追问时间线用的编号，查询里只给负责人本人（issue #198）
+  ...(r.asker_code && r.conversation ? { askerId: r.asker_code, threadId: r.conversation } : {}),
   id: r.id, agent: r.agent_name, model: r.model, question: r.question, answer: r.answer, sources: r.sources, feedback: r.feedback, askedAt: r.asked_at,
   resolution: r.resolution ? { text: r.resolution, by: r.resolved_by, at: r.resolved_at } : null,
   // 从飞书收录的：原话是谁说的、谁确认的
   collected: r.collected_by ? { by: r.collected_by, author: r.author_name } : null,
 });
-const FILTERS: Record<string, string> = { '': 'true', useless: `e.feedback = 'useless'`, unanswered: `e.answer = ''` };
-
-export async function listQa(pool: pg.Pool, f: { reader?: string; words?: string[]; filter?: string; id?: string; limit: number; offset?: number }) {
+/** reader：带教负责人本人，能多看到他自己的提问；ids：连编号一起给，只有 FAQ 列表要 */
+export async function listQa(pool: pg.Pool, f: { reader?: string; ids?: boolean; words?: string[]; id?: string; limit: number; offset?: number }) {
   const from = `from qa_audience e left join member m on m.id = e.resolved_by left join member cm on cm.id = e.collected_by
       left join coach_turn_all ct on ct.qa_id=e.id
-      where (e.reader_id is null or e.reader_id=$3) and ${FILTERS[f.filter ?? '']} and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
+      where (e.reader_id is null or e.reader_id=$3) and ${hasWords('$1', `concat_ws(' ', e.question, e.answer, e.resolution)`)} and ($2::text is null or e.id = $2)`;
   const params = [f.words ?? [], f.id ?? null, f.reader ?? null];
   const [page, all] = await Promise.all([
     pool.query<QaRow>(
-      `select e.id, ct.delivery, ct.answered_at, ct.channel, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at, coalesce(ct.asker_name,e.author_name) as author_name, cm.name as collected_by
+      `select e.id, ct.delivery, ct.answered_at, ct.channel, e.agent_name, e.model, e.question, e.answer, e.sources, e.feedback, e.resolution, m.name as resolved_by, e.resolved_at, e.asked_at, coalesce(ct.asker_name,e.author_name) as author_name, cm.name as collected_by,
+              case when $6 and ct.owner_id = $3 then ct.asker_code end as asker_code, case when $6 and ct.owner_id = $3 then ct.conversation end as conversation
          ${from} order by e.asked_at desc, e.id limit $4 offset $5`,
-      [...params, f.limit, f.offset ?? 0],
+      [...params, f.limit, f.offset ?? 0, f.ids === true],
     ),
     pool.query<{ n: number }>(`select count(*)::int as n ${from}`, params),
   ]);
@@ -205,10 +208,8 @@ export async function handleQa(pool: pg.Pool, req: http.IncomingMessage, res: ht
       send(res,200,await coachList(pool,member,url,pathname.endsWith('/featured')));
     } else if (pathname === '/api/v4/qa') {
       allow(req, 'GET');
-      const filter = url.searchParams.get('filter') ?? '';
-      if (!Object.hasOwn(FILTERS, filter)) throw bad('筛选只能是 useless 或 unanswered');
       const viewer=await reader();
-      send(res, 200, {...await listQa(pool, { reader:viewer, words: wordsOf(url), filter, limit: LIMIT, offset: offsetOf(url) }),canReviewCoach:!!viewer});
+      send(res, 200, {...await listQa(pool, { reader:viewer, ids: true, words: wordsOf(url), limit: LIMIT, offset: offsetOf(url) }),canReviewCoach:!!viewer});
     } else if (pathname === '/api/v4/search') {
       allow(req, 'GET');
       const words = wordsOf(url);

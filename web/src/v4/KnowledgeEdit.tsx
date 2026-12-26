@@ -2,9 +2,9 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fmtDateTime } from '../lib/time';
-import { fetchKnowledgePage, fetchWikiAuto, fetchWikiScan, fetchWikiSources, type KnowledgePage, type PageInput, pauseWiki, restoreVersion, retryWikiSource, savePage, startWikiScan, type WikiAction, type WikiAuto, type WikiScan, type WikiSource } from './api';
-import { Empty, Loaded } from './parts';
-import { useAct, useLoad, useV4 } from './session';
+import { fetchKnowledge, fetchKnowledgePage, fetchWikiAuto, fetchWikiScan, fetchWikiSources, type KnowledgePage, type PageInput, pauseWiki, restoreVersion, retryWikiSource, savePage, startWikiScan, type WikiAction, type WikiAuto, type WikiScan, type WikiSource } from './api';
+import { Empty, Loaded, More } from './parts';
+import { useAct, useLoad, usePages, useV4 } from './session';
 import { Back, Band, PageHead } from './shell';
 
 const MAX = 40000;
@@ -45,6 +45,7 @@ function Feed() {
             <>
               <Scan scan={scan} reload={reload} />
               <Progress auto={auto} reload={reload} />
+              <Drafts />
               <section className="v4-section" aria-label="来源">
                 <h2 className="v4-h2">来源</h2>
                 {sources.length === 0 ? <p className="v4-hint">还没有扫到文档。</p> : <ul className="v4-source-list">{sources.map(s => <Source key={s.id} source={s} reload={reload} />)}</ul>}
@@ -78,6 +79,32 @@ function Scan({ scan, reload }: { scan: WikiScan; reload: () => Promise<void> })
   );
 }
 
+/** 草稿：自己存的，和依据没了被撤下来的。没有就不占地方 */
+function Drafts() {
+  const load = usePages(offset => fetchKnowledge({ q: '', topic: '', status: 'draft' }, offset), []);
+  if (!load.data?.total && !load.error) return null;
+  return (
+    <section className="v4-section" aria-label="草稿">
+      <h2 className="v4-h2">草稿</h2>
+      <Loaded load={load}>
+        {({ rows, total }) => (
+          <>
+            <ul className="v4-source-list">
+              {rows.map(p => (
+                <li key={p.id}>
+                  <p><Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link></p>
+                  <p className="v4-hint">{[p.topic, `${fmtDateTime(p.updatedAt)} 更新`].filter(Boolean).join(' · ')}</p>
+                </li>
+              ))}
+            </ul>
+            <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
+          </>
+        )}
+      </Loaded>
+    </section>
+  );
+}
+
 const STATUS: Record<WikiSource['status'], string> = { waiting: '排队中', running: '整理中', done: '已整理', failed: '没整理成' };
 function Source({ source: s, reload }: { source: WikiSource; reload: () => Promise<void> }) {
   const { busy, act } = useAct();
@@ -86,7 +113,7 @@ function Source({ source: s, reload }: { source: WikiSource; reload: () => Promi
       <div className="v4-section-head">
         <div>
           <p>{s.url ? <a className="v4-link" href={s.url} target="_blank" rel="noreferrer">{s.title}</a> : s.title}</p>
-          <p className="v4-hint">{[STATUS[s.status], s.fromQa ? '来自问答记录' : s.place, `${fmtDateTime(s.editedAt)} 修改`, `${s.size} 字`].filter(Boolean).join(' · ')}</p>
+          <p className="v4-hint">{[STATUS[s.status], s.fromQa ? '来自 FAQ' : s.place, `${fmtDateTime(s.editedAt)} 修改`, `${s.size} 字`].filter(Boolean).join(' · ')}</p>
           {s.note && <p className="v4-hint">{s.note}</p>}
           {s.pages.length > 0 && <p className="v4-hint">用在：{s.pages.map((p, i) => <span key={p.id}>{i > 0 && '、'}<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link></span>)}</p>}
         </div>
@@ -116,7 +143,7 @@ function Progress({ auto, reload }: { auto: WikiAuto; reload: () => Promise<void
         <button type="button" className="v4-btn-s" disabled={busy} onClick={() => void act(async () => { await pauseWiki(!auto.paused); await reload(); return auto.paused ? '已继续' : '已暂停，正在做的那一份会做完'; })}>{auto.paused ? '继续' : '暂停'}</button>
       </div>
       <p>{progressText(auto)}</p>
-      {auto.stuck.map(p => <p key={p.id} className="v4-hint">自查没做成：<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link>（{p.note}），这一页再有变化或到了下次核对的时间会重查。</p>)}
+      {auto.stuck.map(p => <p key={p.id} className="v4-hint">自查没做成：<Link className="v4-link" to={`/v4/knowledge/${p.id}`}>{p.title}</Link>（{p.note}）</p>)}
       {auto.log.length > 0 && (
         <>
           <h3 className="v4-h3">最近变动</h3>

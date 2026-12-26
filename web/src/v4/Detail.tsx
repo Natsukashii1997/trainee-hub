@@ -274,7 +274,7 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
           {v.content ? (
             <pre className="v4-dm-content">{renderBodyWithVars(v.content)}</pre>
           ) : (
-            <p className="v4-dm-empty-text">{r.type === 'skill' ? '暂无额外使用说明，可在右侧查看文件包或仓库信息。' : '暂无正文内容。'}</p>
+            <p className="v4-dm-empty-text">{r.type === 'skill' ? '暂无使用说明。' : '暂无正文内容。'}</p>
           )}
         </section>
 
@@ -325,7 +325,6 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
           ) : (
             <div className="v4-dm-demo-empty">
               <p>暂无使用示范</p>
-              <span>直接复制左侧正文粘贴给 AI 即可开始使用</span>
             </div>
           )}
 

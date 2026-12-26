@@ -1,4 +1,4 @@
-// 问答记录、站内搜索、精选问答、追问时间线共用的展示（issue #188）：谁问的、什么时候、答复、资料。
+// FAQ、站内搜索、追问时间线共用的展示（issue #188）：谁问的、什么时候、答复、资料。
 import { type ReactNode, useState } from 'react';
 import { fmtDateTime, fmtYear } from '../lib/time';
 import type { Channel, Delivery } from './api';

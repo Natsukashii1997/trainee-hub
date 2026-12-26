@@ -1,4 +1,4 @@
-// 问答记录、精选问答、追问时间线（issue #188）：谁能看、显示什么、换条件和换人时有没有残留。
+// FAQ 的全部和精选、追问时间线（issue #188、#198）：谁能看、显示什么、换条件和换人时有没有残留。
 // 后端用一份内存替身，按 /api/v4 的约定回；谁能看到哪条由 server/src/v4/coachQa.test.ts 管。
 // 滚动位置在 jsdom 里量不出来，用真浏览器验。
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -30,6 +30,10 @@ const record = (over: Partial<CoachRecord> = {}): CoachRecord => ({
   id: 'c1', question: '目标怎么写？', answer: '写成能判断的话。', sources: [], askerName: '宋词', askerId: 'asker-song', threadId: 'thread-goal', askedAt: at, answeredAt: at,
   channel: 'group', delivery: 'sent', approvedAt: null, reactions: [], model: 'claude-opus-5-6', effort: 'high', modelConfigured: false, elapsedMs: 12300, revision: 'r', private: false, recalled: false, ...over,
 });
+
+/** 负责人在「全部」里看到的同一条：多带提问人和话题的编号，管理用的字段没有 */
+const asEntry = ({ id, question, answer, sources, askerName, askerId, threadId, askedAt, answeredAt, channel, delivery }: CoachRecord) =>
+  entry({ id, question, answer, sources, askerName, askerId, threadId, askedAt, answeredAt, channel, delivery });
 
 function backend({ path, params }: Call): Reply {
   if (!me) return { status: 401, body: { error: '未登录：请先用飞书扫码登录' } };
@@ -88,12 +92,14 @@ const unfold = async (question: string | RegExp) => { const q = await screen.fin
 const wake = () => act(async () => { window.dispatchEvent(new Event('focus')); });
 const page = () => document.body.textContent!;
 
-describe('问答记录', () => {
+describe('FAQ：全部', () => {
   test('先问题，再是谁、什么时候、群聊还是私聊；点开看完整答复和说明', async () => {
     entries = [entry(), entry({ id: 'q2', question: '能写名字吗？', answer: '先做**隐私保护**。\n\n- 名字换成代号', channel: 'p2p' })];
     open('/v4/knowledge/qa');
-    expect(await screen.findByText('管培生的群聊和私聊问答会实名收录，登录成员可查。')).toBeTruthy();
     expect(await screen.findByText('共 2 条')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'FAQ' })).toBeTruthy();
+    // 不放说明，也没有原来的两个筛选（#198）
+    expect(document.querySelector('.v4-head')!.textContent).toBe('FAQ共 2 条');
     expect(screen.getByText('许诺 · 12.24 11:00 · 群聊')).toBeTruthy();
     expect(screen.getByText('许诺 · 12.24 11:00 · 私聊')).toBeTruthy();
     const row = await unfold('能写名字吗？');
@@ -148,10 +154,10 @@ describe('问答记录', () => {
     override = c => (c.path === '/qa' ? { status: 502, body: {} } : undefined);
     open('/v4/knowledge/qa');
     expect(await screen.findByRole('button', { name: '重试' })).toBeTruthy();
-    expect(page()).not.toMatch(/共 0 条|没有符合条件|还没有问答记录/);
+    expect(page()).not.toMatch(/共 0 条|没有符合条件|还没有问答/);
     override = () => undefined;
     click('重试');
-    expect(await screen.findByText(/还没有问答记录/)).toBeTruthy();
+    expect(await screen.findByText('还没有问答。')).toBeTruthy();
     search('搜索问题和答案', '找不到的词');
     expect(await screen.findByText('没有符合条件的问答。')).toBeTruthy();
     click('清空条件');
@@ -181,7 +187,7 @@ describe('问答记录', () => {
     await screen.findByText('共 120 条');
     click(/更多/);
     await waitFor(() => expect(document.querySelectorAll('.v4-qa > li')).toHaveLength(100));
-    await act(async () => goTo('/v4/knowledge/featured'));
+    await act(async () => goTo('/v4/share'));
     override = c => (c.path === '/qa' ? { status: 502, body: {} } : undefined);
     await act(async () => goTo(-1));
     const retry = await screen.findByRole('button', { name: '重试' });
@@ -220,15 +226,15 @@ describe('问答记录', () => {
 
   test('加载更多、展开、滚动，离开再返回都还在；途中有人提问也不重不漏', async () => {
     entries = Array.from({ length: 120 }, (_, i) => entry({ id: `n${i}`, question: `第 ${i} 问` }));
-    open('/v4/knowledge/qa?filter=');
+    open('/v4/knowledge/qa');
     await screen.findByText('共 120 条');
     click(/更多/);
     const row = await unfold('第 80 问');
     expect(row.getByText('先写结论。')).toBeTruthy();
     window.scrollTo(0, 3000);
     fireEvent.scroll(window);
-    await act(async () => goTo('/v4/knowledge/featured'));
-    await screen.findByText('没有权限查看这个页面。');
+    await act(async () => goTo('/v4/share'));
+    await waitFor(() => expect(document.querySelector('.v4-qa')).toBeNull());
     entries = [entry({ id: 'new', question: '刚问的' }), ...entries];
     await act(async () => goTo(-1));
     expect(await screen.findByText('刚问的')).toBeTruthy();
@@ -266,43 +272,64 @@ describe('问答记录', () => {
   });
 });
 
-describe('精选问答：谁能看', () => {
+describe('精选：谁能看', () => {
   const secret = record({ question: '青鸾计划怎么排？', approvedAt: at, reactions: ['HEART'] });
+  const FEATURED = '/v4/knowledge/qa?view=featured';
+  const tab = (name: string) => screen.queryByRole('button', { name });
 
-  test.each([['普通成员', LIN], ['其他管理者', ZHOU]])('%s：没有入口，直接打开也不取专属数据', async (_, who) => {
+  test.each([['普通成员', LIN], ['其他管理者', ZHOU]])('%s：没有切换，直接打开精选就回到全部，不取专属数据', async (_, who) => {
     me = who;
     records = [secret];
     const first = open('/v4/knowledge/qa');
     await screen.findByText('共 1 条');
-    fireEvent.mouseEnter(within(screen.getByRole('banner')).getByRole('link', { name: /知识/ }));
-    await screen.findByText('大家问过、答过的问题。');
-    expect(screen.queryByText('精选问答')).toBeNull();
+    expect([tab('全部'), tab('精选')]).toEqual([null, null]);
+    expect(screen.queryByRole('button', { name: '这个人的提问' })).toBeNull();
     first.unmount();
     calls = [];
-    open('/v4/knowledge/featured');
-    expect(await screen.findByText('没有权限查看这个页面。')).toBeTruthy();
-    expect(sentTo('/qa')).toHaveLength(1);
+    open(`${FEATURED}&q=周报&channel=p2p`);
+    await waitFor(() => expect(where()).toBe('/v4/knowledge/qa?q=周报'));
+    expect(await screen.findByText('周报怎么写？')).toBeTruthy();
+    expect(tab('精选')).toBeNull();
     expect(coach()).toHaveLength(0);
-    expect(page()).not.toContain('精选问答');
+    expect(page()).not.toContain('青鸾计划');
   });
 
-  test('负责人：问答记录里取到权限才出现入口，进去不再多问一次', async () => {
+  test('负责人：取到权限才出现切换；全部和精选来回切，搜索词留着', async () => {
     me = CHEN;
     records = [secret];
     let give = () => {};
     override = c => (c.path === '/qa' ? new Promise(ok => { give = () => ok(backend(c)); }) : undefined);
     open('/v4/knowledge/qa');
     await waitFor(() => expect(sentTo('/qa')).toHaveLength(1));
-    expect(screen.queryByText('精选问答')).toBeNull();
+    expect(tab('精选')).toBeNull();
     await act(async () => give());
-    fireEvent.click(await screen.findByRole('link', { name: '精选问答' }));
+    override = () => undefined;
+    expect(tab('全部')!.getAttribute('aria-pressed')).toBe('true');
+    click('精选');
     expect(await screen.findByText('青鸾计划怎么排？')).toBeTruthy();
     expect(sentTo('/qa')).toHaveLength(1);
+    expect(where()).toBe(FEATURED);
+    expect(tab('精选')!.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(screen.getByLabelText('渠道'), { target: { value: 'group' } });
+    search('搜索人名、问题和回答', '青鸾');
+    await waitFor(() => expect(where()).toBe(`${FEATURED}&q=青鸾&channel=group`));
+    click('全部');
+    await waitFor(() => expect(where()).toBe('/v4/knowledge/qa?q=青鸾'));
+    expect((screen.getByLabelText('搜索问题和答案') as HTMLInputElement).value).toBe('青鸾');
+    expect(await screen.findByText('没有符合条件的问答。')).toBeTruthy();
+  });
+
+  test.each([['', FEATURED], ['?q=青鸾&channel=group', '/v4/knowledge/qa?q=青鸾&channel=group&view=featured'], ['?view=records&q=周报', '/v4/knowledge/qa?q=周报']])('旧地址 featured%s 转到新的', async (old, to) => {
+    me = CHEN;
+    records = [secret];
+    open(`/v4/knowledge/featured${old}`);
+    await waitFor(() => expect(where()).toBe(to));
+    expect(await screen.findByText(to.includes('featured') ? '青鸾计划怎么排？' : '周报怎么写？')).toBeTruthy();
   });
 
   test('没登录：回首页，什么问答都不取', async () => {
     me = null;
-    open('/v4/knowledge/featured');
+    open(FEATURED);
     await waitFor(() => expect(where()).toBe('/v4'));
     expect(calls.some(c => /^\/(qa|coach)/.test(c.path))).toBe(false);
   });
@@ -310,66 +337,51 @@ describe('精选问答：谁能看', () => {
   test('权限没问到：能重试，不当成没权限', async () => {
     me = CHEN;
     override = c => (c.path === '/qa' ? { status: 502, body: {} } : undefined);
-    open('/v4/knowledge/featured');
+    open(FEATURED);
     expect(await screen.findByRole('button', { name: '重试' })).toBeTruthy();
-    expect(page()).not.toContain('没有权限');
+    expect(where()).toBe(FEATURED);
     expect(coach()).toHaveLength(0);
   });
 
-  test.each([[403, '没有权限查看这个页面。', '/v4/knowledge/featured'], [401, '', '/v4']])('取数时回 %i：已经显示的内容立刻清掉', async (status, text, to) => {
+  test.each([[403, '/v4/knowledge/qa'], [401, '/v4']])('取数时回 %i：已经显示的内容立刻清掉', async (status, to) => {
     me = CHEN;
     records = [secret];
-    open('/v4/knowledge/featured');
+    open(FEATURED);
     await screen.findByText('青鸾计划怎么排？');
     override = c => (c.path.startsWith('/coach') ? { status, body: { error: 'x' } } : undefined);
     click('刷新');
     await waitFor(() => expect(page()).not.toContain('青鸾计划'));
-    if (text) expect(await screen.findByText(text)).toBeTruthy();
     await waitFor(() => expect(where()).toBe(to));
   });
 
   test('别处换了账号：切回来就清掉上一个人的内容和权限', async () => {
     me = CHEN;
     records = [secret];
-    open('/v4/knowledge/featured');
+    open(FEATURED);
     await screen.findByText('青鸾计划怎么排？');
     me = LIN;
     calls = [];
     await wake();
-    expect(await screen.findByText('没有权限查看这个页面。')).toBeTruthy();
+    expect(await screen.findByText('周报怎么写？')).toBeTruthy();
     expect(page()).not.toContain('青鸾计划');
+    expect(tab('精选')).toBeNull();
     expect(coach()).toHaveLength(0);
   });
 
-  test('停在别的页面时换了账号：切回来入口就收起，不会去取专属数据', async () => {
+  test.each([['换了账号', false], ['登录过期', true]])('停在别的页面时%s：切回来权限就收起，不跳走，再进精选不取专属数据', async (_, expired) => {
     me = CHEN;
     records = [secret];
     open('/v4/knowledge/qa');
-    await screen.findByRole('link', { name: '精选问答' });
+    await screen.findByRole('button', { name: '精选' });
     await act(async () => goTo('/v4/share'));
-    const bar = within(screen.getByRole('banner'));
-    fireEvent.mouseEnter(bar.getByRole('link', { name: /知识/ }));
-    expect(await screen.findByText('自己确认过的标准答案。')).toBeTruthy();
+    if (expired) override = c => (c.path === '/me' ? { status: 401, body: { error: '登录过期' } } : undefined);
     me = LIN;
     await wake();
-    await waitFor(() => expect(screen.queryByText('自己确认过的标准答案。')).toBeNull());
-    await act(async () => goTo('/v4/knowledge/featured'));
-    expect(await screen.findByText('没有权限查看这个页面。')).toBeTruthy();
-    expect(coach()).toHaveLength(0);
-  });
-
-  test('停在别的页面时登录过期：切回来入口就收起，不跳走', async () => {
-    me = CHEN;
-    records = [secret];
-    open('/v4/knowledge/qa');
-    await screen.findByRole('link', { name: '精选问答' });
-    await act(async () => goTo('/v4/share'));
-    fireEvent.mouseEnter(within(screen.getByRole('banner')).getByRole('link', { name: /知识/ }));
-    expect(await screen.findByText('自己确认过的标准答案。')).toBeTruthy();
-    override = c => (c.path === '/me' ? { status: 401, body: { error: '登录过期' } } : undefined);
-    await wake();
-    await waitFor(() => expect(screen.queryByText('自己确认过的标准答案。')).toBeNull());
     expect(where()).toBe('/v4/share');
+    override = () => undefined;
+    await act(async () => goTo(FEATURED));
+    await waitFor(() => expect(where()).toBe('/v4/knowledge/qa'));
+    expect(coach()).toHaveLength(0);
   });
 
   test('换了人：上一个人展开到哪、滚到哪都不带过去', async () => {
@@ -389,8 +401,10 @@ describe('精选问答：谁能看', () => {
   test('只认明确的 true：字符串不算', async () => {
     me = CHEN;
     override = c => (c.path === '/qa' ? { body: { entries: [], total: 0, canReviewCoach: 'true' } } : undefined);
-    open('/v4/knowledge/featured');
-    expect(await screen.findByText('没有权限查看这个页面。')).toBeTruthy();
+    open(FEATURED);
+    await waitFor(() => expect(where()).toBe('/v4/knowledge/qa'));
+    expect(await screen.findByText('还没有问答。')).toBeTruthy();
+    expect(tab('精选')).toBeNull();
     expect(coach()).toHaveLength(0);
   });
 
@@ -398,27 +412,24 @@ describe('精选问答：谁能看', () => {
     me = CHEN;
     let give = () => {};
     override = c => (c.path === '/qa' ? new Promise(ok => { give = () => ok({ body: { entries: [], total: 0, canReviewCoach: true } }); }) : undefined);
-    open('/v4/share');
-    const bar = within(await screen.findByRole('banner'));
-    await bar.findByText('陈一舟');
-    fireEvent.mouseEnter(bar.getByRole('link', { name: /知识/ }));
+    open(FEATURED);
     await waitFor(() => expect(sentTo('/qa')).toHaveLength(1));
     const late = give;
     // 换成另一个管理者：问答页切回来时核对出换了人
     await act(async () => goTo('/v4/knowledge/qa'));
     me = ZHOU;
     await wake();
-    await bar.findByText('周颖');
+    await within(screen.getByRole('banner')).findByText('周颖');
+    override = () => undefined;
     await act(async () => late());
-    fireEvent.mouseEnter(bar.getByRole('link', { name: /知识/ }));
-    expect(screen.queryByText('精选问答')).toBeNull();
+    expect(tab('精选')).toBeNull();
     expect(coach()).toHaveLength(0);
   });
 
   test('核对的途中退出了：晚回来的核对不会把人又登进来', async () => {
     me = CHEN;
     records = [secret];
-    open('/v4/knowledge/featured');
+    open(FEATURED);
     await screen.findByText('青鸾计划怎么排？');
     let give = () => {};
     override = c => (c.path === '/me' ? new Promise(ok => { give = () => ok({ body: { me: CHEN } }); }) : c.path.startsWith('/coach') ? { status: 401, body: { error: '登录过期' } } : undefined);
@@ -432,22 +443,22 @@ describe('精选问答：谁能看', () => {
   test('还是同一个人：切回来只重新取一次', async () => {
     me = CHEN;
     records = [secret];
-    open('/v4/knowledge/featured');
+    open(FEATURED);
     await screen.findByText('青鸾计划怎么排？');
     records = [];
     calls = [];
     await act(async () => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); });
-    expect(await screen.findByText(/还没有精选/)).toBeTruthy();
+    expect(await screen.findByText('还没有精选。')).toBeTruthy();
     expect(coach()).toHaveLength(1);
   });
 });
 
-describe('精选问答：显示什么', () => {
+describe('精选：显示什么', () => {
   beforeEach(() => { me = CHEN; });
 
   test('确认时间、四种表情、实际模型、档位和用时', async () => {
     records = [record({ approvedAt: '2026-12-24T05:30:00Z', reactions: ['HEART', 'Hundred', 'OK', 'THUMBSUP', 'SMILE'] })];
-    open('/v4/knowledge/featured');
+    open('/v4/knowledge/qa?view=featured');
     expect(await screen.findByText('宋词 · 12.24 11:00 提问 · 群聊 · 12.24 13:30 确认')).toBeTruthy();
     expect(screen.getByRole('img', { name: '本人认可：❤️ 💯 OK 👍' })).toBeTruthy();
     const row = await unfold('目标怎么写？');
@@ -458,29 +469,19 @@ describe('精选问答：显示什么', () => {
   });
 
   test.each([
-    ['配置里的模型不写', { modelConfigured: true }, '机器人原答 · 已回答 12.24 11:00 · 推理档 high · 用时 12.3 秒'],
-    ['没有的就省略', { model: '', effort: '', elapsedMs: null }, '机器人原答 · 已回答 12.24 11:00'],
-    ['负数不算', { elapsedMs: -1, effort: '' }, '机器人原答 · 已回答 12.24 11:00 · 实际回答模型 claude-opus-5-6'],
-    ['0 秒照写', { elapsedMs: 0, effort: '' }, '机器人原答 · 已回答 12.24 11:00 · 实际回答模型 claude-opus-5-6 · 用时 0 秒'],
+    ['配置里的模型不写', { modelConfigured: true }, '标准答复 · 已回答 12.24 11:00 · 推理档 high · 用时 12.3 秒'],
+    ['没有的就省略', { model: '', effort: '', elapsedMs: null }, '标准答复 · 已回答 12.24 11:00'],
+    ['负数不算', { elapsedMs: -1, effort: '' }, '标准答复 · 已回答 12.24 11:00 · 实际回答模型 claude-opus-5-6'],
+    ['0 秒照写', { elapsedMs: 0, effort: '' }, '标准答复 · 已回答 12.24 11:00 · 实际回答模型 claude-opus-5-6 · 用时 0 秒'],
   ])('%s', async (_, over, label) => {
-    records = [record(over)];
-    open('/v4/knowledge/featured?view=records');
+    records = [record({ approvedAt: at, ...over })];
+    open('/v4/knowledge/qa?view=featured');
     expect((await unfold('目标怎么写？')).getByText(label)).toBeTruthy();
   });
 
-  test('全部记录：确认过的只写「已确认」；撤回的不露正文', async () => {
-    records = [record({ approvedAt: at, reactions: ['OK'] }), record({ id: 'c2', question: '撤回的问题', answer: '撤回的答案', recalled: true })];
-    open('/v4/knowledge/featured');
-    await screen.findByText('共 1 条');
-    click('全部记录');
-    expect(await screen.findByText('已确认')).toBeTruthy();
-    expect(screen.getByText('这条问答已撤回')).toBeTruthy();
-    expect(page()).not.toMatch(/撤回的问题|撤回的答案/);
-  });
-
-  test('渠道和搜索词一起进请求；没有匹配能清空', async () => {
-    records = [record(), record({ id: 'c2', question: '私聊问的', channel: 'p2p' })];
-    open('/v4/knowledge/featured?view=records');
+  test('渠道和搜索词一起进请求；没有匹配能清空，还在精选里', async () => {
+    records = [record({ approvedAt: at }), record({ id: 'c2', question: '私聊问的', channel: 'p2p', approvedAt: at })];
+    open('/v4/knowledge/qa?view=featured');
     await screen.findByText('共 2 条');
     fireEvent.change(screen.getByLabelText('渠道'), { target: { value: 'p2p' } });
     await screen.findByText('共 1 条');
@@ -489,7 +490,7 @@ describe('精选问答：显示什么', () => {
     expect(Object.fromEntries(calls.at(-1)!.params)).toEqual({ q: '没有的词', channel: 'p2p' });
     click('清空条件');
     expect(await screen.findByText('共 2 条')).toBeTruthy();
-    expect(where()).toBe('/v4/knowledge/featured?view=records');
+    expect(where()).toBe('/v4/knowledge/qa?view=featured');
   });
 });
 
@@ -497,17 +498,19 @@ describe('追问时间线', () => {
   // 后端从新到旧给
   const song = Array.from({ length: 120 }, (_, i) => record({ id: `s${i}`, question: `宋词第 ${120 - i} 问`, threadId: i % 2 ? 'thread-a' : 'thread-b', askedAt: new Date(Date.parse(at) - i * 3600e3).toISOString() }));
   const other = record({ id: 'x1', question: '另一个宋词问的', askerId: 'asker-song-2', threadId: 'thread-a' });
-  beforeEach(() => { me = CHEN; records = [other, ...song]; });
+  /** 负责人的「全部」里就是这些 */
+  const both = (list: CoachRecord[]) => { records = list; entries = list.filter(r => !r.recalled).map(asEntry); };
+  beforeEach(() => { me = CHEN; both([other, ...song]); });
   const dialog = (name: string) => screen.findByRole('dialog', { name });
   const heads = (d: HTMLElement) => [...d.querySelectorAll('h3 .v4-qa-q')].map(x => x.textContent);
   const go = async (question: string, button: string) => fireEvent.click(within((await screen.findByText(question)).closest('li')!).getByRole('button', { name: button }));
 
   test('这个人的提问：从早到晚，往前加载插在上面，写清已加载和总数，同名的不混', async () => {
-    open('/v4/knowledge/featured?view=records&q=宋词&channel=group');
+    open('/v4/knowledge/qa?q=宋词');
     await go('宋词第 119 问', '这个人的提问');
     const d = await dialog('宋词的提问');
     expect(await within(d).findByText('已加载 50 条，共 120 条')).toBeTruthy();
-    // 不带着列表的搜索词和渠道
+    // 不带着列表的搜索词
     expect(Object.fromEntries(calls.at(-1)!.params)).toEqual({ asker: 'asker-song' });
     expect(heads(d)[0]).toBe('宋词第 71 问');
     expect(heads(d).at(-1)).toBe('宋词第 120 问');
@@ -521,12 +524,12 @@ describe('追问时间线', () => {
     expect(document.body.innerHTML).not.toMatch(/asker-song|thread-a/);
     fireEvent.keyDown(d, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(where()).toBe('/v4/knowledge/featured?view=records&q=宋词&channel=group');
+    expect(where()).toBe('/v4/knowledge/qa?q=宋词');
   });
 
   test('点的那条在很前面：自动往前取到它为止', async () => {
-    records = [...song.slice(0, 119), { ...song[119], question: '最早的一问' }];
-    open('/v4/knowledge/featured?view=records&q=最早');
+    both([...song.slice(0, 119), { ...song[119], question: '最早的一问' }]);
+    open('/v4/knowledge/qa?q=最早');
     await go('最早的一问', '这个人的提问');
     const d = await dialog('宋词的提问');
     await waitFor(() => expect(d.querySelector('[aria-current="true"]')?.textContent).toContain('最早的一问'));
@@ -534,9 +537,9 @@ describe('追问时间线', () => {
   });
 
   test('自动往前取断网了就停，不反复请求，能自己点', async () => {
-    records = [...song.slice(0, 119), { ...song[119], question: '最早的一问' }];
+    both([...song.slice(0, 119), { ...song[119], question: '最早的一问' }]);
     override = c => (c.params.get('asker') && c.params.get('offset') ? { status: 502, body: {} } : undefined);
-    open('/v4/knowledge/featured?view=records&q=最早');
+    open('/v4/knowledge/qa?q=最早');
     await go('最早的一问', '这个人的提问');
     const d = await dialog('宋词的提问');
     await screen.findByText(/服务出错/);
@@ -548,7 +551,7 @@ describe('追问时间线', () => {
   });
 
   test('同一话题：只按话题取，写上是谁问的；点人名叠一层，返回还在原来那层', async () => {
-    open('/v4/knowledge/featured?view=records');
+    open('/v4/knowledge/qa');
     await go('另一个宋词问的', '同一话题');
     const d = await dialog('同一话题');
     expect(await within(d).findByText('已加载 50 条，共 61 条')).toBeTruthy();
@@ -566,12 +569,38 @@ describe('追问时间线', () => {
   });
 
   test('撤回的只留一句话；没有编号的不给入口', async () => {
-    records = [record({ id: 'a', question: '撤回的问题', answer: '撤回的答案', recalled: true }), record({ id: 'b', question: '还在的' }), record({ id: 'c', question: '没编号的', askerId: '', threadId: '' })];
-    open('/v4/knowledge/featured?view=records');
+    both([record({ id: 'a', question: '撤回的问题', answer: '撤回的答案', recalled: true }), record({ id: 'b', question: '还在的', approvedAt: at }), record({ id: 'c', question: '没编号的', askerId: '', threadId: '' })]);
+    open('/v4/knowledge/qa');
     expect(within((await screen.findByText('没编号的')).closest('li')!).queryByRole('button')).toBeNull();
     await go('还在的', '这个人的提问');
     const d = await dialog('宋词的提问');
     expect(await within(d).findByText('这条问答已撤回')).toBeTruthy();
+    expect(within(d).getByText('已确认')).toBeTruthy();
     expect(page()).not.toMatch(/撤回的问题|撤回的答案/);
+  });
+
+  test('从精选点进去也一样；关掉还在精选里，焦点回到原来的按钮', async () => {
+    both([{ ...song[0], approvedAt: at }, ...song.slice(1, 5)]);
+    open('/v4/knowledge/qa?view=featured');
+    const button = within((await screen.findByText('宋词第 120 问')).closest('li')!).getByRole('button', { name: '同一话题' });
+    button.focus();
+    fireEvent.click(button);
+    const d = await dialog('同一话题');
+    await waitFor(() => expect(heads(d)).toEqual(['宋词第 116 问', '宋词第 118 问', '宋词第 120 问']));
+    fireEvent.click(within(d).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(where()).toBe('/v4/knowledge/qa?view=featured');
+    expect(document.activeElement).toBe(button);
+  });
+
+  test('写了处理结果，时间线的入口还在', async () => {
+    both([record()]);
+    override = c => (c.path === '/qa/c1/resolution' ? { body: { entry: entry({ id: 'c1', question: '目标怎么写？', resolution: { text: '已补进手册', by: '陈一舟', at } }) } } : undefined);
+    open('/v4/knowledge/qa');
+    const row = await unfold('目标怎么写？');
+    fireEvent.change(row.getByLabelText('处理结果', { selector: 'input' }), { target: { value: '已补进手册' } });
+    fireEvent.click(row.getByRole('button', { name: '保存' }));
+    expect(await screen.findByText('已处理')).toBeTruthy();
+    expect(row.getByRole('button', { name: '这个人的提问' })).toBeTruthy();
   });
 });

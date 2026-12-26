@@ -1,9 +1,10 @@
 // 精选列表：取什么、每条显示什么、换渠道、清空、空着、被拒时怎么办。谁能进来看在 Qa.test.tsx 里管。
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CoachRecord } from './api';
-import Featured from './Featured';
+import { FeaturedList } from './Featured';
 import { useV4, V4Provider } from './session';
 
 const at = '2026-12-24T03:00:00Z';
@@ -25,7 +26,6 @@ beforeEach(() => {
     const path = url.pathname.replace('/api/v4', '');
     const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (path === '/me') return reply({ me: { id: 'm-chen', name: '陈一舟', avatarUrl: null, isAdmin: true } });
-    if (path === '/qa') return reply({ entries: [], total: 0, canReviewCoach: true });
     asked.push(decodeURIComponent(path + url.search));
     if (denied) return reply({ error: '没有权限' }, 403);
     const channel = url.searchParams.get('channel');
@@ -35,8 +35,18 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-/** 和 V4App 一样，登录回来了才画页面 */
-const Page = () => (useV4().me ? <Featured /> : null);
+/** 页头和条件由 Qa.tsx 管，这里用最简单的代替；和它一样，被拒之后就不再画精选 */
+function Page() {
+  const { me, canReview } = useV4();
+  const [channel, setChannel] = useState('');
+  if (!me || canReview === false) return null;
+  return (
+    <FeaturedList
+      q="" channel={channel} base="here" onTrail={() => {}} onChannel={setChannel} onClear={() => setChannel('')}
+      head={({ total, tools, pick }) => <>{tools}{pick}{total !== null && <p>共 {total} 条</p>}</>}
+    />
+  );
+}
 const open = () => render(<MemoryRouter><V4Provider><Page /></V4Provider></MemoryRouter>);
 
 test('每条写清谁问的、什么时候问和确认、点了什么；展开看答复和资料；能去时间线', async () => {
@@ -69,7 +79,7 @@ test('按渠道看进请求；没有符合的能清空条件', async () => {
 test('一条精选都没有；刷新后有了就显示', async () => {
   records = [];
   open();
-  expect(await screen.findByText(/^还没有精选。/)).toBeTruthy();
+  expect(await screen.findByText('还没有精选。')).toBeTruthy();
   records = [record()];
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   expect(await screen.findByText('共 1 条')).toBeTruthy();

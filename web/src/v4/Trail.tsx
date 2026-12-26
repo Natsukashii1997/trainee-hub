@@ -1,8 +1,8 @@
 // 追问时间线（issue #188）：一个人的提问，或同一话题，从早到晚连着读。只按后端给的编号关联，不猜。
 // 后端从新到旧一页 50 条，往前加载时插在上面，正在读的那条停在原地。打开时先停在点进来的那条上。
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { type CoachRecord, fetchCoach } from './api';
-import { answerLabel, CoachBadges, type TrailKind, TrailLinks } from './coachParts';
+import { fetchCoach } from './api';
+import { answerLabel, CoachBadges, type OpenTrail, type TrailFrom, type TrailKind, TrailLinks } from './coachParts';
 import { Empty, Loaded } from './parts';
 import { useQaPages, useWake } from './qaPages';
 import { Answer, askerOf, CHANNEL_TEXT, joined, timeOf } from './qaParts';
@@ -10,7 +10,7 @@ import { useV4 } from './session';
 
 /** covered：上面又叠了一层，这一层留着不动，回来还在原处 */
 export function Trail({ kind, from, covered, onOpen, onBack, onClose }: {
-  kind: TrailKind; from: CoachRecord; covered: boolean; onOpen: (kind: TrailKind, r: CoachRecord) => void; onBack?: () => void; onClose: () => void;
+  kind: TrailKind; from: TrailFrom; covered: boolean; onOpen: OpenTrail; onBack?: () => void; onClose: () => void;
 }) {
   const { learnReview } = useV4();
   const filter = kind === 'asker' ? { asker: from.askerId } : { thread: from.threadId };
@@ -78,7 +78,7 @@ export function Trail({ kind, from, covered, onOpen, onBack, onClose }: {
       </header>
       <div className="v4-trail-box" ref={box} onScroll={mark}>
         <Loaded load={load}>
-          {({ total }) => rows.length === 0 ? <Empty>还没有问答记录。</Empty> : (
+          {({ total }) => rows.length === 0 ? <Empty>还没有问答。</Empty> : (
             <div aria-busy={load.loading}>
               {rows.length < total && (
                 <div className="v4-more"><button type="button" className="v4-btn-s" disabled={load.moreBusy} onClick={() => { mark(); void load.more(); }}>加载更早的（还有 {total - rows.length} 条）</button></div>
