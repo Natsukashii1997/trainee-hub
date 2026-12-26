@@ -69,6 +69,13 @@ export function SwapGrid({ children }: { children: ReactNode }) {
   return <div className="v4-grid" ref={box}>{children}</div>;
 }
 
+/** 问答列表，换内容时有过渡。全部、精选、搜索共用 */
+export function SwapList({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLUListElement>(null);
+  useSwap(box);
+  return <ul className="v4-qa" ref={box}>{children}</ul>;
+}
+
 /** 书签图标：收藏时从下往上灌满，取消时退下去。第一次出现不放 */
 export function Bookmark({ on, size = 14, line = 1.8 }: { on: boolean; size?: number; line?: number }) {
   const [last, setLast] = useState({ on, turn: 0 });

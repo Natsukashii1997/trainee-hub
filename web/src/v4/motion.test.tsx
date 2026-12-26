@@ -1,9 +1,13 @@
 // 列表换内容、数字滚动、卡片墙入场（issue #208）。真实的位置和观感在浏览器里看。
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Masonry } from './Masonry';
 import { Bookmark, Loading, Roll, SwapGrid } from './motion';
 import { dropMotion, fakeMotion } from './motion.fake';
+import { useQaPages } from './qaPages';
+import { useLoad, V4Provider } from './session';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); dropMotion(); });
 const items = (ids: string) => [...ids].map(id => <p key={id} data-id={id}>{id}</p>);
@@ -71,4 +75,37 @@ test('加载：点阵 25 格，读屏读到文字', () => {
   const { container } = render(<Loading />);
   expect(container.querySelectorAll('.v4-ripple[aria-hidden] i')).toHaveLength(25);
   expect(container.querySelector('.v4-ripple-text')!.textContent).toBe('正在加载…');
+});
+
+// stale 一直不清，列表就会停在变淡的样子
+describe('换了条件、结果还没回来（stale）', () => {
+  type Job = { ok: (v: unknown) => void; no: (e: Error) => void };
+  const rows = { rows: [{ id: 'a' }], total: 1 };
+  const hooks: [string, (ask: () => Promise<never>, key: string) => { stale: boolean; reload: () => unknown }][] = [
+    ['useLoad', (ask, key) => useLoad(ask, [key])],
+    ['useQaPages', (ask, key) => useQaPages(ask, key)],
+  ];
+  test.each(hooks)('%s：换条件才算，取到、取不到、连着换都会清掉；自己刷新不算', async (_, hook) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ me: null }))));
+    const jobs: Job[] = [];
+    const ask = () => new Promise<never>((ok, no) => { jobs.push({ ok: ok as Job['ok'], no }); });
+    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><V4Provider>{children}</V4Provider></MemoryRouter>;
+    const { result, rerender } = renderHook(({ key }) => hook(ask, key), { wrapper, initialProps: { key: '一' } });
+    const settle = (how: (job: Job) => void) => act(async () => how(jobs.at(-1)!));
+    const go = (key: string) => act(async () => rerender({ key }));
+    expect(result.current.stale).toBe(false);
+    await settle(j => j.ok(rows));
+    await act(async () => { void result.current.reload(); });
+    expect(result.current.stale).toBe(false);
+    await settle(j => j.ok(rows));
+    await go('二');
+    expect(result.current.stale).toBe(true);
+    await go('三');
+    expect(result.current.stale).toBe(true);
+    await settle(j => j.ok(rows));
+    expect(result.current.stale).toBe(false);
+    await go('四');
+    await settle(j => j.no(new Error('取不到')));
+    expect(result.current.stale).toBe(false);
+  });
 });

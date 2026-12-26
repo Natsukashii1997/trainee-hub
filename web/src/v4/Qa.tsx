@@ -5,7 +5,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { fetchQa, type QaEntry, resolveQa } from './api';
 import { type OpenTrail, type TrailFrom, type TrailKind, TrailLinks } from './coachParts';
 import { FeaturedList } from './Featured';
-import { useSwap } from './motion';
+import { SwapList } from './motion';
 import { Empty, Loaded, More, useLeave } from './parts';
 import { useQaPages, useReading, useWake } from './qaPages';
 import { Answer, askerOf, CHANNEL_TEXT, DELIVERY_TEXT, joined, missingOf, QaRow, timeOf } from './qaParts';
@@ -140,10 +140,8 @@ export function QaList({ entries, open, onToggle, onChange, onTrail }: {
   entries: QaEntry[]; open: ReadonlySet<string>; onToggle: (id: string) => void; onChange?: (e: QaEntry) => void; onTrail?: OpenTrail;
 }) {
   const { me } = useV4();
-  const box = useRef<HTMLUListElement>(null);
-  useSwap(box);
   return (
-    <ul className="v4-qa" ref={box}>
+    <SwapList>
       {entries.map(e => (
         <QaRow
           key={e.id} question={e.question} open={open.has(e.id)} onToggle={() => onToggle(e.id)}
@@ -166,7 +164,7 @@ export function QaList({ entries, open, onToggle, onChange, onTrail }: {
           {me?.isAdmin && onChange && <Resolve entry={e} onChange={onChange} />}
         </QaRow>
       ))}
-    </ul>
+    </SwapList>
   );
 }
 

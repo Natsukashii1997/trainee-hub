@@ -211,6 +211,34 @@ describe('分享页', () => {
     expect(within(screen.getByRole('dialog')).getByRole('heading', { name: '第二个' })).toBeTruthy();
   });
 
+  test('正文取不到：弹窗里说原因，Esc 照样能关（#208）', async () => {
+    store = [make()];
+    open();
+    const link = await screen.findByRole('link', { name: '周报助手' });
+    vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify({ error: '取不到' }), { status: 500 }));
+    fireEvent.click(link);
+    expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toBe('取不到');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('换筛选等结果时，卡片墙不变淡、不加残影（常浩 2026-12-26 锁定，#208）', async () => {
+    const { played } = fakeMotion();
+    store = [make(), make({ id: 'r2', title: '第二个' })];
+    open();
+    await screen.findAllByRole('article');
+    let give!: (r: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(done => { give = done; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prompt' }));
+    const wall = document.querySelector<HTMLElement>('.v4-wall')!;
+    expect(wall.getAttribute('aria-busy')).toBe('true');
+    expect([wall.closest('[data-stale]'), wall.querySelector('[data-stale]'), wall.getAttribute('style')]).toEqual([null, null, null]);
+    give(new Response(JSON.stringify({ resources: store.slice(1), total: 1, favorites: 0 })));
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1));
+    expect(document.querySelector('.v4-ghosts')).toBeNull();
+    expect(played).toHaveLength(0);
+  });
+
   test('点收藏图标马上变，没存上就退回去（#208）', async () => {
     store = [make()];
     open();

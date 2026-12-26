@@ -109,7 +109,7 @@ p.v4-state[role="status"] { animation: v4-appear 240ms ease 260ms both; }
 .v4-ripple-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* 换了条件、结果还没回来：旧内容先变淡，取得快就看不到。离开的在下面一层淡出（motion.tsx 的 useSwap） */
 [aria-busy]:not(.v4-wall) { transition: opacity 200ms ease; }
-[data-stale] { opacity: 0.45; transition: opacity 180ms ease 120ms; }
+[data-stale]:not(.v4-wall) { opacity: 0.45; transition: opacity 180ms ease 120ms; }
 /* 分享页的卡片墙不在内，它的入场不改 */
 :is(.v4-grid, .v4-qa) { position: relative; isolation: isolate; }
 .v4-ghosts { position: absolute !important; inset: 0; z-index: -1 !important; display: block !important; margin: 0; padding: 0 !important; border: 0 !important; pointer-events: none; background: none !important; }
@@ -492,7 +492,7 @@ textarea.v4-input { display: block; padding: 12px 14px; line-height: 24px; resiz
 /* 问答：一张白卡片，一行一条，点标题行原位展开。问答记录、搜索、精选问答共用（issue #188） */
 .v4-qa { margin: 0; padding: 4px 24px; list-style: none; }
 .v4-qa > li { position: relative; isolation: isolate; padding: 17px 0 18px; border-bottom: 1px solid var(--v4-hair); font-size: 15px; line-height: 24px; overflow-wrap: anywhere; }
-.v4-qa > li:last-child { border-bottom: 0; }
+.v4-qa > li:nth-last-child(1 of li) { border-bottom: 0; }
 /* 鼠标停在哪一行，哪一行垫一层浅底，两边比字宽出一点 */
 .v4-qa > li::before { content: ""; position: absolute; inset: 5px -12px; z-index: -1; border-radius: 12px; background: var(--v4-mist); opacity: 0; pointer-events: none; transition: opacity 160ms ease; }
 .v4-qa > li:has(> details:not([open])):hover::before { opacity: 1; }
@@ -1348,7 +1348,8 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
   :is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, :has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-studio-wrap) { animation: none; }
   .v4-grid > .v4-card:hover, .v4-btn-s:active:not(:disabled) { transform: none; }
   p.v4-state[role="status"], .v4-account-menu { animation: none; }
-  .v4-bk-fill, [aria-busy]:not(.v4-wall) { transition: none; }
+  .v4-bk-fill, [aria-busy]:not(.v4-wall), [data-stale]:not(.v4-wall) { transition: none; }
+  [data-stale]:not(.v4-wall) { opacity: 1; }
   .v4-ripple { display: none; }
   .v4-ripple-text { position: static; width: auto; height: auto; clip-path: none; }
 }
