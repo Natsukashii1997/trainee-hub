@@ -9,6 +9,7 @@ import {
 import { AiAssist, traceText } from './AiAssist';
 import BatchStudio from './BatchStudio';
 import { parseGithubUrl, smartPaintFor } from './cover';
+import { markFresh } from './fresh';
 import { Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 import { Back, PageHead, Segmented } from './shell';
@@ -231,6 +232,7 @@ export function NewResource() {
       let done = '已发布，全员可见';
       try {
         await changeStatus(made.id, 'publish');
+        markFresh([made.id]);
       } catch (e) {
         done = `已存成草稿，但没上架成功：${messageOf(e)}`;
       }

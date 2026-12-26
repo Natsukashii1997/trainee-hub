@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { fmtDateTime } from '../lib/time';
 import { type Capture, changeStatus, confirmCapture, type Destination, DESTINATION_TEXT, dismissCapture, fetchCaptures, messageOf } from './api';
 import { Field, InfoFields } from './Editor';
+import { Swap } from './motion';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 
@@ -15,7 +16,7 @@ export default function Captures() {
   return (
     <Loaded load={load}>
       {rows => rows.length === 0 ? <Empty>没有待确认的收录。</Empty> : (
-        <ul className="v4-captures">
+        <Swap as="ul" className="v4-captures" gather>
           {rows.map(c => (
             <li key={c.id} className="v4-card">
               <h2 className="v4-card-title">{c.target?.title ?? (c.title || '没有标题')}</h2>
@@ -32,7 +33,7 @@ export default function Captures() {
               )}
             </li>
           ))}
-        </ul>
+        </Swap>
       )}
     </Loaded>
   );

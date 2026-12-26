@@ -14,7 +14,7 @@ import { Updates, EditPage, NewPage } from './KnowledgeEdit';
 import KnowledgePage from './KnowledgePage';
 import { SignIn } from './Login';
 import Mine from './Mine';
-import { Loading } from './motion';
+import { Loading, Pop } from './motion';
 import { Empty, usePopup } from './parts';
 import { forgetReturn, HOME, rememberReturn, returnPath, useV4, V4Provider } from './session';
 import Qa, { OldFeatured } from './Qa';
@@ -123,13 +123,11 @@ function Account() {
         {me.avatarUrl && !broken ? <img src={me.avatarUrl} alt="" onError={() => setBroken(true)} /> : <span className="v4-avatar" aria-hidden="true">{me.name.slice(0, 1)}</span>}
         <span className="v4-account-name">{me.name}</span>
       </button>
-      {open && (
-        <div className="v4-account-menu">
-          <Link to="/v4/me" onClick={() => setOpen(false)}>我的资源</Link>
-          {me.isAdmin && <Link to="/v4/admin" onClick={() => setOpen(false)}>管理</Link>}
-          <button type="button" onClick={() => void signOut()}>退出登录</button>
-        </div>
-      )}
+      <Pop open={open} className="v4-account-menu">
+        <Link to="/v4/me" onClick={() => setOpen(false)}>我的资源</Link>
+        {me.isAdmin && <Link to="/v4/admin" onClick={() => setOpen(false)}>管理</Link>}
+        <button type="button" onClick={() => void signOut()}>退出登录</button>
+      </Pop>
     </div>
   );
 }

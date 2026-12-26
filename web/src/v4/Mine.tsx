@@ -2,6 +2,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import Captures from './Captures';
 import { changeStatus, fetchAuthored, fetchCommon, fetchMine, fetchUnpublished, type Help, type ResourceSummary } from './api';
+import { SwapGrid } from './motion';
 import { Empty, helpText, Loaded, ResourceCard } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 import { Band, PageHead, Segmented } from './shell';
@@ -50,7 +51,7 @@ function TabList({ tab }: { tab: List }) {
       ) : (
         <>
         {helped && helped.people > 0 && <p className="v4-helped">你分享的资源{helpText(helped)}</p>}
-        <div className="v4-grid">
+        <SwapGrid gather>
           {rows.map(r => (
             <ResourceCard key={r.id} resource={r} showStatus={tab === 'mine' || r.status !== 'published'}
               onFavorite={on => change(old => old.map(x => (x.id === r.id ? { ...x, favorited: on } : x)))}
@@ -63,7 +64,7 @@ function TabList({ tab }: { tab: List }) {
                   })}>恢复上架</button>
               )} />
           ))}
-        </div>
+        </SwapGrid>
         </>
       )}
     </Loaded>

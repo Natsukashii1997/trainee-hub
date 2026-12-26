@@ -5,6 +5,7 @@ import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 're
 import { Link } from 'react-router-dom';
 import { type Paint, recordGithub, type ResourceSummary, type ResourceType, setFavorite, sizeText, takeResource, TYPE_TEXT } from './api';
 import { coverText, EXCERPT, parseGithubUrl, promptStyleOf } from './cover';
+import { isFresh, seenFresh } from './fresh';
 import { Bookmark } from './motion';
 import { useAct } from './session';
 
@@ -82,6 +83,10 @@ export default function ShareCard({ resource: r, paint, onFavorite, onOpen }: {
   const [done, setDone] = useState(false);
   const [rollKey, setRollKey] = useState(0);
   const timer = useRef<number>(0);
+
+  /** 刚发布的：卡片到位以后亮一下 */
+  const [fresh] = useState(() => isFresh(r.id));
+  useEffect(() => { if (fresh) seenFresh(r.id); }, [fresh, r.id]);
 
   useEffect(() => setCount(r.useCount), [r.useCount]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -193,6 +198,7 @@ export default function ShareCard({ resource: r, paint, onFavorite, onOpen }: {
 
       {/* 整张卡片都能点进详情；键盘和读屏走标题里的链接 */}
       <Link className="v4-tile-hit" to={`/v4/share/${r.id}`} title={r.title} tabIndex={-1} aria-hidden="true" onClick={openModal} />
+      {fresh && <span className="v4-tile-fresh" aria-hidden="true" />}
     </article>
   );
 }

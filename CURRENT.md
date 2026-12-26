@@ -38,6 +38,23 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## v4.0 动效第二批：去掉一条后合拢、书签和菜单开合、新发布高光、统一时长（2026-12-26，Claude，常浩看过样片后回复「都要，做进正式版」；已提交，未发布）
+
+- 时间：开工 `2026-12-26 18:35`（正式版）。来由：#210。已登记 DECIDED.md 两行。
+- 改了哪些文件：
+  - `web/src/v4/motion.tsx`：`useSwap` 加 `gather`（去掉一条时等它淡完再合拢）和 `rows`（表格行，换位也滑）；新加 `Swap`、`useFold`（一次展开一条）、`Pop`（小菜单开合）。
+  - `web/src/v4/fresh.ts`（新）：记住刚发布的资源，卡片亮过就忘。`Editor.tsx`、`BatchStudio.tsx` 发布后记下，`ShareCard.tsx` 亮一次。
+  - `Mine.tsx`、`Captures.tsx`、`Admin.tsx`、`Detail.tsx`、`V4App.tsx`：接上这几个小件。
+  - `pages.css`：对应样式；时长收成五档，成套的演出（卡片墙、AI News 翻牌、GitHub 扇形卡片、榜单画线）除外。`Masonry.tsx`、`.v4-tile`、`v4.css`（首页和顶栏）没动。
+  - `motion.test.tsx`、`styles.test.ts` 加条目；`docs/DECIDED.md`、`AGENTS.md`、`docs/design/v4/动效-*.png` 两张。
+- 测试：`npx vitest run` 原样结果 `Test Files  47 passed (47)` / `Tests  583 passed (583)`；`npm run test:server` 原样结果 `ℹ tests 572` / `ℹ pass 572` / `ℹ fail 0`；`npm run typecheck`、`npm run build`、`node --test tests/*.test.mjs`、`check-rules` 都通过。
+- 验证：虚构数据的本机样片页，无头 Chromium，1440 宽，按真实时间逐帧量过位置：去掉一条、标签换位、删标签、批量条目展开和去掉都是先淡后合拢、没有叠在一起的帧，连点后没有残影。卡片墙入场拿 `origin/main` 和新版逐帧对：首次加载、加载更多、切回全部、发布后回来，280ms 发牌过程内全部一致；首次加载有两张卡片在 280ms 以后会再挪一次位置，`origin/main` 也这样，它按真实时钟走，两边偶尔对不齐。没在 Safari、真实数据上验过，没测帧率。
+- 审查：见 PR。
+- 截图：见 `docs/design/v4/动效-*.png`；其余在 `evidence/motion-demo-2/`。
+- 发布与回读：未发布。
+- 与授权不一致之处、遗留问题、范围外发现：列表只剩最后一条时，去掉后直接换成空状态，没有淡出。
+- 本轮新坑：无
+
 ## v4.0 动效：卡片展开成详情、列表切换、收藏反馈、点阵加载（2026-12-26，Claude，用户看过样片后确认按样片做、加载用 C，并指定分享页卡片墙的入场不许改；PR #209 已合并，18:09 已上线，观感等常浩验收）
 
 - 时间：开工 `2026-12-26 17:45`（正式版）。来由：#208。已登记 DECIDED.md 两行。

@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { EASE } from './motion';
 
-const css = ['v4.css', 'pages.css'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
+const [home, pages] = ['v4.css', 'pages.css'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8'));
+const css = `${home}\n${pages}`;
 const values = (re: RegExp) => [...new Set([...css.matchAll(re)].map(m => Number(m[1])))].sort((a, b) => a - b);
 
 it('字号只用整数档，不再冒出 12.5、13.5 这类相近的值', () => {
@@ -39,4 +40,20 @@ it('分享页卡片墙入场：从左上角出发，280ms 摊开到位，没有�
 
 it('脚本里的曲线和样式里的是同一条', () => {
   expect(css).toContain(`--v4-ease: ${EASE};`);
+});
+
+/** 成套的演出：分享页卡片墙、新发布高光、AI News 翻牌、GitHub 扇形卡片、榜单画线、AI 进度条，时长各按各的来 */
+const SHOWS = /\.v4-tile\b(?!-fav)|v4-tile-fresh|v4-deck-(glow|card|exit|enter|entering|rail)|v4-flow-(glow|card|arcs|art|top|body|fan)|v4-rank-(line|bar)|v4-take-pill\.done|v4-ai-progress|--glide/;
+// 首页和顶栏在 v4.css，首页已定稿，不在这条里管
+it('首页以外的节奏：时长只用五档，曲线只用一条，成套的演出除外', () => {
+  const odd: string[] = [];
+  for (const line of pages.split('\n').filter(l => !SHOWS.test(l))) {
+    for (const [, value] of line.matchAll(/(?:transition|animation): ([^;}]+)/g)) {
+      for (const part of value.split(/,\s*(?![^(]*\))/)) {
+        const ms = part.match(/\b(\d+)ms\b/)?.[1];
+        if ((ms && !['150', '180', '240', '280', '360'].includes(ms)) || part.includes('cubic-bezier')) odd.push(`${line.trim().slice(0, 50)} → ${part.trim()}`);
+      }
+    }
+  }
+  expect(odd).toEqual([]);
 });
