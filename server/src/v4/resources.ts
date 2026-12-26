@@ -45,6 +45,8 @@ export interface VersionInput {
   package: SkillPackage | null;
   /** Skill 只给 GitHub 仓库地址时填，和文件包二选一 */
   githubUrl?: string | null;
+  /** 新上传 ZIP 时浏览器提取的脱敏 SKILL.md 短摘要（示范生成完成后自动清空） */
+  demoContext?: string | null;
 }
 
 type ResourceRow = {
@@ -82,7 +84,7 @@ function toSummary(r: ResourceRow, member: Member) {
     status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at, favorited: r.favorited ?? false, example: r.example ?? '', exampleImage: r.image_no ? imagePath(r.id, r.image_no) : null, imageRatio: r.image_ratio ?? null,
     fillable: r.fillable ?? false, helpCount: r.help_count ?? 0, useCount: r.use_count ?? 0, paint: r.paint, excerpt: r.excerpt ?? '',
     packageName: r.package_name ?? null, packageSize: r.package_size ?? null, githubUrl: r.github_url ?? null,
-    isOwner: r.owner_id === member.id, byMe: r.by_me, canManage: canManage(r, member),
+    isOwner: r.owner_id === member.id, byMe: r.by_me, canManage: canManage(r, member), canEditDemo: r.owner_id === member.id || member.isAdmin,
   };
 }
 
@@ -154,11 +156,12 @@ async function insertVersion(c: pg.PoolClient, resourceId: string, m: Member, v:
   const from = v.exampleImage === 'keep' ? await currentImage(c, resourceId) : null;
   const image = v.exampleImage === 'keep' ? null : v.exampleImage ?? null;
   await checkStored(c, m, (p?.data.length ?? 0) + (image?.data.length ?? 0));
+  const demoContext = p && v.demoContext ? v.demoContext : null;
   const { rows } = await c.query<{ id: string; no: number }>(
-    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id, image_from, example_image_width, example_image_height, github_url)
-     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+    `insert into resource_version (resource_id, no, content, example_input, example_output, changelog, created_by, package, package_name, package_size, package_sha256, package_files, example_image, example_image_type, ai_task_id, image_from, example_image_width, example_image_height, github_url, demo_context)
+     values ($1, (select coalesce(max(no), 0) + 1 from resource_version where resource_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
      returning id, no`,
-    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null, from, image?.size?.width ?? null, image?.size?.height ?? null, v.githubUrl || null],
+    [resourceId, v.content, v.exampleInput, v.exampleOutput, v.changelog, m.id, p?.data ?? null, p?.name ?? null, p?.data.length ?? null, p?.sha256 ?? null, p?.files ?? null, image?.data ?? null, image?.type ?? null, v.aiTaskId || null, from, image?.size?.width ?? null, image?.size?.height ?? null, v.githubUrl || null, demoContext],
   );
   await c.query('update resource set current_version_id = $2, updated_at = now() where id = $1', [resourceId, rows[0].id]);
   return rows[0];
@@ -207,16 +210,26 @@ export const isAuthor = async (c: pg.PoolClient, m: Member, feishuId: string) =>
 /** 留痕的一份：AI 建议是谁做的、原定是谁、为什么转交（t 是 ai_task） */
 export const TRACE = `json_build_object('executor', t.executor, 'model', t.model, 'at', t.finished_at, 'wanted', t.wanted, 'handover', t.handover)`;
 
-// 版本详情不带文件本身，只带包名、大小、指纹
-const VERSION_COLS = 'no, content, example_input, example_output, (example_image is not null or image_from is not null) as has_image, changelog, created_at, package_name, package_size, package_sha256, package_files, github_url, (select ' + TRACE + ' from ai_task t where t.id = ai_task_id) as ai';
+// 版本详情不带文件本身，只带包名、大小、指纹与结构化模拟示范
+const VERSION_COLS = 'no, content, example_input, example_output, (example_image is not null or image_from is not null) as has_image, changelog, created_at, package_name, package_size, package_sha256, package_files, github_url, (select ' + TRACE + ' from ai_task t where t.id = ai_task_id) as ai, demo_spec, demo_status, (demo_req_id is not null) as demo_running, (demo_context is not null and trim(demo_context) <> \'\') as has_demo_context, (select ' + TRACE + ' from ai_task t where t.id = demo_ai_task_id) as demo_ai';
 type VersionRow = {
   no: number; content: string; example_input: string; example_output: string; changelog: string; created_at: Date;
   ai: { executor: string; model: string; at: string; wanted: string; handover: string } | null;
+  demo_spec: unknown | null;
+  demo_status: 'pending' | 'ready' | 'skipped' | 'hidden' | 'failed';
+  demo_running: boolean;
+  has_demo_context: boolean;
+  demo_ai: { executor: string; model: string; at: string; wanted: string; handover: string } | null;
   package_name: string | null; package_size: number | null; package_sha256: string | null; package_files: string[] | null; has_image: boolean; github_url: string | null;
 };
 const toVersion = (resourceId: string, v: VersionRow) => ({
   no: v.no, content: v.content, exampleInput: v.example_input, exampleOutput: v.example_output, changelog: v.changelog, createdAt: v.created_at,
   exampleImage: v.has_image ? imagePath(resourceId, v.no) : null, ai: v.ai,
+  demoSpec: v.demo_status === 'hidden' ? null : v.demo_spec,
+  demoStatus: v.demo_status,
+  demoRunning: v.demo_running,
+  canGenerateDemo: Boolean(v.content.trim() || v.has_demo_context),
+  demoAi: v.demo_status === 'hidden' ? null : v.demo_ai,
   package: v.package_name ? { name: v.package_name, size: v.package_size, sha256: v.package_sha256, files: v.package_files } : null,
   githubUrl: v.github_url,
 });
@@ -391,8 +404,14 @@ export async function changeStatus(pool: pg.Pool, m: Member, id: string, action:
       await c.query(`update resource set status = 'published', published_at = now(), updated_at = now() where id = $1`, [id]);
     } else if (action === 'unpublish') {
       await c.query(`update resource set status = 'unpublished', unpublished_at = now(), updated_at = now(), withdrawn_by_author = $2 where id = $1`, [id, r.by_me]);
+      if (r.current_version_id) {
+        await c.query('update resource_version set demo_req_id = null where id = $1', [r.current_version_id]);
+      }
     } else {
       await c.query(`update resource set status = 'published', unpublished_at = null, updated_at = now(), withdrawn_by_author = false where id = $1`, [id]);
+      if (r.current_version_id) {
+        await c.query(`update resource_version set demo_req_id = null, demo_next_at = now() where id = $1 and demo_status = 'pending'`, [r.current_version_id]);
+      }
     }
     await event(c, id, m.id, action, reason);
   });

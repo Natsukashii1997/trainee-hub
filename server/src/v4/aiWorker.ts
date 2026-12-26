@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 type Executor = 'claude' | 'codex';
-export interface Task { id: string; executor: Executor; prompt: string; schema: unknown }
+export interface Task { id: string; executor: Executor; prompt: string; schema: unknown; timeoutMs?: number }
 export interface Health { ok: boolean; detail: string; checkedAt: string }
 export type Outcome = { output: unknown; model: string } | { error: string; model: string };
 interface Ran { code: number | null; out: string; err: string }
@@ -95,7 +95,7 @@ async function codex(run: Run, t: Task, dir: string): Promise<Outcome> {
     ...CODEX_OFF.flatMap(f => ['-c', `features.${f}=false`]), '-c', 'web_search="disabled"', '-c', 'approval_policy="never"', '-c', 'project_doc_max_bytes=0',
     '--output-schema', join(dir, 'schema.json'), '-o', join(dir, 'out.json'), '-',
   ];
-  const r = await run('/usr/bin/sandbox-exec', args, { cwd: dir, input: t.prompt, timeout: RUN_MS });
+  const r = await run('/usr/bin/sandbox-exec', args, { cwd: dir, input: t.prompt, timeout: t.timeoutMs ?? RUN_MS });
   // 没指定模型时用的是默认模型，开头几行会写明
   const model = r.err.match(/^model: (\S+)/m)?.[1] ?? '';
   if (r.code !== 0) return { error: `Codex 没跑成：${reason(r)}`, model };
@@ -107,7 +107,7 @@ async function claude(run: Run, t: Task, dir: string): Promise<Outcome> {
   const r = await run('claude', [
     '-p', '--safe-mode', '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence',
     '--system-prompt', '你是文本处理程序，只输出要求的 JSON。', '--output-format', 'json', '--json-schema', JSON.stringify(t.schema),
-  ], { cwd: dir, input: t.prompt, timeout: RUN_MS });
+  ], { cwd: dir, input: t.prompt, timeout: t.timeoutMs ?? RUN_MS });
   const body = obj(parse(r.out));
   const model = Object.keys(obj(body.modelUsage))[0] ?? '';
   if (r.code !== 0 || body.is_error) return { error: `Claude 没跑成：${typeof body.result === 'string' ? body.result.slice(0, 200) : reason(r)}`, model };
