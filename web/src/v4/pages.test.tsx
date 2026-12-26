@@ -123,7 +123,7 @@ test('FAQ：搜索进地址和请求；显示条数', async () => {
   open('/v4/knowledge/qa');
   expect(await screen.findByText('怎么写目标')).toBeTruthy();
   expect(screen.getByText('共 7 条')).toBeTruthy();
-  search('搜索问题和答案', ' 目标 ');
+  search('搜索人名、问题和回答', ' 目标 ');
   await waitFor(() => expect(calls.at(-1)).toBe('/qa?q=目标'));
   expect(where()).toBe('/v4/knowledge/qa?q=目标');
 });

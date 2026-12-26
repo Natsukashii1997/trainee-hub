@@ -25,7 +25,6 @@ export function FeaturedList({ q, channel, base, head, onTrail, onChannel, onCle
     <>
       {head({
         total: load.data?.total ?? null,
-        searches: '搜索人名、问题和回答',
         tools: <button type="button" className="v4-btn-s" disabled={load.loading} onClick={() => void load.refresh()}>刷新</button>,
         pick: (
           <select className="v4-pick" aria-label="渠道" value={channel} onChange={e => onChannel(e.target.value)}>

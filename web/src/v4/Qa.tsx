@@ -73,11 +73,11 @@ function Library({ filter }: { filter: Filter }) {
     back?.focus({ preventScroll: true });
   }, [trail.length]);
 
-  const head: QaHead = ({ total, tools, pick, searches }) => (
+  const head: QaHead = ({ total, tools, pick }) => (
     <PageHead
       title="FAQ"
       beside={canReview && <Segmented label="范围" options={VIEWS} value={view} onChange={v => go({ view: v, channel: '' })} />}
-      actions={<>{tools}<SearchBox label={searches} placeholder={searches} value={q} onSearch={v => go({ q: v })} /></>}
+      actions={<>{tools}<SearchBox label="搜索人名、问题和回答" placeholder="搜索人名、问题和回答" value={q} onSearch={v => go({ q: v })} /></>}
       sub={<>{pick ?? <span />}{total !== null && <p className="v4-count">共 {total} 条</p>}</>}
     />
   );
@@ -99,8 +99,8 @@ function Library({ filter }: { filter: Filter }) {
   );
 }
 
-/** 两个切换共用的页头。tools 放在搜索框左边，pick 放在第二行最左，searches 是搜索框里的字 */
-export type QaHead = (p: { total: number | null; searches: string; tools?: ReactNode; pick?: ReactNode }) => ReactNode;
+/** 两个切换共用的页头。tools 放在搜索框左边，pick 放在第二行最左 */
+export type QaHead = (p: { total: number | null; tools?: ReactNode; pick?: ReactNode }) => ReactNode;
 
 function AllList({ q, base, head, onTrail, onClear }: { q: string; base: string; head: QaHead; onTrail?: OpenTrail; onClear: () => void }) {
   const { learnReview, placeOf } = useV4();
@@ -115,7 +115,7 @@ function AllList({ q, base, head, onTrail, onClear }: { q: string; base: string;
 
   return (
     <>
-      {head({ total: data?.total ?? null, searches: '搜索问题和答案' })}
+      {head({ total: data?.total ?? null })}
       <Band>
         <Loaded load={load}>
           {({ rows, total }) => rows.length === 0

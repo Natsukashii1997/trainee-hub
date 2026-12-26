@@ -158,7 +158,7 @@ describe('FAQ：全部', () => {
     override = () => undefined;
     click('重试');
     expect(await screen.findByText('还没有问答。')).toBeTruthy();
-    search('搜索问题和答案', '找不到的词');
+    search('搜索人名、问题和回答', '找不到的词');
     expect(await screen.findByText('没有符合条件的问答。')).toBeTruthy();
     click('清空条件');
     await waitFor(() => expect(where()).toBe('/v4/knowledge/qa'));
@@ -170,10 +170,10 @@ describe('FAQ：全部', () => {
     override = c => (c.params.get('q') === '周报' ? new Promise(ok => { late = () => ok({ body: { entries: [entry()], total: 1, canReviewCoach: false } }); }) : undefined);
     open('/v4/knowledge/qa');
     await screen.findByText('共 2 条');
-    search('搜索问题和答案', '周报');
+    search('搜索人名、问题和回答', '周报');
     await waitFor(() => expect(calls.at(-1)!.params.get('q')).toBe('周报'));
     const slow = calls.at(-1)!;
-    search('搜索问题和答案', '复盘');
+    search('搜索人名、问题和回答', '复盘');
     await screen.findByText('共 1 条');
     expect(slow.signal!.aborted).toBe(true);
     await act(async () => late());
@@ -315,7 +315,7 @@ describe('精选：谁能看', () => {
     await waitFor(() => expect(where()).toBe(`${FEATURED}&q=青鸾&channel=group`));
     click('全部');
     await waitFor(() => expect(where()).toBe('/v4/knowledge/qa?q=青鸾'));
-    expect((screen.getByLabelText('搜索问题和答案') as HTMLInputElement).value).toBe('青鸾');
+    expect((screen.getByLabelText('搜索人名、问题和回答') as HTMLInputElement).value).toBe('青鸾');
     expect(await screen.findByText('没有符合条件的问答。')).toBeTruthy();
   });
 
@@ -587,6 +587,8 @@ describe('追问时间线', () => {
     fireEvent.click(button);
     const d = await dialog('同一话题');
     await waitFor(() => expect(heads(d)).toEqual(['宋词第 116 问', '宋词第 118 问', '宋词第 120 问']));
+    // 没确认过的不当标准答复
+    expect([within(d).getAllByText(/^机器人原答 · /).length, within(d).getAllByText(/^标准答复 · /).length]).toEqual([2, 1]);
     fireEvent.click(within(d).getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(where()).toBe('/v4/knowledge/qa?view=featured');
