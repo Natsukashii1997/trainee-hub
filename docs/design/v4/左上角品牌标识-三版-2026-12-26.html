@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蓝方伴侣（A 版精修）：三种特殊动效选择</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ================= 外壳（只管切换和说明，手机可读） ================= */
+:root{
+  --bg:#F4F5F7; --card:#FFFFFF; --soft:#ECEEF1; --line:#DDE1E7;
+  --ink:#1F232B; --mut:#5D6470; --acc:#0070e0;
+  --sh:0 24px 60px -28px rgba(30,40,60,.28),0 2px 6px rgba(30,40,60,.06);
+  --f:"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --s:1;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f);font-size:16px;line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button{font:inherit;color:inherit}
+.wrap{max-width:1520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.hd{padding-block:34px 0}
+.hd h1{margin:0;font-size:clamp(26px,3.6vw,38px);line-height:1.2;font-weight:800;letter-spacing:-.02em}
+.hd p{margin:10px 0 0;max-width:880px;color:var(--mut);font-size:15px}
+.vsw{margin-top:18px;display:flex;flex-wrap:wrap;gap:10px}
+.vsw button{border:0;cursor:pointer;text-align:left;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:12px;padding:10px 16px 11px;min-width:0;max-width:450px;transition:box-shadow 150ms ease,background-color 150ms ease}
+.vsw button:hover{box-shadow:inset 0 0 0 1px #9ec2ea}
+.vsw button[aria-selected="true"]{box-shadow:inset 0 0 0 2px var(--acc);background:#fafdff}
+.vsw b{display:block;font-size:15px;line-height:1.35;color:var(--ink)}
+.vsw small{display:block;margin-top:2px;font-size:12px;color:var(--mut);line-height:1.45}
+.stage{margin-top:18px}
+.win{background:var(--card);border-radius:14px;box-shadow:var(--sh);overflow:hidden}
+.win>.bar{display:flex;align-items:center;gap:7px;height:40px;padding:0 14px;border-bottom:1px solid var(--line);background:#fbfcfd}
+.win>.bar i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.win>.bar span{flex:1;min-width:0;margin-left:8px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-ctl{display:flex;align-items:center;gap:6px}
+.zoomb{border:0;cursor:pointer;background:var(--soft);color:var(--ink);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:600;white-space:nowrap;min-height:26px}
+.zoomb.pri{background:#0070e0;color:#fff}
+.cap{margin-top:10px;font-size:13px;color:var(--mut)}
+.notes{padding-block:34px 58px}
+.notes h2{margin:0;font-size:20px;font-weight:700}
+.nt{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.nt article{background:var(--card);border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);padding:18px 20px}
+.nt h3{margin:0;font-size:16px;font-weight:700}
+.nt p{margin:8px 0 0;font-size:14px;color:var(--mut);line-height:1.6}
+.nt .rec{box-shadow:inset 0 0 0 2px var(--acc)}
+
+/* ================= 画板：1440 电脑版，窗口窄时等比缩放 ================= */
+.fit{position:relative;overflow:hidden;height:calc(var(--h,860px) * var(--s))}
+.fit.full{overflow-x:auto;height:auto}
+.board{width:1440px;height:var(--h,860px);transform:scale(var(--s));transform-origin:0 0;overflow:hidden;position:relative}
+.fit.full .board{transform:none}
+.board[hidden]{display:none}
+.bare .hd,.bare .notes,.bare .win>.bar,.bare .cap{display:none}
+.bare .wrap{max-width:none;padding-left:0;padding-right:0}
+.bare .stage{margin:0}
+.bare .win{border-radius:0;box-shadow:none;overflow:visible}
+.bare .fit{height:auto;overflow:visible}
+.bare .board{transform:none;width:100%;height:auto;min-height:var(--h,860px)}
+
+/* ================= v4.0 晴空蓝纯净平面舞台（完全沿用网站原质感） ================= */
+#va,#vb,#vc{
+  --v4-blue:#0070e0;
+  --v4-sky:#0099ff;
+  --v4-bg:#fdfdfe;
+  --v4-title:#0b1b2b;
+  --v4-fg:#0b1b2b;
+  --v4-fg-2:#2c4053;
+  --v4-muted:#566879;
+  --v4-faint:#617487;
+  --v4-mist:#f5f9fd;
+  --v4-tint:#e8f3ff;
+  --v4-hair:#e5eef6;
+  --v4-line:#d9e5ef;
+  --v4-tier-0:#ebba00;
+  --v4-tier-1:#a7e66b;
+  --v4-tier-2:#cd99fd;
+  --v4-tier-3:#0070e0;
+  --v4-ease:cubic-bezier(0.22,1,0.36,1);
+  --v4-spring:cubic-bezier(0.34,1.56,0.64,1);
+  --v4-sans:"Geist Sans","Hiragino Sans GB","PingFang SC","Microsoft YaHei",sans-serif;
+  --v4-h1-sans:"Geist Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --v4-mono:"Geist Mono","PingFang SC",ui-monospace,"SF Mono",Menlo,monospace;
+  background:var(--v4-bg);
+  color:var(--v4-fg);
+  font-family:var(--v4-sans);
+  font-size:16px;
+  line-height:24px;
+}
+
+#va .home-stage,#vb .home-stage,#vc .home-stage{position:relative;background:var(--v4-bg);padding-bottom:36px;overflow:hidden}
+#va .home-pixels,#vb .home-pixels,#vc .home-pixels{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+#va .v4-header,#vb .v4-header,#vc .v4-header{position:relative;z-index:2;max-width:1200px;width:100%;height:64px;margin:0 auto;padding:0 32px;display:flex;align-items:center;justify-content:space-between}
+#va .v4-nav,#vb .v4-nav,#vc .v4-nav{position:absolute;left:50%;top:15px;transform:translateX(-50%);display:flex;align-items:center;gap:2px}
+#va .v4-nav span,#vb .v4-nav span,#vc .v4-nav span{height:34px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;font-size:16px;line-height:22px;color:var(--v4-fg)}
+#va .v4-acct,#vb .v4-acct,#vc .v4-acct{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 4px;border-radius:999px;font-size:14px;color:var(--v4-fg-2)}
+#va .v4-avatar,#vb .v4-avatar,#vc .v4-avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#0070e0,#0099ff);color:#fff;font-size:12px;font-weight:600}
+
+#va .hero,#vb .hero,#vc .hero{position:relative;z-index:2;max-width:680px;margin:54px auto 0;padding:0 24px;text-align:center}
+#va .hero h2,#vb .hero h2,#vc .hero h2{margin:0;font-size:50px;line-height:1.18;font-weight:300;letter-spacing:-0.02em;color:var(--v4-title)}
+#va .hero p,#vb .hero p,#vc .hero p{margin:16px 0 0;font-size:16px;line-height:26px;color:var(--v4-muted)}
+#va .hero-acts,#vb .hero-acts,#vc .hero-acts{margin-top:24px;display:inline-flex;align-items:center;gap:12px}
+#va .btn-pri,#vb .btn-pri,#vc .btn-pri{border:0;height:44px;padding:0 22px;border-radius:999px;background:var(--v4-blue);color:#fff;display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:500;box-shadow:0 10px 24px -10px rgb(0 112 224 / 0.45)}
+#va .btn-pri i,#vb .btn-pri i,#vc .btn-pri i{width:11px;height:11px;border-radius:2.5px;background:#fff;display:inline-block}
+#va .btn-sec,#vb .btn-sec,#vc .btn-sec{border:1px solid var(--v4-line);height:44px;padding:0 22px;border-radius:999px;background:#fff;color:var(--v4-fg-2);font-size:15px;display:inline-flex;align-items:center}
+#va .hero-search,#vb .hero-search,#vc .hero-search{margin:34px auto 0;max-width:520px;height:48px;padding:0 18px;border-radius:14px;background:rgb(255 255 255 / 0.94);border:1px solid var(--v4-line);box-shadow:0 10px 28px -18px rgb(0 80 150 / 0.22);display:flex;align-items:center;gap:10px;font-size:15px;color:var(--v4-faint)}
+#va .hero-cursor,#vb .hero-cursor,#vc .hero-cursor{width:2.5px;height:16px;border-radius:1px;background:var(--v4-blue)}
+
+/* ================= 上一版 A 的纯净平面蓝方伴侣（原质感 100% 保留 + 精细细节） ================= */
+#va .buddy-btn,#vb .buddy-btn,#vc .buddy-btn{
+  position:relative;border:0;padding:0;margin:0;cursor:pointer;background:transparent;
+  width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;
+  outline:none;user-select:none;
+}
+#va .buddy-btn:focus-visible,#vb .buddy-btn:focus-visible,#vc .buddy-btn:focus-visible{outline:2px solid var(--v4-sky);outline-offset:3px}
+#va .buddy-box,#vb .buddy-box,#vc .buddy-box{
+  position:relative;width:30px;height:30px;border-radius:8px;
+  /* 纯正晴空蓝平涂 + 极微弱 1px 顶部内光，和「逛逛分享」按钮完全同质感，不花哨 */
+  background:var(--v4-blue);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 0.24),0 6px 14px -7px rgb(0 112 224 / 0.48);
+  display:grid;place-items:center;
+  transform-origin:50% 92%;
+  transition:transform 320ms var(--v4-spring),border-radius 360ms var(--v4-ease),background-color 220ms ease,box-shadow 260ms ease,opacity 220ms ease;
+}
+#va .buddy-btn:hover .buddy-box,#vb .buddy-btn:hover .buddy-box,#vc .buddy-btn:hover .buddy-box{
+  background:#0a7ef0;
+  transform:scale(1.06) rotate(-4deg);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 0.34),0 10px 20px -9px rgb(0 112 224 / 0.56);
+}
+/* 干净对称的白色胶囊像素眼（上一版 A 精修后的黄金比例） */
+#va .buddy-eyes,#vb .buddy-eyes,#vc .buddy-eyes{
+  display:flex;align-items:center;gap:5.6px;margin-top:-1px;
+  transform:translate(var(--gx,0px),var(--gy,0px));
+  transition:transform 140ms var(--v4-ease),opacity 180ms ease;
+}
+#va .buddy-eye,#vb .buddy-eye,#vc .buddy-eye{
+  width:3.5px;height:5.6px;border-radius:999px;background:#fff;
+  transform-origin:center center;
+  transition:transform 150ms var(--v4-ease),height 160ms var(--v4-ease),width 160ms var(--v4-ease),border-radius 150ms ease;
+}
+#va .buddy-box.blink .buddy-eye,#vb .buddy-box.blink .buddy-eye,#vc .buddy-box.blink .buddy-eye{transform:scaleY(0.16)}
+/* 悬停开心微弯眼 + 轻盈四色像素火花 */
+#va .buddy-btn:hover .buddy-eye,#vb .buddy-btn:hover .buddy-eye,#vc .buddy-btn:hover .buddy-eye{
+  width:4.6px;height:4.2px;border-radius:999px 999px 2px 2px;
+  background:transparent;border-top:2.1px solid #fff;border-left:1.4px solid #fff;border-right:1.4px solid #fff;
+  transform:translateY(1px);
+}
+#va .buddy-sparks,#vb .buddy-sparks,#vc .buddy-sparks{position:absolute;inset:0;pointer-events:none}
+#va .buddy-sparks i,#vb .buddy-sparks i,#vc .buddy-sparks i{
+  position:absolute;border-radius:1.4px;opacity:0;
+  transition:transform 360ms var(--v4-spring),opacity 200ms ease;
+}
+#va .buddy-sparks .s0,#vb .buddy-sparks .s0,#vc .buddy-sparks .s0{width:2.6px;height:6px;background:var(--v4-tier-0);left:-5px;top:3px;transform:translate(4px,4px) scale(0.4)}
+#va .buddy-sparks .s1,#vb .buddy-sparks .s1,#vc .buddy-sparks .s1{width:3px;height:7px;background:var(--v4-tier-1);right:-6px;top:-2px;transform:translate(-4px,5px) scale(0.4)}
+#va .buddy-sparks .s2,#vb .buddy-sparks .s2,#vc .buddy-sparks .s2{width:3px;height:6px;background:var(--v4-tier-2);right:-5px;bottom:3px;transform:translate(-5px,-3px) scale(0.4)}
+#va .buddy-sparks .s3,#vb .buddy-sparks .s3,#vc .buddy-sparks .s3{width:2.6px;height:5.5px;background:var(--v4-sky);left:5px;top:-6px;transform:translate(0,5px) scale(0.4)}
+#va .buddy-btn:hover .buddy-sparks i,#vb .buddy-btn:hover .buddy-sparks i,#vc .buddy-btn:hover .buddy-sparks i{opacity:0.9;transform:translate(0,0) scale(1)}
+
+/* ---------- A1（#va）特殊动效：纯净平面「轻柔融化摊软」 ---------- */
+#va .buddy-btn.fx-melt .buddy-box{
+  transform:translateY(3.5px) scaleX(1.30) scaleY(0.56);
+  border-radius:16px 16px 11px 11px / 14px 14px 9px 9px;
+  background:#1280ef;
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 0.22),0 4px 12px -4px rgb(0 112 224 / 0.42);
+  transition:transform 620ms var(--v4-ease),border-radius 620ms var(--v4-ease),background-color 300ms ease;
+}
+#va .buddy-btn.fx-melt .buddy-eyes{transform:translate(0,3.2px)}
+#va .buddy-btn.fx-melt .buddy-eye{transform:scaleX(0.92) scaleY(0.48)}
+
+/* ---------- A2（#vb）特殊动效：四色像素解构重组（呼应首页点阵） ---------- */
+#vb .split-bars{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:3.2px;
+  pointer-events:none;opacity:0;transition:opacity 180ms ease;
+}
+#vb .split-bars i{
+  width:4.4px;border-radius:999px;display:block;transform:scaleY(0.35);
+  transition:transform 360ms var(--v4-spring);
+}
+#vb .split-bars .p0{height:15px;background:var(--v4-tier-0)}
+#vb .split-bars .p1{height:22px;background:var(--v4-tier-1)}
+#vb .split-bars .p2{height:26px;background:var(--v4-tier-2)}
+#vb .split-bars .p3{height:18px;background:var(--v4-tier-3)}
+#vb .buddy-btn.fx-split .buddy-box{
+  transform:scale(0.72);opacity:0;
+  transition:transform 220ms ease-in,opacity 180ms ease;
+}
+#vb .buddy-btn.fx-split .split-bars{opacity:1}
+#vb .buddy-btn.fx-split .split-bars i{animation:v4-pixel-wave 980ms var(--v4-spring) both}
+#vb .buddy-btn.fx-split .split-bars .p0{animation-delay:0ms}
+#vb .buddy-btn.fx-split .split-bars .p1{animation-delay:55ms}
+#vb .buddy-btn.fx-split .split-bars .p2{animation-delay:110ms}
+#vb .buddy-btn.fx-split .split-bars .p3{animation-delay:165ms}
+@keyframes v4-pixel-wave{
+  0%{transform:scaleY(0.4) translateY(3px)}
+  38%{transform:scaleY(1.16) translateY(-3px)}
+  68%{transform:scaleY(0.84) translateY(1.5px)}
+  100%{transform:scaleY(1) translateY(0)}
+}
+
+/* ---------- A3（#vc）特殊动效：弹性跃动摇晃打招呼 ---------- */
+#vc .buddy-btn.fx-hop .buddy-box{
+  animation:v4-buddy-hop 940ms var(--v4-ease) both;
+}
+#vc .buddy-btn.fx-hop .buddy-eye{
+  width:4.6px;height:4.2px;border-radius:999px 999px 2px 2px;
+  background:transparent;border-top:2.1px solid #fff;border-left:1.4px solid #fff;border-right:1.4px solid #fff;
+  transform:translateY(1px);
+}
+@keyframes v4-buddy-hop{
+  0%{transform:translateY(0) scale(1,1) rotate(0deg)}
+  16%{transform:translateY(2px) scale(1.14,0.84) rotate(0deg)}
+  38%{transform:translateY(-6.5px) scale(0.92,1.12) rotate(-9deg)}
+  56%{transform:translateY(-4.5px) scale(0.97,1.05) rotate(8deg)}
+  75%{transform:translateY(1.2px) scale(1.07,0.93) rotate(-3deg)}
+  90%{transform:translateY(-0.5px) scale(0.99,1.01) rotate(1deg)}
+  100%{transform:translateY(0) scale(1,1) rotate(0deg)}
+}
+
+/* ================= 下半区：常态 + 特殊动效并排放大检视 ================= */
+#va .lab-band,#vb .lab-band,#vc .lab-band{
+  background:linear-gradient(180deg,#f5f9fd 0%,#f9fcff 100%);
+  border-top:1px solid var(--v4-hair);
+  padding:26px 0 34px;
+}
+#va .lab-inner,#vb .lab-inner,#vc .lab-inner{
+  max-width:1200px;width:100%;margin:0 auto;padding:0 32px;
+  display:grid;grid-template-columns:1fr 1fr 290px;gap:18px;align-items:stretch;
+}
+#va .lab-card,#vb .lab-card,#vc .lab-card{
+  background:#fff;border-radius:16px;padding:18px 20px;border:1px solid var(--v4-hair);
+  box-shadow:0 10px 26px -22px rgb(11 27 43 / 0.16);
+  display:flex;flex-direction:column;justify-content:space-between;
+}
+#va .lab-head,#vb .lab-head,#vc .lab-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#va .lab-title,#vb .lab-title,#vc .lab-title{margin:0;font-size:13px;font-weight:600;color:var(--v4-title)}
+#va .lab-badge,#vb .lab-badge,#vc .lab-badge{font-family:var(--mono);font-size:11px;color:var(--v4-blue);background:var(--v4-tint);padding:2px 8px;border-radius:999px}
+#va .lab-desc,#vb .lab-desc,#vc .lab-desc{margin:10px 0 0;font-size:13px;line-height:20px;color:var(--v4-muted)}
+#va .zoom-stage,#vb .zoom-stage,#vc .zoom-stage{
+  margin-top:12px;height:132px;border-radius:12px;
+  background:radial-gradient(circle at 50% 45%,#f4f9ff,#fbfdff 76%);
+  border:1px dashed var(--v4-line);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+}
+#va .zoom-26,#vb .zoom-26,#vc .zoom-26{transform:scale(2.6);transform-origin:center center}
+#va .tab-bar,#vb .tab-bar,#vc .tab-bar{
+  margin-top:14px;padding:8px 8px 0;border-radius:10px;background:#e6ecf2;display:flex;align-items:flex-end;
+}
+#va .tab-item,#vb .tab-item,#vc .tab-item{
+  background:#fff;border-radius:8px 8px 0 0;padding:7px 12px;display:inline-flex;align-items:center;gap:7px;
+  font-size:12px;color:var(--v4-title);font-weight:500;
+}
+#va .tab-fav,#vb .tab-fav,#vc .tab-fav{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center}
+#va .tab-fav-s,#vb .tab-fav-s,#vc .tab-fav-s{transform:scale(0.5333);pointer-events:none}
+#va .play-btn,#vb .play-btn,#vc .play-btn{
+  border:0;cursor:pointer;height:28px;padding:0 12px;border-radius:999px;
+  background:var(--v4-tint);color:var(--v4-blue);font-size:12px;font-weight:600;
+}
+#va .play-btn:hover,#vb .play-btn:hover,#vc .play-btn:hover{background:#d8ebff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hd">
+    <h1>蓝方伴侣（上一版 A 精修）：三种特殊动效选择</h1>
+    <p>完全回归你认可的<strong>上一版 A 纯净平面晴空蓝质感 + 干净对称白色胶囊眼</strong>（零玻璃拟态、零卡通大小眼、零多余装饰），保持 <code>30×30px</code> 精确左对齐。平时克制眼神跟随 + 自然眨眼 + 悬停微笑迸四色微像素；下面只差选一个你最喜欢的<strong>特殊偶发动效</strong>。</p>
+    <div class="vsw" role="tablist" aria-label="切换方案">
+      <button role="tab" data-v="a" aria-selected="true"><b>A1 轻柔融化回弹（推荐）</b><small>纯净平面蓝方缓缓融化成圆润扁软糖，小白眼顺势下沉半眯，停顿后利落 Q 弹回原位</small></button>
+      <button role="tab" data-v="b" aria-selected="false"><b>A2 像素拆分重组（呼应首页）</b><small>蓝方瞬间解构成 4 根首页同源四色像素竖条轻快起伏，半秒后唰地聚拢回纯蓝方块</small></button>
+      <button role="tab" data-v="c" aria-selected="false"><b>A3 跃动摇晃打招呼</b><small>蓄力微压扁后轻盈跃起、空中左右摇晃微笑，弹性落地——零形变风险、克制灵动</small></button>
+    </div>
+  </header>
+
+  <section class="stage">
+    <div class="win">
+      <div class="bar">
+        <i></i><i></i><i></i>
+        <span>natsukashii.cn / v4 · 纯净蓝方伴侣 + 特殊动效对比（每隔 4.5s 自动演示一次，也可随时点右上按钮立即触发）</span>
+        <div class="bar-ctl">
+          <button class="zoomb pri" id="triggerNow" type="button">立即演示特殊动效</button>
+          <button class="zoomb" id="zoom" type="button">按 100% 查看</button>
+        </div>
+      </div>
+      <div class="fit" id="fit">
+        <div class="board" id="va" data-v="a" data-h="840"></div>
+        <div class="board" id="vb" data-v="b" data-h="840" hidden></div>
+        <div class="board" id="vc" data-v="c" data-h="840" hidden></div>
+      </div>
+    </div>
+    <p class="cap">在页面移动鼠标看眼神柔和追随，悬停左上角蓝方块看微笑与四色火花；点右上角「立即演示特殊动效」或点击左上角蓝方块即可随时重播。键盘 1 / 2 / 3 切换 A1 / A2 / A3。</p>
+  </section>
+
+  <section class="notes">
+    <h2>三种特殊动效各自取舍（静态外表 100% 一致，都是纯净平面蓝方 + 对称白眼）</h2>
+    <div class="nt">
+      <article class="rec">
+        <h3>A1 轻柔融化回弹（推荐）</h3>
+        <p><strong>得到：</strong>纯净瑞士极简平面质感 + 突然软化融化的极强反差萌，既完全符合整站高级克制调性，又自带让人忍不住多看一眼的灵气和记忆点。</p>
+        <p><strong>放弃：</strong>相比 A2 少了直接变身四色点阵的彩蛋联动。</p>
+      </article>
+      <article>
+        <h3>A2 像素拆分重组</h3>
+        <p><strong>得到：</strong>和首页四色竖条点阵血脉相连到极致——蓝方块本身就是由那 4 根四色像素汇聚而成的，叙事完整度与原创度满分，零卡通感。</p>
+        <p><strong>放弃：</strong>解构瞬间约 0.9 秒内会暂时看不见眼睛，不像 A1 那样全程保持小角色连贯神态。</p>
+      </article>
+      <article>
+        <h3>A3 跃动摇晃打招呼</h3>
+        <p><strong>得到：</strong>最稳妥耐看、绝不破坏几何方体比例，轻轻一跳晃两下打个招呼，既有生命力又始终严谨。</p>
+        <p><strong>放弃：</strong>相比「融化」或「像素重组」，惊喜感略传统一点。</p>
+      </article>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  var ICON_CHEV = '<svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>';
+  var ICON_SEARCH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>';
+  var ICON_ANGLE = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="#0070e0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5"/></svg>';
+
+  function buddyHtml(v, extraCls){
+    var split = v === 'b'
+      ? '<span class="split-bars" aria-hidden="true"><i class="p0"></i><i class="p1"></i><i class="p2"></i><i class="p3"></i></span>'
+      : '';
+    return '<button type="button" class="buddy-btn' + (extraCls ? ' ' + extraCls : '') + '" aria-label="个人技术笔记 首页">'
+      + split
+      + '<span class="buddy-box" data-buddy>'
+      +   '<span class="buddy-eyes" aria-hidden="true"><span class="buddy-eye"></span><span class="buddy-eye"></span></span>'
+      +   '<span class="buddy-sparks" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span>'
+      + '</span></button>';
+  }
+
+  var COPY = {
+    a: {
+      fxTitle: '特殊动效：轻柔融化回弹',
+      fxCls: 'fx-melt',
+      fxDesc: '闲置偶发或点击时，纯净蓝方柔和摊软成扁圆软糖、小白眼下沉半眯，停顿 1.3s 后弹性回正方。点下方区域或右上按钮重播。',
+      idleDesc: '100% 沿用上一版 A 纯净晴空蓝平面质感与对称白胶囊眼；移动鼠标看视线克制跟随、自然眨眼，悬停微笑迸四色火花。'
+    },
+    b: {
+      fxTitle: '特殊动效：四色像素解构重组',
+      fxCls: 'fx-split',
+      fxDesc: '闲置偶发或点击时，蓝方块轻盈散开成 4 根首页同源四色竖条像素起伏跃动，随即重新聚拢回纯蓝方块。',
+      idleDesc: '平时与 A1 完全一致的纯净蓝方 + 对称小白眼；一动起来立刻揭示它和首页四色像素场的同源基因。'
+    },
+    c: {
+      fxTitle: '特殊动效：果冻跃动摇晃',
+      fxCls: 'fx-hop',
+      fxDesc: '闲置偶发或点击回首页时，蓄力微压扁再轻盈跳起、空中左右摇晃弯眼微笑，Q 弹落地。',
+      idleDesc: '平时保持上一版 A 的纯净蓝方与视线追踪，特殊动作始终守住规整几何轮廓，耐看不过度。'
+    }
+  };
+
+  function buildBoard(v){
+    var el = document.getElementById('v' + v);
+    var c = COPY[v];
+    el.innerHTML = ''
+      + '<section class="home-stage">'
+      +   '<canvas class="home-pixels" data-hpix aria-hidden="true"></canvas>'
+      +   '<header class="v4-header">'
+      +     '<div data-hero-slot>' + buddyHtml(v, '') + '</div>'
+      +     '<nav class="v4-nav" aria-label="主导航"><span>首页</span><span>分享</span><span>发现' + ICON_CHEV + '</span><span>知识' + ICON_CHEV + '</span></nav>'
+      +     '<div class="v4-acct"><span class="v4-avatar">常</span><span>常浩</span></div>'
+      +   '</header>'
+      +   '<div class="hero">'
+      +     '<h2>一个人的探索，<br>一群人的起点。</h2>'
+      +     '<p>好用的 Prompt、Skill 和知识都在这里，搜一下就能取用。</p>'
+      +     '<div class="hero-acts"><span class="btn-pri"><i aria-hidden="true"></i>逛逛分享</span><span class="btn-sec">上传一个</span></div>'
+      +     '<div class="hero-search">' + ICON_SEARCH + ICON_ANGLE + '<span>搜索 Prompt、Skill 和知识，试试「周报」</span><span class="hero-cursor" aria-hidden="true"></span></div>'
+      +   '</div>'
+      + '</section>'
+      + '<section class="lab-band">'
+      +   '<div class="lab-inner">'
+      +     '<article class="lab-card">'
+      +       '<div class="lab-head"><p class="lab-title">常态 · 眼神追踪与悬停微笑（2.6×）</p><span class="lab-badge">纯净平面质感</span></div>'
+      +       '<div class="zoom-stage"><div class="zoom-26" data-idle-slot>' + buddyHtml(v, '') + '</div></div>'
+      +       '<p class="lab-desc">' + c.idleDesc + '</p>'
+      +     '</article>'
+      +     '<article class="lab-card">'
+      +       '<div class="lab-head"><p class="lab-title">' + c.fxTitle + '（2.6×）</p><button type="button" class="play-btn" data-replay="' + v + '">再看一遍</button></div>'
+      +       '<div class="zoom-stage" data-fx-stage="' + v + '"><div class="zoom-26">' + buddyHtml(v, c.fxCls) + '</div></div>'
+      +       '<p class="lab-desc">' + c.fxDesc + '</p>'
+      +     '</article>'
+      +     '<article class="lab-card">'
+      +       '<div>'
+      +         '<div class="lab-head"><p class="lab-title">16×16 标签页实景</p><span class="lab-badge">30×30 / rx 8</span></div>'
+      +         '<div class="tab-bar"><div class="tab-item"><span class="tab-fav"><span class="tab-fav-s">' + buddyHtml(v, '') + '</span></span><span>个人技术笔记</span></div></div>'
+      +       '</div>'
+      +       '<p class="lab-desc">去掉多余反光与装饰后，30px 顶栏和 16px 标签页都回到最耐看、和全站最统一的纯净晴空蓝。</p>'
+      +     '</article>'
+      +   '</div>'
+      + '</section>';
+
+    var heroBtn = el.querySelector('[data-hero-slot] .buddy-btn');
+    var fxBtn = el.querySelector('[data-fx-stage] .buddy-btn');
+    var timer = 0;
+
+    function playOn(btn, keepDemo){
+      clearTimeout(timer);
+      btn.classList.remove('fx-melt', 'fx-split', 'fx-hop');
+      void btn.offsetWidth;
+      btn.classList.add(c.fxCls);
+      var dur = v === 'a' ? 1450 : v === 'b' ? 1120 : 980;
+      if (!keepDemo) {
+        timer = setTimeout(function(){ btn.classList.remove(c.fxCls); }, dur);
+      }
+    }
+
+    heroBtn.addEventListener('click', function(){ playOn(heroBtn, false); });
+    el.querySelector('[data-replay]').addEventListener('click', function(){
+      playOn(heroBtn, false);
+      fxBtn.classList.remove(c.fxCls);
+      void fxBtn.offsetWidth;
+      fxBtn.classList.add(c.fxCls);
+    });
+    el.querySelector('[data-fx-stage]').addEventListener('click', function(){
+      playOn(heroBtn, false);
+      fxBtn.classList.remove(c.fxCls);
+      void fxBtn.offsetWidth;
+      fxBtn.classList.add(c.fxCls);
+    });
+    el._playHero = function(){ playOn(heroBtn, false); };
+  }
+
+  ['a','b','c'].forEach(buildBoard);
+
+  /* 全局视线追踪 + 眨眼 */
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduceMotion) {
+    document.addEventListener('pointermove', function(e){
+      var b = document.getElementById('v' + cur);
+      if (!b || b.hidden) return;
+      b.querySelectorAll('[data-hero-slot] [data-buddy], [data-idle-slot] [data-buddy]').forEach(function(box){
+        var r = box.getBoundingClientRect();
+        if (!r.width) return;
+        var dx = e.clientX - (r.left + r.width / 2);
+        var dy = e.clientY - (r.top + r.height / 2);
+        var dist = Math.hypot(dx, dy) || 1;
+        var mag = Math.min(1, dist / 250);
+        box.style.setProperty('--gx', ((dx / dist) * 2.3 * mag).toFixed(2) + 'px');
+        box.style.setProperty('--gy', ((dy / dist) * 1.8 * mag).toFixed(2) + 'px');
+      });
+    }, { passive: true });
+
+    function blinkLoop(){
+      setTimeout(function(){
+        var b = document.getElementById('v' + cur);
+        if (b && !b.hidden) {
+          var targets = b.querySelectorAll('[data-hero-slot] [data-buddy], [data-idle-slot] [data-buddy]');
+          targets.forEach(function(x){ x.classList.add('blink'); });
+          setTimeout(function(){ targets.forEach(function(x){ x.classList.remove('blink'); }); }, 135);
+        }
+        blinkLoop();
+      }, 3300 + Math.random() * 3200);
+    }
+    blinkLoop();
+
+    /* 每 4.5s 自动在首页顶栏演示当前方案的特殊动效 */
+    setInterval(function(){
+      if (document.hidden) return;
+      var b = document.getElementById('v' + cur);
+      if (b && !b.hidden && b._playHero) b._playHero();
+    }, 4500);
+  }
+
+  /* 首页背景四色像素点阵 */
+  var CELL = 1 / 0.14;
+  var TIERS = [
+    { color: '#ebba00', width: 0.085, alpha: 0.54 },
+    { color: '#a7e66b', width: 0.33, alpha: 0.56 },
+    { color: '#cd99fd', width: 0.495, alpha: 0.58 },
+    { color: '#0070e0', width: 0.66, alpha: 0.84 }
+  ];
+  var pixRunners = [];
+  document.querySelectorAll('[data-hpix]').forEach(function(canvas){
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    var w = 0, h = 0, cols = 1, rows = 1, heat = new Float32Array(1), heads = [];
+    function spawn(warm){
+      var left = Math.random() < 0.5;
+      var fx = left ? 0.05 + Math.random() * 0.18 : 0.77 + Math.random() * 0.18;
+      var horiz = Math.random() < 0.55;
+      var dx = horiz ? (Math.random() < 0.5 ? 1 : -1) : 0;
+      var dy = horiz ? 0 : (Math.random() < 0.5 ? 1 : -1);
+      var dur = 3200 + Math.random() * 2000;
+      var x0 = Math.floor(fx * cols), y0 = Math.floor((0.18 + Math.random() * 0.55) * rows);
+      for (var i = 0; i < 3; i++) heads.push({ x: x0 + (dy ? i * 2 : 0), y: y0 + (dx ? i * 2 : 0), dx: dx, dy: dy, stepMs: 170 + Math.random() * 80, halfLen: 4.5 + Math.random() * 2.5, age: warm ? Math.random() * dur * 0.65 : 0, dur: dur, strength: 1.26 - i * 0.16 });
+    }
+    function resize(){
+      var p = canvas.parentElement;
+      if (!p || !p.clientWidth) return;
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = p.clientWidth; h = p.clientHeight;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cols = Math.max(1, Math.ceil(w / CELL)); rows = Math.max(1, Math.ceil(h / CELL));
+      heat = new Float32Array(cols * rows);
+      if (!heads.length) for (var i = 0; i < 6; i++) spawn(true);
+    }
+    function draw(dt){
+      var b = canvas.closest('.board');
+      if (!b || b.hidden || !w) return;
+      ctx.clearRect(0, 0, w, h); heat.fill(0);
+      for (var i = 0; i < heads.length; i++) {
+        var hd = heads[i];
+        if (!reduceMotion) { hd.age += dt; hd.x += hd.dx * (dt / hd.stepMs); hd.y += hd.dy * (dt / hd.stepMs); }
+        var p = hd.age / hd.dur; if (p <= 0 || p >= 1) continue;
+        var peak = hd.strength * Math.pow(Math.sin(Math.PI * p), 0.65);
+        var span = Math.ceil(hd.halfLen * 1.4);
+        for (var s = -span; s <= span; s++) {
+          var cx = Math.round(hd.x) + hd.dx * s, cy = Math.round(hd.y) + hd.dy * s;
+          if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+          if (cx > cols * 0.27 && cx < cols * 0.73) continue;
+          if (cy * CELL < 64) continue;
+          var u = s / hd.halfLen, v = peak * Math.exp(-1.8 * u * u);
+          if (v > heat[cy * cols + cx]) heat[cy * cols + cx] = v;
+        }
+      }
+      if (!reduceMotion) { heads = heads.filter(function(x){ return x.age < x.dur; }); while (heads.length < 18) spawn(false); }
+      for (var c = 0; c < cols; c++) {
+        var rt = -1, rs = 0;
+        for (var r = 0; r <= rows; r++) {
+          var t = -1;
+          if (r < rows) { var v = heat[r * cols + c]; if (v >= 0.2) t = v < 0.4 ? 0 : v < 0.6 ? 1 : v < 0.8 ? 2 : 3; }
+          if (t !== rt) {
+            if (rt >= 0) {
+              var cfg = TIERS[rt], bw = cfg.width * CELL;
+              ctx.globalAlpha = cfg.alpha * 0.85; ctx.fillStyle = cfg.color;
+              ctx.beginPath();
+              if (ctx.roundRect) ctx.roundRect(c * CELL + (CELL - bw) / 2, rs * CELL + 0.35, bw, (r - rs) * CELL - 0.7, bw * 0.44);
+              else ctx.rect(c * CELL + (CELL - bw) / 2, rs * CELL + 0.35, bw, (r - rs) * CELL - 0.7);
+              ctx.fill();
+            }
+            rt = t; rs = r;
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    pixRunners.push({ resize: resize, draw: draw });
+  });
+
+  function syncPix(){ pixRunners.forEach(function(r){ r.resize(); r.draw(0); }); }
+  var lastT = 0;
+  function tick(t){
+    if (!document.hidden && t - lastT >= 38) {
+      var dt = lastT ? Math.min(80, t - lastT) : 38; lastT = t;
+      pixRunners.forEach(function(r){ r.draw(dt); });
+    }
+    if (!reduceMotion) requestAnimationFrame(tick);
+  }
+
+  /* 外壳切换 */
+  var root = document.documentElement, fit = document.getElementById('fit'), zoom = document.getElementById('zoom'), triggerNow = document.getElementById('triggerNow');
+  var tabs = [].slice.call(document.querySelectorAll('.vsw [data-v]')), boards = [].slice.call(document.querySelectorAll('.board'));
+  var full = false, cur = 'a';
+  function boardH(b){
+    var sum = 0;
+    if (b && !b.hidden) [].slice.call(b.children).forEach(function(ch){ sum += ch.offsetHeight; });
+    return sum > 300 ? sum : parseInt(b.getAttribute('data-h') || '840', 10);
+  }
+  function scale(){
+    var b = document.getElementById('v' + cur);
+    var h = boardH(b);
+    b.style.height = root.classList.contains('bare') ? 'auto' : (h + 'px');
+    fit.style.setProperty('--h', h + 'px');
+    var s = (full || root.classList.contains('bare')) ? 1 : Math.min(1, fit.clientWidth / 1440);
+    root.style.setProperty('--s', s.toFixed(4));
+  }
+  function show(v){
+    if (!document.getElementById('v' + v)) return;
+    cur = v;
+    tabs.forEach(function(t){ t.setAttribute('aria-selected', String(t.dataset.v === v)); });
+    boards.forEach(function(b){ b.hidden = b.dataset.v !== v; });
+    scale();
+    requestAnimationFrame(function(){ scale(); syncPix(); });
+  }
+  function fromHash(){
+    var h = location.hash.replace('#', '');
+    var m = /^bare-([abc])$/.exec(h);
+    root.classList.toggle('bare', !!m);
+    show(m ? m[1] : (/^[abc]$/.test(h) ? h : cur));
+  }
+  tabs.forEach(function(t){ t.addEventListener('click', function(){ show(t.dataset.v); try { history.replaceState(null, '', '#' + t.dataset.v); } catch(e){} }); });
+  zoom.addEventListener('click', function(){ full = !full; fit.classList.toggle('full', full); zoom.textContent = full ? '适应窗口' : '按 100% 查看'; scale(); requestAnimationFrame(syncPix); });
+  triggerNow.addEventListener('click', function(){ var b = document.getElementById('v' + cur); if (b && b._playHero) b._playHero(); });
+  document.addEventListener('keydown', function(e){ var k = {'1':'a','2':'b','3':'c'}[e.key]; if (k && !e.metaKey && !e.ctrlKey && !/input|textarea/i.test(e.target.tagName)) show(k); });
+  window.addEventListener('resize', function(){ scale(); syncPix(); });
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+  requestAnimationFrame(function(){ scale(); syncPix(); if (!reduceMotion) requestAnimationFrame(tick); });
+})();
+</script>
+</body>
+</html>

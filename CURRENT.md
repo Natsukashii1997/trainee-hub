@@ -47,6 +47,28 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## v4.0 左上角品牌标识升级为 A2「蓝方伴侣·像素拆分重组」及浏览器图标套组同步（2026-12-26，Antigravity，常浩看过三版方案页后回复「选择A2」；开发与本地验证完成，待审查、合并、发布）
+
+- 时间：开工 `2026-12-26 23:18`。来由：#218（落实常浩选定的 A2 方案，替换过具象的「归帆灯海」帆船图标，回归纯净平面晴空蓝方块 + 对称白胶囊眼，并增加四色像素拆分重组动效与同步浏览器图标套组）。已登记 DECIDED.md 一行并标注旧行取代。
+- 改了哪些文件：
+  - `web/src/v4/TopNav.tsx`、`web/src/v4/v4.css`：新增 `BrandLogo` 组件替换原 `.v4-sail-logo` SVG——`30×30px`、`border-radius: 8px` 纯净晴空蓝 `#0070e0` 平面方块与对称白胶囊眼；仅在 `.v4-root` 容器内监听 `pointermove`/`pointerleave` 做克制眼神微跟随（不挂全局 `window`/`document` 监听），配备随机自然眨眼、悬停弯眼微笑迸四色微像素火花，以及点击（含子页点回首页承接）与闲置偶发触发的 4 根首页同源四色像素竖条解构重组动效；`prefers-reduced-motion: reduce` 下全关、后台暂停、卸载全量清理定时器与监听。
+  - `web/public/favicon.svg`、`web/public/favicon-32.png`、`web/public/apple-touch-icon.png`、`web/public/icon-512.png`：同步重绘为纯净晴空蓝方块 + 光学居中对称白胶囊眼套组（`favicon.svg` 兼顾深浅标签页，`apple-touch-icon.png` 为 iOS 满铺蓝底）。
+  - `web/src/v4/BrandLogo.test.tsx`、`docs/DECIDED.md`、`docs/design/v4/左上角品牌标识-三版-2026-12-26.html`、`docs/design/v4/品牌标识-A2像素拆分重组-1440-2026-12-26.png`。
+- 测试：`npm run typecheck` 通过；`npx vitest run` 原样结果 `Test Files  48 passed (48)` / `Tests  595 passed (595)`；`npm run test:server` 原样结果 `ℹ tests 612` / `ℹ pass 612` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 29` / `ℹ pass 29` / `ℹ fail 0`；`check-rules` 通过；`npm run build` 通过。
+- 审查：待独立审查员审完填入。
+- 验证：本机编译 `dist/` 用 `chrome-headless-shell` 在 1440×900 实拍并量测首页与分享页：Logo 为 `30×30px`、`rgb(0, 112, 224)`、`radius: 8px`、`2` 白眼 + `4` 四色竖条；点击立即触发 `.fx-split` 显现四色像素波；分享页 `logoLeft === h1Left === 146.5px` 零误差左对齐；0 横向溢出、0 报错。未在真实 Safari 标签页图标缓存刷新后实测。
+- 截图：三版对比页 `docs/design/v4/左上角品牌标识-三版-2026-12-26.html`，基线截图 `docs/design/v4/品牌标识-A2像素拆分重组-1440-2026-12-26.png`，其余拆分态与分享页对齐图在 `evidence/logo-a2-live-2026-12-26/`。
+- 与授权不一致之处、遗留问题、范围外发现：无；首页 1:1 结构与冬青黑体 300、分享页 280ms 发牌入场、书签丝带收藏、页头统一与点阵均未改动。
+- 本轮新坑：无
+
+### 改前改后功能对照
+
+| 原有功能 | 改后状态 | 核对方式 |
+|---|---|---|
+| 点击左上角 Logo 返回首页 `/v4` 且保留无障碍标签 `${SITE_NAME} 首页` | 保持不变；点击同时触发 A2 四色像素拆分重组（子页回首页自动承接），减少动态效果时纯导航无动效 | `web/src/v4/BrandLogo.test.tsx`（3/3） |
+| 首页不在全局 `window`/`document` 挂指针监听（`HomeV4.test.tsx` 约束） | 保持不变；Logo 视线追踪仅绑定在 `.v4-root` 容器并随卸载清理 | `web/src/v4/HomeV4.test.tsx`（17/17） |
+| 顶栏与正文左轴精确对齐、浏览器图标套组齐全 | `30×30px` 精确左对齐（`146.5px`），`favicon.svg`/`favicon-32.png`/`apple-touch-icon.png`/`icon-512.png` 全量同步 | 1440px 无头 Chromium 实测与图标目视核验 |
+
 ## GitHub Tidings 的取数并进平台，先试跑（2026-12-26，Claude，常浩看过方案后回复「按方案做，周报停」；PR #217 已合并，23:15 已上线，服务器开始试跑，页面仍读旧数据）
 
 - 时间：开工 `2026-12-26 21:52`。来由：#216，旧站取数不稳：代理一断就全断、缺一小时整天作废、一天只补 2 次。

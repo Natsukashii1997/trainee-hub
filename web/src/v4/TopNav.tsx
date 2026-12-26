@@ -1,8 +1,9 @@
 // v4 顶栏：logo、四页导航、右上角的登录或账号（#112、#150）。原站顶上的通告条不要（常浩 2026-12-18）；
 // 右上角不放「上传分享」（常浩 2026-12-23）。「分享」没有下拉，点了直接进，上传按钮和 Prompt / Skill 切换都在分享页上；
 // 顺序是首页、分享、发现、知识（常浩 2026-12-25，#176）。
+// 左上角品牌标识：纯净平面晴空蓝方块伴侣 + A2 四色像素拆分重组（常浩 2026-12-26，#218）。
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
-import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { SITE_NAME } from './site';
 
@@ -33,6 +34,141 @@ export const NAV: NavItem[] = [
 ];
 
 interface Rect { left: number; width: number }
+
+const SPLIT_MS = 1120;
+const reducedMotion = () => typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+// 从子页点击左上角回首页时，TopNav 会随 HomeV4 重新挂载；500ms 内承接这次点击的像素拆分重组
+let pendingSplitUntil = 0;
+
+/** 左上角品牌标识：纯净晴空蓝方块 + 对称白胶囊眼 + A2 四色像素拆分重组（#218） */
+function BrandLogo({ pathname }: { pathname: string }) {
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const hoverRef = useRef(false);
+  const splitTimer = useRef<number>(0);
+  const [blink, setBlink] = useState(false);
+  const [splitKey, setSplitKey] = useState(0);
+  const [splitting, setSplitting] = useState(false);
+
+  const playSplit = useCallback(() => {
+    if (reducedMotion()) return;
+    window.clearTimeout(splitTimer.current);
+    setSplitKey(k => k + 1);
+    setSplitting(true);
+    splitTimer.current = window.setTimeout(() => setSplitting(false), SPLIT_MS);
+  }, []);
+
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  useEffect(() => {
+    if (reducedMotion()) return;
+    let alive = true;
+    let raf = 0;
+    let pendingPt: { x: number; y: number } | null = null;
+    let blinkNext = 0;
+    let blinkEnd = 0;
+    let idleSplit = 0;
+
+    if (pathnameRef.current === '/v4' && Date.now() < pendingSplitUntil) {
+      pendingSplitUntil = 0;
+      playSplit();
+    }
+
+    const applyGaze = () => {
+      raf = 0;
+      const pt = pendingPt;
+      const box = boxRef.current;
+      if (!alive || !pt || !box || document.hidden) return;
+      const r = box.getBoundingClientRect();
+      if (!r.width) return;
+      const dx = pt.x - (r.left + r.width / 2);
+      const dy = pt.y - (r.top + r.height / 2);
+      const dist = Math.hypot(dx, dy) || 1;
+      const mag = Math.min(1, dist / 250);
+      box.style.setProperty('--gx', `${((dx / dist) * 2.3 * mag).toFixed(2)}px`);
+      box.style.setProperty('--gy', `${((dy / dist) * 1.8 * mag).toFixed(2)}px`);
+    };
+
+    const scope = boxRef.current?.closest('.v4-root') ?? boxRef.current?.closest('header');
+    const onMove = (e: Event) => {
+      const pt = e as PointerEvent;
+      pendingPt = { x: pt.clientX, y: pt.clientY };
+      if (!raf) raf = window.requestAnimationFrame(applyGaze);
+    };
+    const onLeaveScope = () => {
+      pendingPt = null;
+      const box = boxRef.current;
+      if (!box) return;
+      box.style.setProperty('--gx', '0px');
+      box.style.setProperty('--gy', '0px');
+    };
+
+    const scheduleBlink = () => {
+      blinkNext = window.setTimeout(() => {
+        if (!alive) return;
+        if (!document.hidden && !hoverRef.current) {
+          setBlink(true);
+          blinkEnd = window.setTimeout(() => {
+            if (alive) setBlink(false);
+          }, 135);
+        }
+        scheduleBlink();
+      }, 3800 + Math.random() * 3400);
+    };
+
+    const scheduleIdleSplit = (first: boolean) => {
+      const wait = first ? 9500 + Math.random() * 3500 : 18000 + Math.random() * 10000;
+      idleSplit = window.setTimeout(() => {
+        if (!alive) return;
+        if (!document.hidden && !hoverRef.current) playSplit();
+        scheduleIdleSplit(false);
+      }, wait);
+    };
+
+    scope?.addEventListener('pointermove', onMove, { passive: true });
+    scope?.addEventListener('pointerleave', onLeaveScope);
+    scheduleBlink();
+    scheduleIdleSplit(true);
+
+    return () => {
+      alive = false;
+      if (raf) window.cancelAnimationFrame(raf);
+      window.clearTimeout(blinkNext);
+      window.clearTimeout(blinkEnd);
+      window.clearTimeout(idleSplit);
+      window.clearTimeout(splitTimer.current);
+      scope?.removeEventListener('pointermove', onMove);
+      scope?.removeEventListener('pointerleave', onLeaveScope);
+    };
+  }, [playSplit]);
+
+  return (
+    <Link
+      to="/v4"
+      className={`v4-logo v4-buddy-logo${splitting ? ' fx-split' : ''}`}
+      aria-label={`${SITE_NAME} 首页`}
+      onMouseEnter={() => { hoverRef.current = true; }}
+      onMouseLeave={() => { hoverRef.current = false; }}
+      onClick={() => {
+        if (!reducedMotion() && pathname !== '/v4') pendingSplitUntil = Date.now() + 500;
+        playSplit();
+      }}
+    >
+      <span key={splitKey} className="v4-split-bars" aria-hidden="true">
+        <i className="p0" /><i className="p1" /><i className="p2" /><i className="p3" />
+      </span>
+      <span ref={boxRef} className={`v4-buddy-box${blink ? ' blink' : ''}`} aria-hidden="true">
+        <span className="v4-buddy-eyes">
+          <span className="v4-buddy-eye" />
+          <span className="v4-buddy-eye" />
+        </span>
+        <span className="v4-buddy-sparks">
+          <i className="s0" /><i className="s1" /><i className="s2" /><i className="s3" />
+        </span>
+      </span>
+    </Link>
+  );
+}
 
 /** account：右上角放什么——没登录是「登录」，登录后是头像和名字 */
 export function TopNav({ account }: { account?: ReactNode } = {}) {
@@ -100,25 +236,9 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
     to.focus();
   };
 
-  const maskId = useId();
   return (
     <header className="v4-header">
-      <Link to="/v4" className="v4-logo v4-sail-logo" aria-label={`${SITE_NAME} 首页`}>
-        <svg viewBox="-34 -34 68 68" width="28" height="28" fill="none" aria-hidden="true">
-          <defs>
-            <mask id={maskId}>
-              <rect x="-36" y="-36" width="72" height="72" fill="#ffffff" />
-              <path className="ts-ripple" d="M -18.2 15.8 C -12.6 12.1, -6.2 12.1, -0.4 15.0 C 5.6 18.0, 12.2 18.0, 18.0 14.8 C 18.7 14.4, 19.3 15.1, 18.8 15.8 C 13.0 19.6, 5.4 20.0, -1.0 16.9 C -6.6 14.2, -12.2 14.2, -17.6 17.0 C -18.3 17.3, -18.9 16.3, -18.2 15.8 Z" fill="#000000" />
-            </mask>
-          </defs>
-          <circle className="ts-sun" cx="-16.4" cy="-18.2" r="5.0" fill="#f5c400" />
-          <g className="ts-sails">
-            <path d="M 3.0 -29.6 C 3.6 -30.2, 4.6 -30.0, 5.2 -29.4 C 15.8 -19.0, 21.8 -7.8, 21.6 3.0 C 21.6 4.0, 20.7 4.7, 19.7 4.5 C 13.4 3.2, 7.2 3.3, 2.4 4.6 C 1.5 4.8, 0.8 4.1, 1.0 3.2 C 3.2 -6.8, 3.6 -17.8, 2.5 -28.6 C 2.4 -29.0, 2.6 -29.3, 3.0 -29.6 Z" fill="#0070e0" />
-            <path d="M -2.2 -19.8 C -1.6 -20.5, -0.6 -20.2, -0.5 -19.3 C 0.4 -11.4, 0.2 -3.6, -0.8 3.2 C -0.9 4.0, -1.7 4.5, -2.5 4.3 C -6.2 3.3, -10.0 3.1, -13.6 3.6 C -14.6 3.7, -15.3 2.9, -15.0 2.0 C -13.2 -4.8, -8.8 -12.4, -2.2 -19.8 Z" fill="#0b1b2b" />
-          </g>
-          <path className="ts-sea" d="M -26.6 7.4 C -18.2 4.5, -9.6 5.1, -0.5 8.4 C 8.4 11.6, 17.5 11.8, 26.6 8.3 C 28.2 7.7, 29.2 8.7, 28.4 10.2 A 30.5 30.5 0 0 1 -28.4 10.2 C -29.1 8.7, -28.2 7.9, -26.6 7.4 Z" fill="#0b1b2b" mask={`url(#${maskId})`} />
-        </svg>
-      </Link>
+      <BrandLogo pathname={pathname} />
       <nav
         className="v4-nav"
         ref={navRef}
