@@ -1351,6 +1351,7 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 .v4-rank-title { display: flex; align-items: baseline; gap: 9px; }
 .v4-rank-title h3 { font-size: 17px; line-height: 24px; font-weight: 600; letter-spacing: -0.018em; color: var(--v4-title); }
 .v4-rank-title p { font-size: 13px; line-height: 18px; color: var(--v4-faint); }
+.v4-rank-title .v4-rank-late { color: var(--v4-red); }
 
 /* 小号分段滑块（近 7 天 / 近 30 天） */
 .v4-rank-span { position: relative; display: inline-flex; padding: 2px; border-radius: 10px; background: var(--v4-well); }

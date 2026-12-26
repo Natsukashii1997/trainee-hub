@@ -1,18 +1,20 @@
 #!/bin/bash
 # Mac 上的 launchd 定时任务（docs/部署.md）：
-#   bash scripts/schedule.sh projects|backup|ai install|uninstall|status
+#   bash scripts/schedule.sh projects|covers|backup|ai install|uninstall|status
 # projects：每天把 GitHub 项目数据传到服务器（#125，常浩 2026-12-21 同意装）；backup：每天把数据库备份拉到 Mac（#134）。
+# covers：给服务器上的精选做封面图，一天几次，没有要做的就看一眼（#216）。
 # ai：AI 助手常驻，接线上平台（#134，常浩 2026-12-22 同意装）。
 # 都是本机常驻配置，装之前要常浩同意。直接启动 node，不经过 shell：launchd 起的 shell 读不了「文稿」目录（全局坑 G-05）。
 set -euo pipefail
 JOB=${1:-}
 case "$JOB" in
   projects) ARGS=(scripts/export-projects.mjs --server); HOURS="9 19 21 23"; MINUTE=10 ;;
+  covers) ARGS=(scripts/push-covers.mjs); HOURS="9 11 13 15 17 19 20 21 22 23"; MINUTE=25 ;;
   # 服务器 03:30 备份；一天试两次，当天拉过就跳过
   backup) ARGS=(scripts/pull-backup.mjs); HOURS="10 20"; MINUTE=20 ;;
   # 一直开着，退出了隔 30 秒再拉起；要找得到 node、claude、codex
   ai) ARGS=(scripts/ai-online.mjs); HOURS=""; MINUTE="" ;;
-  *) echo "用法：bash scripts/schedule.sh projects|backup|ai install|uninstall|status" >&2; exit 2 ;;
+  *) echo "用法：bash scripts/schedule.sh projects|covers|backup|ai install|uninstall|status" >&2; exit 2 ;;
 esac
 LABEL=cn.trainee-hub.$JOB
 # 总是指向主目录，在工作树里装也一样
@@ -72,7 +74,7 @@ EOF
     [ ! -f "$LOG" ] || tail -4 "$LOG"
     ;;
   *)
-    echo "用法：bash scripts/schedule.sh projects|backup|ai install|uninstall|status" >&2
+    echo "用法：bash scripts/schedule.sh projects|covers|backup|ai install|uninstall|status" >&2
     exit 2
     ;;
 esac

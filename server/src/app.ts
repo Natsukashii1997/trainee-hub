@@ -148,7 +148,7 @@ export interface AppOptions {
 }
 
 /** 本机和 scripts/export-projects.mjs 的默认位置一致；服务器上由 deploy/trainee-hub.service 指定 */
-const PROJECTS_FILE = join(homedir(), 'Library/Application Support/trainee-hub/projects.json');
+export const PROJECTS_FILE = join(homedir(), 'Library/Application Support/trainee-hub/projects.json');
 
 export function createApp(pool: pg.Pool, options: AppOptions = {}): http.Server {
   const demo = options.demo === true;

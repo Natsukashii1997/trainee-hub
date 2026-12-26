@@ -44,6 +44,14 @@ test('涨星榜先看近 7 天，可以切到近 30 天，刷新还在；悬停�
   expect(screen.getByRole('button', { name: '近 7 天' }).getAttribute('aria-pressed')).toBe('true');
 });
 
+test('晚了一次更新以上的榜写明数据停在几号，别的榜不写', () => {
+  open([{ ...d7, late: true }, d30, skills]);
+  expect(board('涨星榜').getByText('数据停在 12.18')).toBeTruthy();
+  expect(board('历史榜').queryByText(/数据停在/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '近 30 天' }));
+  expect(screen.queryByText(/数据停在/)).toBeNull();
+});
+
 test('换近 7 天、近 30 天：两边都在的从原来的名次滑过去，新进来的淡入；减少动态效果时直接换', () => {
   vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) { return [...this.parentElement!.children].indexOf(this) * 68; });
   open([d7, d30, skills]);

@@ -219,7 +219,8 @@ export interface Project {
   ai: { by: string; at: string } | null;
 }
 export type BoardId = 'picks' | 'd7' | 'd30' | 'skills';
-export interface Board { id: BoardId; day: string; items: Project[] }
+/** late：晚了一次更新以上，页面上写明数据停在几号 */
+export interface Board { id: BoardId; day: string; items: Project[]; late?: boolean }
 /** failed：最新的数据文件读不了，boards 是上次的 */
 export const fetchProjects = () => json<{ boards: Board[]; failed: boolean }>('/discover/projects');
 
@@ -332,7 +333,7 @@ export const createAgentKey = (name: string, purpose: KeyPurpose) => json<{ toke
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
 
 export type Executor = 'claude' | 'codex';
-export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify' | 'batch' | 'wiki' | 'demo';
+export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify' | 'batch' | 'wiki' | 'demo' | 'projects';
 export const EXECUTOR_TEXT: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
 /** AI 产出的留痕：wanted 是原定执行方，转交给备用时 handover 写原因 */
 export interface AiTrace { executor: Executor; model: string; at: string; wanted: Executor; handover: string }

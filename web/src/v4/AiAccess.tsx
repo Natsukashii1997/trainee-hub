@@ -13,6 +13,7 @@ const FEATURES: Record<AiFeature, { name: string; reads: string; writes: string 
   batch: { name: '批量上传起标题和归类', reads: '拆开的每条 Prompt 的标题和正文开头', writes: '批量上传的表单，作者看过再发布' },
   wiki: { name: '知识库整理', reads: '原料、FAQ、最相关的几页正文、全部页面标题', writes: '知识库页面，自动发布，不用确认；每一版都留着，能退回' },
   demo: { name: '使用示范模拟示例', reads: '已上架版本的标题、正文或新传 Skill 的 SKILL.md 摘录', writes: '详情弹窗右栏模拟示例，空闲时自动生成，不覆盖作者样例，可重新生成或隐藏' },
+  projects: { name: 'GitHub 项目简介和归类', reads: 'GitHub 上公开项目的名字、介绍、README', writes: '发现页 GitHub Tidings 的中文简介和精选分类，空闲时自动写，不用确认；没写好之前显示 GitHub 上的原文' },
 };
 
 export default function AiAccess() {
