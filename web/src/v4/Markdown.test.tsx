@@ -207,3 +207,21 @@ test('目录提取：跳过代码块里的 #，剥掉行内标记，并与锚点
   const { container } = render(<MemoryRouter><Markdown text={md} anchorPrefix="kb" /></MemoryRouter>);
   expect([...container.querySelectorAll('h2, h3')].map(h => h.id)).toEqual(['kb-0', 'kb-1', 'kb-2']);
 });
+
+test('目录提取：跳过含 # 开头的 Markdown 表格与带括号链接，与渲染锚点严格同源', () => {
+  const md = [
+    '# 序号 | 说明',
+    '--- | ---',
+    '1 | 第一条',
+    '## 表格里的假标题 | 仍是表格行',
+    '',
+    '## 真实章节 [参考](https://example.com/a_(b))',
+    '### 细节',
+  ].join('\n');
+  expect(extractHeadings(md, 'kb')).toEqual([
+    { id: 'kb-0', level: 2, text: '真实章节 参考' },
+    { id: 'kb-1', level: 3, text: '细节' },
+  ]);
+  const { container } = render(<MemoryRouter><Markdown text={md} anchorPrefix="kb" /></MemoryRouter>);
+  expect([...container.querySelectorAll('h2, h3')].map(h => h.id)).toEqual(['kb-0', 'kb-1']);
+});

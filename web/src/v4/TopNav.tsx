@@ -43,6 +43,8 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
   const [hover, setHover] = useState<number | null>(null);
   const [pill, setPill] = useState<Rect | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
+  const [anchorInstant, setAnchorInstant] = useState(true);
+  const prevAnchor = useRef<number | null>(null);
   // 底色第一次出现时不从别处滑过来，直接在当前项上淡入
   const [instant, setInstant] = useState(true);
   const leaveTimer = useRef<number>(0);
@@ -52,10 +54,13 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
   useLayoutEffect(() => {
     const nav = navRef.current;
     const el = activeIdx >= 0 ? itemRefs.current[activeIdx] : null;
-    if (!nav || !el) { setAnchor(null); return; }
+    if (!nav || !el) { prevAnchor.current = null; setAnchor(null); return; }
     const a = el.getBoundingClientRect();
     const b = nav.getBoundingClientRect();
-    setAnchor(a.left - b.left + a.width / 2 - 7);
+    const next = a.left - b.left + a.width / 2 - 7;
+    setAnchorInstant(prevAnchor.current === null);
+    prevAnchor.current = next;
+    setAnchor(next);
   }, [activeIdx, pathname]);
 
   useLayoutEffect(() => {
@@ -130,7 +135,7 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
           aria-hidden="true"
         />
         <span
-          className={`v4-nav-anchor${anchor !== null ? ' on' : ''}`}
+          className={`v4-nav-anchor${anchor !== null ? ' on' : ''}${anchorInstant ? ' instant' : ''}`}
           style={anchor !== null ? { transform: `translateX(${anchor}px)` } : undefined}
           aria-hidden="true"
         />

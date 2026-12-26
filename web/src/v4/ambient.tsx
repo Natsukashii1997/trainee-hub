@@ -29,7 +29,7 @@ export function RouteTide() {
   );
 }
 
-/** 子页安全外缘微光点阵：延续首页 pixelSim 四色竖条语言，只在视口左右外侧 8% 留白区轻柔漂移 */
+/** 子页安全外缘微光点阵：延续首页 pixelSim 四色竖条语言，按 1200px 主内容区外侧真实留白带轻柔漂移 */
 export function SubAmbient() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -43,6 +43,8 @@ export function SubAmbient() {
     let h = 0;
     let cols = 1;
     let rows = 1;
+    let gutterCols = 0;
+    let heat = new Float32Array(1);
     interface Drop { x: number; y: number; dx: number; dy: number; stepMs: number; halfLen: number; age: number; dur: number; strength: number }
     let heads: Drop[] = [];
 
@@ -55,18 +57,22 @@ export function SubAmbient() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       cols = Math.max(1, Math.ceil(w / CELL));
       rows = Math.max(1, Math.ceil(h / CELL));
+      // 仅使用 1200px 主轴外侧留白带（1280px 约 40px、1440px 约 120px、1920px 约 360px，最多取 120px）
+      const gutterPx = Math.min(120, Math.max(0, (w - 1200) / 2 - CELL));
+      gutterCols = Math.floor(gutterPx / CELL);
+      heat = new Float32Array(cols * rows);
     };
 
     const spawn = (warm = false) => {
-      // 只落在视口最左 8% 或最右 8% 外缘安全区（1440px 下避开 Logo 与右上账号区）
+      if (gutterCols < 2) return;
       const left = Math.random() < 0.5;
-      const fx = left ? 0.015 + Math.random() * 0.055 : 0.93 + Math.random() * 0.055;
+      const offset = 1 + Math.floor(Math.random() * Math.max(1, gutterCols - 1));
+      const x0 = left ? offset : Math.max(0, cols - 1 - offset);
       const horiz = Math.random() < 0.6;
       const dx = horiz ? (Math.random() < 0.5 ? 1 : -1) : 0;
       const dy = horiz ? 0 : (Math.random() < 0.5 ? 1 : -1);
       const dur = 3400 + Math.random() * 2000;
       const lanes = 2 + Math.floor(Math.random() * 2);
-      const x0 = Math.floor(fx * cols);
       const y0 = 2 + Math.floor(Math.random() * Math.max(1, rows - 5));
       for (let i = 0; i < lanes; i++) {
         heads.push({
@@ -90,56 +96,68 @@ export function SubAmbient() {
     let raf = 0;
     let last = 0;
     const frame = (t: number) => {
-      if (!document.hidden && t - last >= 40) {
+      if (document.hidden) { raf = 0; return; }
+      if (t - last >= 40) {
         const dt = Math.min(100, last ? t - last : 40);
         last = t;
         ctx.clearRect(0, 0, w, h);
-        const heat = new Float32Array(cols * rows);
-        for (const hd of heads) {
-          hd.age += dt;
-          hd.x += hd.dx * (dt / hd.stepMs);
-          hd.y += hd.dy * (dt / hd.stepMs);
-          const p = hd.age / hd.dur;
-          if (p <= 0 || p >= 1) continue;
-          const peak = hd.strength * Math.pow(Math.sin(Math.PI * p), 0.65);
-          const span = Math.ceil(hd.halfLen * 1.4);
-          for (let s = -span; s <= span; s++) {
-            const cx = Math.round(hd.x) + hd.dx * s;
-            const cy = Math.round(hd.y) + hd.dy * s;
-            if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
-            const fx = cx / cols;
-            if (fx > 0.08 && fx < 0.92) continue;
-            const u = s / hd.halfLen;
-            const v = peak * Math.exp(-1.8 * u * u);
-            if (v > heat[cy * cols + cx]) heat[cy * cols + cx] = v;
+        if (gutterCols >= 2) {
+          heat.fill(0);
+          for (const hd of heads) {
+            hd.age += dt;
+            hd.x += hd.dx * (dt / hd.stepMs);
+            hd.y += hd.dy * (dt / hd.stepMs);
+            const p = hd.age / hd.dur;
+            if (p <= 0 || p >= 1) continue;
+            const peak = hd.strength * Math.pow(Math.sin(Math.PI * p), 0.65);
+            const span = Math.ceil(hd.halfLen * 1.4);
+            for (let s = -span; s <= span; s++) {
+              const cx = Math.round(hd.x) + hd.dx * s;
+              const cy = Math.round(hd.y) + hd.dy * s;
+              if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+              if (cx >= gutterCols && cx < cols - gutterCols) continue;
+              const u = s / hd.halfLen;
+              const v = peak * Math.exp(-1.8 * u * u);
+              if (v > heat[cy * cols + cx]) heat[cy * cols + cx] = v;
+            }
           }
-        }
-        heads = heads.filter(hd => hd.age < hd.dur);
-        while (heads.length < 6) spawn(false);
+          heads = heads.filter(hd => hd.age < hd.dur);
+          while (heads.length < 6) spawn(false);
 
-        for (let c = 0; c < cols; c++) {
-          for (let r = 0; r < rows; r++) {
-            const v = heat[r * cols + c];
-            if (v < 0.22) continue;
-            const tier = v < 0.42 ? 0 : v < 0.62 ? 1 : v < 0.82 ? 2 : 3;
-            const cfg = TIERS[tier];
-            const bw = cfg.width * CELL;
-            ctx.globalAlpha = cfg.alpha * 0.3;
-            ctx.fillStyle = cfg.color;
-            ctx.beginPath();
-            ctx.roundRect(c * CELL + (CELL - bw) / 2, r * CELL + 0.3, bw, CELL - 0.6, bw * 0.44);
-            ctx.fill();
+          for (let c = 0; c < cols; c++) {
+            if (c >= gutterCols && c < cols - gutterCols) continue;
+            for (let r = 0; r < rows; r++) {
+              const v = heat[r * cols + c];
+              if (v < 0.22) continue;
+              const tier = v < 0.42 ? 0 : v < 0.62 ? 1 : v < 0.82 ? 2 : 3;
+              const cfg = TIERS[tier];
+              const bw = cfg.width * CELL;
+              ctx.globalAlpha = cfg.alpha * 0.3;
+              ctx.fillStyle = cfg.color;
+              ctx.beginPath();
+              ctx.roundRect(c * CELL + (CELL - bw) / 2, r * CELL + 0.3, bw, CELL - 0.6, bw * 0.44);
+              ctx.fill();
+            }
           }
+          ctx.globalAlpha = 1;
         }
-        ctx.globalAlpha = 1;
       }
       raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
+    const start = () => {
+      if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); }
+    };
+    const onVis = () => {
+      if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+      else start();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    start();
 
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, []);
 
@@ -194,14 +212,18 @@ export function useMicroCraft() {
         card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(1)}px`);
       }
       const mag = target?.closest<HTMLElement>(MAGNET_SEL) ?? null;
-      if (activeMag && activeMag !== mag) activeMag.style.removeProperty('--mag-x'), activeMag.style.removeProperty('--mag-y');
-      activeMag = mag;
-      if (mag && !mag.hasAttribute('disabled')) {
-        const r = mag.getBoundingClientRect();
+      const enabledMag = mag && !mag.hasAttribute('disabled') ? mag : null;
+      if (activeMag && activeMag !== enabledMag) {
+        activeMag.style.removeProperty('--mag-x');
+        activeMag.style.removeProperty('--mag-y');
+      }
+      activeMag = enabledMag;
+      if (enabledMag) {
+        const r = enabledMag.getBoundingClientRect();
         const dx = ((e.clientX - (r.left + r.width / 2)) / (r.width / 2 || 1)) * 3;
         const dy = ((e.clientY - (r.top + r.height / 2)) / (r.height / 2 || 1)) * 2.5;
-        mag.style.setProperty('--mag-x', `${dx.toFixed(1)}px`);
-        mag.style.setProperty('--mag-y', `${dy.toFixed(1)}px`);
+        enabledMag.style.setProperty('--mag-x', `${dx.toFixed(1)}px`);
+        enabledMag.style.setProperty('--mag-y', `${dy.toFixed(1)}px`);
       }
     };
     const onLeave = () => {
@@ -213,9 +235,11 @@ export function useMicroCraft() {
     };
     document.addEventListener('pointermove', onMove, { passive: true });
     document.addEventListener('pointerleave', onLeave);
+    window.addEventListener('blur', onLeave);
     return () => {
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener('blur', onLeave);
       onLeave();
     };
   }, []);

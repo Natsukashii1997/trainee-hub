@@ -50,8 +50,9 @@
   - `web/src/v4/Qa.tsx`、`web/src/v4/Trail.tsx`、`web/src/v4/Search.tsx`、`web/src/v4/Admin.tsx`、`web/src/v4/AiAccess.tsx`、`web/src/v4/newsKind.tsx`、`web/src/v4/NewsDeck.tsx`：FAQ 语义徽章与展开液态蓝线；时间线轴线展开、条目交错与当前条双波纹信标；搜索空查询态与分组计数；管理页用量表等宽右对齐与零值降噪；AI News「观点」改为 `peach`（朝霞柔杏色）。
   - `web/src/v4/pages.css`：全套双栏、视觉精修与 8 项动效样式（含分享蓝卡青蓝荧光笔、弹窗与时间线景深退让、三拍焦点入场及完整 `prefers-reduced-motion` 覆盖），未改动 `Masonry.tsx` 与 `.v4-tile` 280ms 发牌入场。
   - `web/src/v4/styles.test.ts`、`web/src/v4/Markdown.test.tsx`、`web/src/v4/pages.test.tsx`、`web/src/v4/motion.test.tsx`：更新演出白名单并补充新功能测试；新增 `docs/design/v4/全站视觉与动效验收-2026-12-26.html` 与三张 1440px 基线截图，更新 `docs/DECIDED.md`、`AGENTS.md`。
-- 测试：`npx vitest run` 原样结果 `Test Files  47 passed (47)` / `Tests  587 passed (587)`；`npm run test:server` 原样结果 `ℹ tests 572` / `ℹ pass 572` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 28` / `ℹ pass 28` / `ℹ fail 0`；`npm run typecheck`、`npm run build`、`check-rules` 退出码均为 0。
+- 测试：`npx vitest run` 原样结果 `Test Files  47 passed (47)` / `Tests  588 passed (588)`；`npm run test:server` 原样结果 `ℹ tests 572` / `ℹ pass 572` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 28` / `ℹ pass 28` / `ℹ fail 0`；`npm run typecheck`、`npm run build`、`check-rules` 退出码均为 0。
 - 验证：本机编译 `dist/` 并用 Playwright `chrome-headless-shell` 拦截 `/api/v4/*` 注入虚构数据，在 `1280 / 1440 / 1920` 三档宽度核验全部 10 个核心路由与独立验收 HTML：`overflow: false`、`headerH: 64`、`logoLeft === h1Left`（67 / 147 / 387px）、`h1Top: 84`、`h1Font: 30px`、0 报错；逐项检视双栏目录、像素礼花、边缘点阵安全留白带（不压文字与 Logo）、AI News 观点色与书签丝带。未在 Safari 或登录后真实数据上验证，未测帧率。
+- 审查：独立审查员第 1 轮审 `19502db`（返修：1 条 P0、3 条 P1、6 条 P2、2 条 P3）+ `change-review.mjs` 审原有测试改动（`styles.test.ts` 白名单过宽），全部 12 项已修复并收敛五档时长，待第 2 轮复核。
 - 截图：`docs/design/v4/视觉动效-知识正文双栏-1440-2026-12-26.png`、`docs/design/v4/视觉动效-分享与微光点阵-1440-2026-12-26.png`、`docs/design/v4/视觉动效-AI-News观点色-1440-2026-12-26.png`；交互验收页 `docs/design/v4/全站视觉与动效验收-2026-12-26.html`（镜像在 `evidence/award-motion-preview/`）。
 - 发布与回读：未发布（待 PR 审查与合并后执行 `bash scripts/deploy.sh` 并回读）。
 - 与授权不一致之处、遗留问题、范围外发现：无未授权改动；首页 1:1 结构、像素星尘及分享页 280ms 发牌入场均未修改；收藏保持原书签丝带。

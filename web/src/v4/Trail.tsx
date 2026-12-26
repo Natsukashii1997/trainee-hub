@@ -79,7 +79,6 @@ export function Trail({ kind, from, covered, leaving, onOpen, onBack, onClose }:
                 <div className="v4-more"><button type="button" className="v4-btn-s" disabled={load.moreBusy} onClick={() => { mark(); void load.more(); }}>加载更早的（还有 {total - rows.length} 条）</button></div>
               )}
               <ol className="v4-trail-list">
-                <span className="v4-trail-axis" aria-hidden="true" />
                 {rows.map((r, idx) => (
                   <li key={r.id} style={{ '--i': Math.min(idx, 8) } as CSSProperties} className={r.id === from.id ? 'here' : undefined} aria-current={r.id === from.id || undefined} ref={el => { if (el) items.current.set(r.id, el); else items.current.delete(r.id); }}>
                     <p className="v4-trail-meta">

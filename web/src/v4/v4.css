@@ -113,6 +113,7 @@
 .v4-nav-anchor { position: absolute; left: 0; bottom: -4px; width: 14px; height: 2.5px; border-radius: 999px;
   background: linear-gradient(90deg, var(--v4-sky), var(--v4-blue)); opacity: 0; pointer-events: none;
   transition: transform 280ms var(--v4-ease), opacity 180ms ease; }
+.v4-nav-anchor.instant { transition: opacity 180ms ease; }
 .v4-nav-anchor.on { opacity: 1; }
 .v4-nav-item { position: relative; z-index: 1; height: 34.4px; display: flex; align-items: center; gap: 4px; padding: 6px 12px;
   font-size: 16px; line-height: 22.4px; color: var(--v4-fg); border-radius: 8px; outline: none; }

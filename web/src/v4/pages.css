@@ -50,7 +50,7 @@ body:has(.v4-root) { min-width: 1260px; }
 .v4-read-progress { position: fixed; top: 0; left: 0; height: 2.5px; z-index: 115; pointer-events: none; background: linear-gradient(90deg, var(--v4-tier-0) 0%, var(--v4-tier-1) 32%, var(--v4-tier-2) 66%, var(--v4-tier-3) 100%); opacity: 0; transition: opacity 240ms ease; }
 .v4-read-progress.on { opacity: 1; }
 .v4-sub-ambient { position: fixed; top: 0; left: 0; width: 100%; height: 200px; z-index: 0; pointer-events: none; mask-image: linear-gradient(to bottom, #000 35%, transparent 100%); -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 100%); }
-.v4-page > .v4-header, .v4-page > .v4-main { position: relative; z-index: 2; }
+.v4-page > .v4-header, .v4-page > .v4-main { position: relative; }
 .v4-spark { position: fixed; z-index: 200; border-radius: 2px; pointer-events: none; will-change: transform, opacity; }
 
 /* 弹窗 / 抽屉打开时背后的景深退远（不影响弹窗自身的 fixed 定位与 FLIP 坐标测量） */
@@ -138,19 +138,19 @@ body:has(.v4-root) { min-width: 1260px; }
 p.v4-state[role="status"] { animation: v4-appear 240ms ease 260ms both; }
 @keyframes v4-appear { from { opacity: 0; } }
 /* 换页时 3 拍景深切场：Beat 1 标题光学对焦 → Beat 2 地平线扫光 → Beat 3 内容与卡片错峰落位（严格绕开分享页卡片墙 .v4-wall） */
-.v4-head-left { animation: v4-focus-in 360ms var(--v4-ease) both; }
-.v4-head-right { animation: v4-focus-in 360ms var(--v4-ease) 40ms both; }
-.v4-head-sub { animation: v4-focus-in 320ms var(--v4-ease) 60ms both; }
-@keyframes v4-focus-in { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } to { opacity: 1; transform: translateY(0); filter: blur(0); } }
-:is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, .v4-mist-aurora, :has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-kb-layout, .v4-studio-wrap) { animation: v4-rise 360ms var(--v4-ease); }
+.v4-head-left { animation: v4-focus-in 360ms var(--v4-ease) backwards; }
+.v4-head-right { animation: v4-focus-in 360ms var(--v4-ease) 40ms backwards; }
+.v4-head-sub { animation: v4-focus-in 280ms var(--v4-ease) 60ms backwards; }
+@keyframes v4-focus-in { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } }
+:is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, .v4-mist-aurora, .v4-wall):not(:has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-kb-layout, .v4-studio-wrap) { animation: v4-rise 360ms var(--v4-ease); }
 @keyframes v4-rise { from { opacity: 0; transform: translateY(10px); } }
-.v4-grid > .v4-card { animation: v4-card-land 380ms var(--v4-ease) both; }
-.v4-grid > .v4-card:nth-child(2) { animation-delay: 28ms; }
-.v4-grid > .v4-card:nth-child(3) { animation-delay: 56ms; }
-.v4-grid > .v4-card:nth-child(4) { animation-delay: 84ms; }
-.v4-grid > .v4-card:nth-child(5) { animation-delay: 112ms; }
-.v4-grid > .v4-card:nth-child(n+6) { animation-delay: 140ms; }
-@keyframes v4-card-land { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.v4-grid:not([data-swapped]) > .v4-card { animation: v4-card-land 360ms var(--v4-ease) backwards; }
+.v4-grid:not([data-swapped]) > .v4-card:nth-child(2) { animation-delay: 28ms; }
+.v4-grid:not([data-swapped]) > .v4-card:nth-child(3) { animation-delay: 56ms; }
+.v4-grid:not([data-swapped]) > .v4-card:nth-child(4) { animation-delay: 84ms; }
+.v4-grid:not([data-swapped]) > .v4-card:nth-child(5) { animation-delay: 112ms; }
+.v4-grid:not([data-swapped]) > .v4-card:nth-child(n+6) { animation-delay: 140ms; }
+@keyframes v4-card-land { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
 /* 正在加载（motion.tsx，#208）：点阵四色从左上往右下荡开。文字留给读屏，减少动态效果时直接显示 */
 .v4-ripple { display: inline-grid; grid-template-columns: repeat(5, 6px); gap: 3px; }
 .v4-ripple i { height: 6px; border-radius: 1px; background: #e3ecf4; animation: v4-ripple 1.6s linear var(--at) infinite; }
@@ -271,7 +271,7 @@ p.v4-alert[role="alert"] { background: #fef2f2; color: var(--v4-red); }
 
 /* 面板：管理、更新记录 */
 .v4-panels .v4-section { margin-top: 24px; padding: 26px 28px 28px; }
-.v4-panels .v4-section:first-child { margin-top: 0; }
+.v4-panels .v4-section:first-of-type { margin-top: 0; }
 .v4-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--v4-hair); }
 .v4-panels .v4-section > .v4-h2 { padding-bottom: 14px; border-bottom: 1px solid var(--v4-hair); }
 .v4-panels .v4-section > .v4-section-head { padding-bottom: 14px; border-bottom: 1px solid var(--v4-hair); }
@@ -280,7 +280,7 @@ p.v4-alert[role="alert"] { background: #fef2f2; color: var(--v4-red); }
 .v4-panels .v4-section > p:not(.v4-hint) { font-size: 14px; line-height: 23px; color: var(--v4-fg-2); }
 .v4-panels .v4-state { padding: 32px 0; }
 /* 搜索：三组结果，组头清晰留白与分隔 */
-.v4-band .v4-section:first-child { margin-top: 0; }
+.v4-band .v4-section:first-of-type { margin-top: 0; }
 .v4-band .v4-search-group + .v4-search-group { margin-top: 44px; }
 .v4-section-title-group { display: inline-flex; align-items: baseline; gap: 10px; }
 .v4-band .v4-search-group > .v4-section-head { padding-bottom: 12px; border-bottom: 1px solid var(--v4-hair); }
@@ -663,9 +663,9 @@ html:has(.v4-trail) { overflow: hidden; }
 .v4-trail-box .v4-more { margin: 0 0 24px; }
 .v4-trail-list { position: relative; margin: 0; padding: 0; list-style: none; }
 /* 追问时间线纵轴自上而下绘制展开，节点依次轻盈浮现，目标条发出双圈脉冲光环 */
-.v4-trail-axis { position: absolute; left: 4px; top: 10px; bottom: 10px; width: 1.5px; background: linear-gradient(180deg, var(--v4-blue), var(--v4-line)); transform-origin: top center; animation: v4-trail-axis 560ms var(--v4-ease) 100ms both; pointer-events: none; }
-@keyframes v4-trail-axis { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-.v4-trail-list > li { position: relative; padding: 0 0 32px 24px; font-size: 15px; line-height: 24px; overflow-wrap: anywhere; animation: v4-rise 280ms var(--v4-ease) calc(var(--i, 0) * 45ms + 80ms) both; }
+.v4-trail-list::before { content: ""; position: absolute; left: 4px; top: 10px; bottom: 10px; width: 1.5px; background: linear-gradient(180deg, var(--v4-blue), var(--v4-line)); transform-origin: top center; animation: v4-trail-axis 560ms var(--v4-ease) 100ms backwards; pointer-events: none; }
+@keyframes v4-trail-axis { from { transform: scaleY(0); } }
+.v4-trail-list > li { position: relative; padding: 0 0 32px 24px; font-size: 15px; line-height: 24px; overflow-wrap: anywhere; animation: v4-rise 280ms var(--v4-ease) calc(var(--i, 0) * 45ms + 80ms) backwards; }
 .v4-trail-list > li::before { content: ""; position: absolute; left: 0; top: 7px; width: 9px; height: 9px; border-radius: 2px; background: var(--v4-blue); }
 .v4-trail-list > li:last-child { padding-bottom: 0; }
 /* 从哪条点进来的 */
@@ -1440,15 +1440,15 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 .v4-kb-toc li a[aria-current="location"] { color: var(--v4-blue-ink); font-weight: 500; }
 .v4-kb-rail-card { padding: 16px 18px; border-radius: 14px; background: var(--v4-mist); border: 1px solid var(--v4-hair); }
 .v4-changes-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
-.v4-changes-list li { white-space: pre-line; font-size: 13px; line-height: 20px; color: var(--v4-fg-2); }
+.v4-changes-list li { white-space: pre-line; font-size: 13px; line-height: 20px; color: var(--v4-fg-2); overflow-wrap: anywhere; }
 .v4-changes-list li + li { padding-top: 10px; border-top: 1px solid var(--v4-hair); }
 .v4-changes-list li::first-line { font-family: var(--v4-mono); font-size: 11px; line-height: 18px; color: var(--v4-faint); font-variant-numeric: tabular-nums; }
 .v4-rail-sources { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
-.v4-rail-src-link { display: inline-flex; align-items: baseline; gap: 4px; font-size: 13px; line-height: 20px; color: var(--v4-fg-2); transition: color 150ms ease; }
+.v4-rail-src-link { display: inline-flex; align-items: baseline; gap: 4px; font-size: 13px; line-height: 20px; color: var(--v4-fg-2); transition: color 150ms ease; overflow-wrap: anywhere; }
 .v4-rail-src-link:hover { color: var(--v4-blue); }
 .v4-rail-src-link svg { flex: none; transform: translateY(1px); color: var(--v4-faint); transition: transform 180ms var(--v4-ease), color 150ms ease; }
 .v4-rail-src-link:hover svg { color: var(--v4-blue); transform: translate(1.5px, -0.5px); }
-.v4-rail-src-text { font-size: 13px; line-height: 20px; color: var(--v4-muted); }
+.v4-rail-src-text { font-size: 13px; line-height: 20px; color: var(--v4-muted); overflow-wrap: anywhere; }
 
 /* 知识库正文 Markdown：清晰层次、开放左引线引用、轻盈代码与数据表 */
 .v4-md { margin-top: 28px; max-width: 760px; font-size: 16px; line-height: 28px; color: var(--v4-fg); overflow-wrap: anywhere; }
@@ -1487,10 +1487,10 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 .v4-source-list .v4-hint { font-size: 13px; line-height: 20px; color: var(--v4-faint); }
 
 @media (prefers-reduced-motion: reduce) {
-  .v4-seg-thumb, .v4-searchbox, .v4-card, .v4-btn-s, .v4-btn-s.primary::after, .v4-back, .v4-back svg, .v4-doc-arrow, .v4-kb-toc li a, .v4-toc-slider, .v4-rail-src-link svg, .v4-qa-mark, .v4-notice, :is(.v4-package, .v4-ai-trace) summary::before, .v4-page > .v4-header, .v4-page .v4-head, .v4-page .v4-band, .v4-page .v4-main > [inert] { transition: none; }
-  .v4-trail, .v4-trail-veil, .v4-trail-axis, .v4-trail-list > li, .v4-trail-list > .here::after, .v4-dm-shell .v4-dm-body, .v4-dm-wait[role="status"], .v4-dm-popover > form, .v4-qa-body, .grow > .v4-qa-body > div::before, .v4-bk, .v4-bk-fill, .v4-head-left, .v4-head-right, .v4-head-sub, .v4-grid > .v4-card { animation: none; }
-  .v4-tile-fresh, .v4-route-tide, .v4-sub-ambient, .v4-mist-aurora, .v4-band::before, .v4-btn-s.primary::after, :is(.v4-card, .v4-deck-queue-wrap, .v4-board-card, .v4-panels .v4-section)::before { display: none; }
-  :is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, .v4-mist-aurora, :has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-kb-layout, .v4-studio-wrap) { animation: none; }
+  .v4-seg-thumb, .v4-searchbox, .v4-card, .v4-btn-s, .v4-btn-s.primary::after, .v4-back, .v4-back svg, .v4-doc-arrow, .v4-kb-toc li a, .v4-toc-slider, .v4-rail-src-link svg, .v4-qa-mark, .v4-notice, .v4-read-progress, :is(.v4-package, .v4-ai-trace) summary::before, .v4-page > .v4-header, .v4-page .v4-head, .v4-page .v4-band, .v4-page .v4-main > [inert] { transition: none; }
+  .v4-trail, .v4-trail-veil, .v4-trail-list::before, .v4-trail-list > li, .v4-dm-shell .v4-dm-body, .v4-dm-wait[role="status"], .v4-dm-popover > form, .v4-qa-body, .grow > .v4-qa-body > div::before, .v4-bk, .v4-bk-fill, .v4-head-left, .v4-head-right, .v4-head-sub, .v4-grid:not([data-swapped]) > .v4-card { animation: none; }
+  .v4-tile-fresh, .v4-route-tide, .v4-sub-ambient, .v4-mist-aurora, .v4-band::before, .v4-btn-s.primary::after, .v4-trail-list > .here::after, :is(.v4-card, .v4-deck-queue-wrap, .v4-board-card, .v4-panels .v4-section)::before { display: none; }
+  :is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, .v4-mist-aurora, .v4-wall):not(:has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-kb-layout, .v4-studio-wrap) { animation: none; }
   .v4-grid > .v4-card:hover, .v4-btn-s:active:not(:disabled), .v4-btn-s.primary, .v4-back:active, .v4-page:has(.v4-trail:not(.leaving)) > .v4-header, .v4-page:has(.v4-trail:not(.leaving)) .v4-main > [inert] { transform: none; }
   .v4-page:has(.v4-dm-backdrop) > .v4-header, .v4-page:has(.v4-dm-backdrop) .v4-head, .v4-page:has(.v4-dm-backdrop) .v4-band, .v4-page:has(.v4-trail:not(.leaving)) > .v4-header, .v4-page:has(.v4-trail:not(.leaving)) .v4-main > [inert] { filter: none; }
   p.v4-state[role="status"], .v4-pop { animation: none; }

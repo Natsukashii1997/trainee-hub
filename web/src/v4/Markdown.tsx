@@ -125,23 +125,30 @@ const plainHeading = (raw: string) => raw
   .replace(/`+([^`]+)`+/g, '$1')
   .replace(/\*\*([^*]+)\*\*/g, '$1')
   .replace(/\[\[([^[\]]+)\]\]/g, '$1')
+  .replace(/!?\[([^[\]]*)\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))+\)/g, '$1')
   .replace(/!?\[([^[\]]*)\]\([^)]+\)/g, '$1')
   .trim();
 
-/** 抽出正文里的二级、三级标题，顺序和 Markdown 渲染出来的锚点一致 */
+/** 抽出正文里的二级、三级标题，顺序和 Markdown 渲染出来的锚点一致（同步跳过代码块与表格） */
 export function extractHeadings(text: string, prefix = 'kb'): HeadingItem[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const items: HeadingItem[] = [];
+  const run = (from: number, ok: (l: string) => boolean) => { let to = from; while (to < lines.length && ok(lines[to])) to++; return to; };
   for (let i = 0; i < lines.length;) {
-    const fence = lines[i].match(FENCE);
+    const line = lines[i];
+    const fence = line.match(FENCE);
+    if (!line.trim()) { i++; continue; }
     if (fence) {
       const close = new RegExp(`^\\s*\`{${fence[1].length},}\\s*$`);
-      i++;
-      while (i < lines.length && !close.test(lines[i])) i++;
-      i++;
+      i = run(i + 1, l => !close.test(l)) + 1;
       continue;
     }
-    const m = lines[i].match(HEADING);
+    if (tableAt(lines, i)) {
+      const bare = !line.trim().startsWith('|');
+      i = run(i + 2, l => l.includes('|') && (bare ? !FENCE.test(l) : !special(l)));
+      continue;
+    }
+    const m = line.match(HEADING);
     if (m) {
       const label = plainHeading(m[2]);
       if (label) items.push({ id: `${prefix}-${items.length}`, level: m[1].length <= 2 ? 2 : 3, text: label });

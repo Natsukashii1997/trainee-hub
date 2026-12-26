@@ -1,7 +1,7 @@
 // 列表换内容、数字滚动、卡片墙入场（issue #208）。真实的位置和观感在浏览器里看。
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { type ReactNode, useRef } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ResourceSummary } from './api';
 import { burstPixels, RouteTide } from './ambient';
@@ -228,10 +228,19 @@ test('复制像素火花：动画完自动清理微粒；减少动态效果时�
   btn.remove();
 });
 
-test('跨页光轨：首次挂载不触发，路径变化时触发一条光轨', () => {
+test('跨页光轨：首次挂载不触发，路径变化时触发一条光轨，减少动态效果时不触发', () => {
   fakeMotion();
-  const { container, rerender } = render(<MemoryRouter initialEntries={['/v4']}><RouteTide /></MemoryRouter>);
+  function NavHost() {
+    const nav = useNavigate();
+    return <><RouteTide /><button type="button" onClick={() => nav('/v4/share')}>去分享</button><button type="button" onClick={() => nav('/v4/knowledge')}>去知识</button></>;
+  }
+  const { container, getByRole } = render(<MemoryRouter initialEntries={['/v4']}><NavHost /></MemoryRouter>);
   expect(container.querySelector('.v4-route-tide-bar')).toBeNull();
-  rerender(<MemoryRouter initialEntries={['/v4/share']}><RouteTide /></MemoryRouter>);
-  expect(container.querySelector('.v4-route-tide')).not.toBeNull();
+  act(() => { getByRole('button', { name: '去分享' }).click(); });
+  expect(container.querySelector('.v4-route-tide-bar')).not.toBeNull();
+
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes(': reduce') }));
+  const before = container.querySelector('.v4-route-tide-bar');
+  act(() => { getByRole('button', { name: '去知识' }).click(); });
+  expect(container.querySelector('.v4-route-tide-bar')).toBe(before);
 });
