@@ -5,9 +5,10 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fmtCn, fmtFull, fmtYmd } from '../lib/time';
 import {
-  changeStatus, copyText, fetchResource, fetchVersion, type ResourceDetail, type ResourceVersion, sizeText,
+  changeStatus, copyText, fetchResource, fetchVersion, hideDemo, regenerateDemo, type ResourceDetail, type ResourceVersion, sizeText,
 } from './api';
 import { traceText } from './AiAssist';
+import { DEMO_HEADING, DemoStage, isRenderableDemo } from './demo/DemoStage';
 import FillForm from './FillForm';
 import { FavoriteButton, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
 import { useAct, useLoad } from './session';
@@ -146,13 +147,37 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
   });
 
   const hasMoreActions = r.isOwner || (r.canManage && r.status !== 'draft');
-  const hasDemo = Boolean(v.exampleInput || v.exampleOutput || v.exampleImage);
+  const hasManualDemo = Boolean(v.exampleInput || v.exampleOutput || v.exampleImage);
+  const autoDemo = !hasManualDemo && isRenderableDemo(v.demoSpec) ? v.demoSpec : null;
+  const hasDemo = hasManualDemo || Boolean(autoDemo);
+  const canEditDemo = !old && r.status === 'published' && !hasManualDemo && Boolean(r.canEditDemo ?? r.isOwner);
+  const canTriggerDemo = canEditDemo && Boolean(v.canGenerateDemo ?? Boolean(v.content.trim()));
   const aiLines = [
     ...(r.tagsAi ? [`用途标签由 AI 归类：${traceText(r.tagsAi)}。${confirmed}`] : []),
     ...(v.ai ? [`${r.type === 'prompt' ? '变量由 AI 建议' : '使用说明由 AI 起草'}：${traceText(v.ai)}。${confirmed}`] : []),
+    ...(autoDemo && v.demoAi ? [`模拟示例由 AI 自动生成：${traceText(v.demoAi)}。`] : []),
   ];
   const charCount = v.content.trim().length;
   const metaText = [r.authorName, r.publishedAt ? fmtYmd(r.publishedAt) : ''].filter(Boolean).join(' · ');
+  const rightHeading = hasManualDemo
+    ? '使用示范'
+    : autoDemo
+      ? DEMO_HEADING[autoDemo.kind]
+      : r.type === 'skill' && (v.package || v.githubUrl)
+        ? (v.githubUrl ? 'GitHub 仓库' : '文件包')
+        : '模拟示例';
+
+  const doRegenDemo = () => act(async () => {
+    const next = await regenerateDemo(r.id);
+    onChange(() => next);
+    return '已加入后台生成队列，稍候刷新查看';
+  });
+
+  const doHideDemo = () => act(async () => {
+    const next = await hideDemo(r.id);
+    onChange(() => next);
+    return '已隐藏模拟示例';
+  });
 
   return (
     <article className="v4-dm-card">
@@ -278,12 +303,25 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
           )}
         </section>
 
-        <aside className="v4-dm-right" aria-label={hasDemo ? '使用示范' : r.type === 'skill' ? '资源来源' : '使用示范'}>
+        <aside className="v4-dm-right" aria-label={rightHeading}>
           <div className="v4-dm-col-head">
-            <span className="v4-dm-col-label">{hasDemo ? '使用示范' : r.type === 'skill' ? (v.githubUrl ? 'GitHub 仓库' : '文件包') : '使用示范'}</span>
+            <span className="v4-dm-col-label">{rightHeading}</span>
+            <div className="v4-dm-demo-acts">
+              {autoDemo && <span className="v4-dm-demo-badge">AI 生成</span>}
+              {autoDemo && canTriggerDemo && (
+                <button type="button" className="v4-dm-demo-act" disabled={busy} onClick={() => void doRegenDemo()}>
+                  {v.demoRunning ? '生成中…' : '重新生成'}
+                </button>
+              )}
+              {autoDemo && canEditDemo && (
+                <button type="button" className="v4-dm-demo-act" disabled={busy} onClick={() => void doHideDemo()}>
+                  隐藏示范
+                </button>
+              )}
+            </div>
           </div>
 
-          {hasDemo ? (
+          {hasManualDemo ? (
             <div className="v4-dm-demo-stack">
               {v.exampleInput && (
                 <div className="v4-dm-bubble-user">{v.exampleInput}</div>
@@ -299,6 +337,8 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
                 </div>
               )}
             </div>
+          ) : autoDemo ? (
+            <DemoStage spec={autoDemo} />
           ) : r.type === 'skill' && (v.package || v.githubUrl) ? (
             <div className="v4-dm-pkg-card">
               {v.githubUrl && (
@@ -321,14 +361,24 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
                   )}
                 </section>
               )}
+              {canTriggerDemo && (
+                <button type="button" className="v4-dm-demo-gen" disabled={busy} onClick={() => void doRegenDemo()}>
+                  {v.demoRunning ? '后台生成中…' : '✦ 生成模拟示例'}
+                </button>
+              )}
             </div>
           ) : (
             <div className="v4-dm-demo-empty">
-              <p>暂无使用示范</p>
+              <p>{v.demoStatus === 'hidden' ? '模拟示例已隐藏' : '暂无使用示范'}</p>
+              {canTriggerDemo && (
+                <button type="button" className="v4-dm-demo-gen" disabled={busy} onClick={() => void doRegenDemo()}>
+                  {v.demoRunning ? '后台生成中…' : v.demoStatus === 'hidden' ? '重新生成模拟示例' : '✦ 生成模拟示例'}
+                </button>
+              )}
             </div>
           )}
 
-          {/* 当 Skill 既有使用示范又有文件包/仓库时，底部附上紧凑来源与文件清单 */}
+          {/* 当 Skill 既有使用示范又有文件包/仓库时，底部附上紧凑来源（文件清单默认折叠，避免挤占示范舞台） */}
           {hasDemo && r.type === 'skill' && (v.package || v.githubUrl) && (
             <div className="v4-dm-pkg-mini">
               {v.githubUrl && <a className="v4-link" href={v.githubUrl} target="_blank" rel="noreferrer">{v.githubUrl.replace('https://github.com/', '')} ↗</a>}
@@ -336,7 +386,7 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
                 <div>
                   <span>{v.package.name}（{sizeText(v.package.size)}）</span>
                   {v.package.files && v.package.files.length > 0 && (
-                    <details className="v4-package" open={v.package.files.length <= 12}>
+                    <details className="v4-package">
                       <summary>包里有 {v.package.files.length} 个文件</summary>
                       <ul>{v.package.files.map(f => <li key={f}>{f}</li>)}</ul>
                     </details>

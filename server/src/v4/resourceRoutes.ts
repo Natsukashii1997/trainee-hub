@@ -4,6 +4,8 @@ import { finished } from 'node:stream/promises';
 import type pg from 'pg';
 import { readJson, send } from '../http.ts';
 import { MAX_BATCH } from './ai.ts';
+import { hideDemo, requestDemoRegenerate } from './demoAuto.ts';
+import { sanitizeDemoContext } from './demoSpec.ts';
 import { imageHeaders, parseImage } from './exampleImage.ts';
 import { githubUrlOf } from './github.ts';
 import {
@@ -63,10 +65,13 @@ function versionInput(body: Body): VersionInput {
     if (typeof parsed === 'string') throw bad(parsed);
     image = parsed;
   }
+  const rawContext = text(body, 'demoContext', '使用示范参考说明', 6000, false);
+  const demoContext = rawContext ? sanitizeDemoContext(rawContext) : null;
   return {
     content,
     package: pkg,
     githubUrl,
+    demoContext,
     exampleInput: text(body, 'exampleInput', '效果样例的输入', 5000, false),
     exampleOutput: text(body, 'exampleOutput', '效果样例的输出', 20000, false),
     exampleImage: image,
@@ -137,6 +142,7 @@ const ROUTES: [string, RegExp][] = [
   ['version', new RegExp(`^/api/v4/resources/${ID}/versions/(\\d{1,6})$`)],
   ['image', new RegExp(`^/api/v4/resources/${ID}/versions/(\\d{1,6})/image$`)],
   ['help', new RegExp(`^/api/v4/resources/${ID}/help$`)],
+  ['demo', new RegExp(`^/api/v4/resources/${ID}/demo$`)],
   ['favorite', new RegExp(`^/api/v4/favorites/${ID}$`)],
 ];
 
@@ -231,6 +237,12 @@ export async function handleResources(pool: pg.Pool, req: http.IncomingMessage, 
       case 'help':
         allow('PUT', 'DELETE');
         send(res, 200, { resource: method === 'PUT' ? await setHelp(pool, member, id, text(await bodyOf(req), 'note', '心得', 500, false)) : await removeHelp(pool, member, id) });
+        break;
+      case 'demo':
+        allow('POST', 'DELETE');
+        if (method === 'POST') await requestDemoRegenerate(pool, member, id);
+        else await hideDemo(pool, member, id);
+        send(res, 200, { resource: await getResource(pool, member, id) });
         break;
       case 'favorite':
         allow('PUT', 'DELETE');

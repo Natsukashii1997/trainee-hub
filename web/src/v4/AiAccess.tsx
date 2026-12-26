@@ -12,6 +12,7 @@ const FEATURES: Record<AiFeature, { name: string; reads: string; writes: string 
   classify: { name: '用途标签归类', reads: '上传时填的标题、介绍、正文，Prompt 一起写标题、介绍、标占位；Skill 读 SKILL.md、文件列表或 GitHub 仓库名', writes: '上传表单，作者看过再发布' },
   batch: { name: '批量上传起标题和归类', reads: '拆开的每条 Prompt 的标题和正文开头', writes: '批量上传的表单，作者看过再发布' },
   wiki: { name: '知识库整理', reads: '原料、FAQ、最相关的几页正文、全部页面标题', writes: '知识库页面，自动发布，不用确认；每一版都留着，能退回' },
+  demo: { name: '使用示范模拟示例', reads: '已上架版本的标题、正文或新传 Skill 的 SKILL.md 摘录', writes: '详情弹窗右栏模拟示例，空闲时自动生成，不覆盖作者样例，可重新生成或隐藏' },
 };
 
 export default function AiAccess() {
@@ -38,7 +39,7 @@ export default function AiAccess() {
               <thead><tr><th>功能</th><th>执行方</th><th>备用</th><th>接入方式</th><th>读什么</th><th>写到哪里</th></tr></thead>
               <tbody>
                 {features.map(f => {
-                  const { name, reads, writes } = FEATURES[f.id];
+                  const { name, reads, writes } = FEATURES[f.id] ?? { name: f.id, reads: '—', writes: '—' };
                   const now = f.executor ?? byDefault;
                   return (
                     <tr key={f.id}>

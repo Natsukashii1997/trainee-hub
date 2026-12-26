@@ -215,10 +215,13 @@ export function NewResource() {
 
     setProblem('');
     void act(async () => {
+      const skillContext = type === 'skill' && skillSource === 'zip' && file
+        ? await readDetails(file).then(d => d.skill.slice(0, 3000).trim(), () => '')
+        : '';
       const version: VersionInput = {
         content: type === 'prompt' ? content.trim() : '', exampleInput: '', exampleOutput: '', changelog: '',
         ...(type === 'prompt' && marked && content === marked.after ? { aiTaskId: marked.taskId } : {}),
-        ...(type === 'prompt' ? {} : skillSource === 'github' ? { githubUrl: parsedGh!.url } : { package: await readPackage(file!) }),
+        ...(type === 'prompt' ? {} : skillSource === 'github' ? { githubUrl: parsedGh!.url } : { package: await readPackage(file!), ...(skillContext ? { demoContext: skillContext } : {}) }),
       };
       const made = await createResource(type, {
         title: title.trim(), summary: summary.trim(), tags, original: false, paint,

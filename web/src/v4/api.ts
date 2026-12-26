@@ -16,6 +16,17 @@ export interface LoginOptions { feishu: boolean; demo: { key: string; name: stri
 export const PAINTS = ['blue', 'ink', 'sky', 'violet', 'green', 'yellow', 'peach', 'white'] as const;
 export type Paint = (typeof PAINTS)[number];
 
+export type DemoKind = 'compare' | 'before_after' | 'steps' | 'clarify' | 'insights' | 'dialogue';
+export type DemoStatus = 'pending' | 'ready' | 'skipped' | 'hidden' | 'failed';
+export interface DemoItem { label: string; text: string }
+export interface DemoSpec {
+  schemaVersion: 1;
+  kind: DemoKind;
+  input: string;
+  items: DemoItem[];
+  result: string;
+}
+
 export interface ResourceSummary {
   id: string;
   type: ResourceType;
@@ -53,6 +64,8 @@ export interface ResourceSummary {
   byMe: boolean;
   /** 能下架（已上架时）或恢复（已下架时） */
   canManage: boolean;
+  /** 仅所有者或管理者可重新生成/隐藏模拟示例（不含仅有撤回权的署名原作者） */
+  canEditDemo?: boolean;
 }
 export interface ResourceVersion {
   no: number;
@@ -64,6 +77,12 @@ export interface ResourceVersion {
   exampleImage?: string | null;
   /** 这一版用过的 AI 建议 */
   ai?: AiTrace | null;
+  /** 预置组件库模拟示范（隐藏态由后端置空） */
+  demoSpec?: DemoSpec | null;
+  demoStatus?: DemoStatus;
+  demoRunning?: boolean;
+  canGenerateDemo?: boolean;
+  demoAi?: AiTrace | null;
   /** files：包里的文件名；早先上传的没有 */
   package: { name: string; size: number; sha256: string; files?: string[] | null } | null;
   /** Skill 放在 GitHub 上时的仓库地址，这时没有文件包 */
@@ -101,6 +120,8 @@ export interface VersionInput {
   changelog: string;
   package?: { name: string; data: string };
   githubUrl?: string;
+  /** 新上传 ZIP 时浏览器提取的 SKILL.md 纯文本摘录（仅用于生成模拟示范，完成后服务端清空） */
+  demoContext?: string;
   /** 截图的 base64；keep 是沿用当前版本的 */
   exampleImage?: string;
   aiTaskId?: string;
@@ -178,6 +199,8 @@ export const addVersion = (id: string, version: VersionInput) => json<{ version:
 export const changeStatus = (id: string, action: 'publish' | 'unpublish' | 'restore', reason = '') => one(`/resources/${id}/${action}`, 'POST', { reason });
 export const setHelp = (id: string, note: string) => one(`/resources/${id}/help`, 'PUT', { note });
 export const removeHelp = (id: string) => one(`/resources/${id}/help`, 'DELETE');
+export const regenerateDemo = (id: string) => one(`/resources/${id}/demo`, 'POST', {});
+export const hideDemo = (id: string) => one(`/resources/${id}/demo`, 'DELETE');
 export const setFavorite = (id: string, on: boolean) => json(`/favorites/${id}`, on ? 'PUT' : 'DELETE');
 
 export interface NewsItem { id: string; title: string; summary: string; source: string; aihot: string; original: string; publishedAt: string | null; category: string; score: number | null; reason: string }
@@ -308,7 +331,7 @@ export const createAgentKey = (name: string, purpose: KeyPurpose) => json<{ toke
 export const revokeAgentKey = (id: string) => json<{ keys: AgentKey[] }>(`/admin/agent-keys/${id}`, 'DELETE').then(r => r.keys);
 
 export type Executor = 'claude' | 'codex';
-export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify' | 'batch' | 'wiki';
+export type AiFeature = 'skill_info' | 'prompt_vars' | 'classify' | 'batch' | 'wiki' | 'demo';
 export const EXECUTOR_TEXT: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
 /** AI 产出的留痕：wanted 是原定执行方，转交给备用时 handover 写原因 */
 export interface AiTrace { executor: Executor; model: string; at: string; wanted: Executor; handover: string }

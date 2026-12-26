@@ -38,6 +38,31 @@
 - ⏸ 从已有带教纪要里统计「重复反馈」：2026-11-18 常浩说先不做
 - 📌 仓库与目录改名为同一个英文名：改名计划待常浩确认
 
+## 分享详情「使用示范」预置组件库与空闲生成管道（2026-12-26，Claude，常浩确认 6 套模板方案及 Codex 评审收敛稿后回复「开工」，#202）
+
+- 时间：开工 `2026-12-26 09:50`。来由：常浩要求将分享详情右侧「使用示范」做成前端预置组件库、提前离线生成一次存库以节省等待时间与 token，并按 Codex 评审意见收敛为 6 套紧凑组件 + 4 字段闭环 Schema + 空闲按需拉取管道。#202。已登记 DECIDED.md。
+- 改了哪些文件：
+  - `server/migrations/0032_v4_demo_spec.sql`：`resource_version` 新增 `demo_spec jsonb`、`demo_status`、`demo_ai_task_id`、`demo_req_id`、`demo_attempts`、`demo_next_at`、`demo_context` 与待生成局部索引；`ai_setting` 与 `ai_task` 扩展 `'demo'` 功能位。
+  - `server/src/v4/demoSpec.ts`、`demoAuto.ts`：定义 4 字段通用闭环 JSON Schema（兼容 Claude/Codex）、`sanitizeDemoContext` 脱敏限长、`checkDemoOutput` 语义/字数/敏感泄露强校验（支持显式 `skip`）；实现空闲拉取 `queueDemo`、`settleDemos`、`applyDemo`、`failDemo`（45s 短超时、最多 3 次指数退避、`demo_req_id` 防迟到写回、失败保留旧示范不清空）及 `requestDemoRegenerate`/`hideDemo`。
+  - `server/src/v4/ai.ts`、`aiWorker.ts`：拆出交互任务与后台任务，拒绝成员实时入口直调 `demo`；`/api/v4/agent/ai/next` 在交互任务清空后公平交替拉取 `wiki` 与 `demo` 并透传短超时 `timeoutMs`。
+  - `server/src/v4/resources.ts`、`resourceRoutes.ts`：ZIP Skill 发布/发新版可选携带前端提取并经服务端二次脱敏的 `demoContext`（结算即清空）；详情返回 `demoSpec`/`demoStatus`/`demoRunning`/`canGenerateDemo`/`demoAi`/`canEditDemo`；新增 `POST/DELETE /api/v4/resources/:id/demo`（仅所有者/管理员，下架同时清 `demo_req_id`）。
+  - `web/src/v4/demo/DemoStage.tsx`、`web/src/v4/Detail.tsx`、`web/src/v4/Editor.tsx`、`web/src/v4/AiAccess.tsx`、`web/src/v4/api.ts`、`web/src/v4/pages.css`：实现 `compare`、`before_after`、`steps`、`clarify`、`insights`、`dialogue` 6 套纯 React 文本组件（零 HTML 注入）；严格遵循「作者手工样例/截图 > 自动示范 > Skill 包卡片 > 空态」优先级；Skill 有示范时包文件清单默认折叠；底栏版本弹层补诚实 `demoAi` 留痕；管理页增加「模拟示范」配置行。
+  - `web/src/v4/demo/DemoStage.test.tsx`、`server/src/v4/demo.test.ts`、`server/src/v4/ai.test.ts`、`docs/DECIDED.md`、`docs/design/v4/分享详情-使用示范对比-1440-2026-12-26.png`、`docs/design/v4/分享详情-Skill流程示意-1440-2026-12-26.png`。
+- 测试：`npm run typecheck` 通过；`vitest run` 原样结果 `Test Files  44 passed (44)` / `Tests  556 passed (556)`；`npm run test:server` 原样结果 `ℹ tests 571` / `ℹ pass 571` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 28` / `ℹ pass 28` / `ℹ fail 0`；`npm run build` 无报错。
+- 验证：本机编译 `dist/` 后经 Playwright `chrome-headless-shell` 在 `1440×900` 与 `1280×820` 实拍全部 6 套示范组件（含 Skill ZIP 6 文件折叠态），确认 0 横向溢出、Prompt 5 套一屏零纵向滚动、Skill `steps` 清晰展示流程示意与默认折叠文件清单、`重新生成` 与 `隐藏示范` 交互请求与状态切换正常。
+- 截图：`docs/design/v4/分享详情-使用示范对比-1440-2026-12-26.png`、`docs/design/v4/分享详情-Skill流程示意-1440-2026-12-26.png`（合成数据）。
+- 与授权不一致之处、遗留问题、范围外发现：无未授权改动。`server/src/v4/ai.test.ts:68` 同步纳入新功能位 `'demo'`（走改现有测试审查）。已有线上已上架资源的示范将在上线迁移后由 AI 助手空闲轮询逐条补齐，不阻塞实时功能。
+- 本轮新坑：无
+
+### 改前改后功能对照
+
+| 原有功能 | 改后状态 | 核对方式 |
+|---|---|---|
+| 未填写手工样例的 Prompt / Skill 详情右侧仅显示「暂无使用示范」或包信息 | 后台空闲期离线生成 6 套预置组件之一并存库，查看零 token 零延迟；`steps` 标「流程示意」，其余标「模拟示例」；支持显式跳过不硬凑 | `DemoStage.test.tsx`、`demo.test.ts` 与 1440/1280 实拍 |
+| 作者手工填写的样例输入/输出/截图 | 保持最高优先级，不入后台队列、绝不被自动示范覆盖 | `demo.test.ts`、`Detail.tsx` |
+| 成员实时 AI 归类/拆条/补全 | 与后台 `demo` 完全隔离，交互任务始终优先，不占成员每小时限额 | `demo.test.ts`、`ai.test.ts` |
+| 示范管理与 AI 留痕 | 仅所有者或管理员可点「重新生成 / 隐藏示范」（重生成失败保留旧示范，隐藏或下架拦截迟到写回）；底栏如实标明「模拟示例由 AI 自动生成」 | `demo.test.ts` 与 1440 实屏交互核验 |
+
 ## 知识下拉收成两项；FAQ 分全部和精选；知识库分全部和 WIKI；清掉多余说明（2026-12-26，Claude，常浩当天看线上页面后逐条提的要求，看过对比图后回复「合并」；PR #200 已合并，09:13 已发布回读通过，等常浩验收）
 
 - 时间：开工 `2026-12-26 07:44`（工作树建立时间）。来由：常浩附三张线上截图，要求下拉只留「知识库」「FAQ」，FAQ 切换改「全部 / 精选」并删掉「答得没用」「没答上来」，知识库切换改「全部 / WIKI」，多余说明全删。#198。

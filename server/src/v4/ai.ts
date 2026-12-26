@@ -8,6 +8,8 @@ import type { AgentKey } from './captures.ts';
 import { allow, bad, type Body, bodyOf, jsonOf, needAdmin, text } from './input.ts';
 import { blanksOf, holderList } from './blanks.ts';
 import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
+import { applyDemo, DEMO_PER_HOUR, DEMO_TIMEOUT_MS, failDemo, queueDemo, settleDemos } from './demoAuto.ts';
+import { DEMO_SPEC } from './demoSpec.ts';
 import { applyWiki, queueWiki, WIKI_PER_HOUR, WIKI_SPEC } from './wikiAuto.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
@@ -16,17 +18,23 @@ import { tagsForAi } from './tags.ts';
 const EXECUTORS = ['claude', 'codex'] as const;
 export type Executor = (typeof EXECUTORS)[number];
 const NAME: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
-const FEATURES = ['skill_info', 'prompt_vars', 'classify', 'batch', 'wiki'] as const;
+const INTERACTIVE_FEATURES = ['skill_info', 'prompt_vars', 'classify', 'batch'] as const;
+const BACKGROUND_FEATURES = ['wiki', 'demo'] as const;
+const FEATURES = [...INTERACTIVE_FEATURES, ...BACKGROUND_FEATURES] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** AI 助手几秒来一次；这么久没来就当它不在线 */
 const ONLINE = `interval '1 minute'`;
 /** 排队加执行最多等这么久 */
 const TIMEOUT = `interval '4 minutes'`;
+/** demo 任务单独短超时，避免占住助手 */
+const DEMO_TIMEOUT = `interval '90 seconds'`;
 /** 每人每小时最多几次。归类是填表时自动做的，次数放宽 */
-const PER_HOUR: Record<Feature, number> = { skill_info: 20, prompt_vars: 20, classify: 60, batch: 20, wiki: WIKI_PER_HOUR };
-/** 上传表单自己排的，不是人点的按钮 */
+const PER_HOUR: Record<Feature, number> = { skill_info: 20, prompt_vars: 20, classify: 60, batch: 20, wiki: WIKI_PER_HOUR, demo: DEMO_PER_HOUR };
+/** 上传表单自己排的，不是人点的按钮（绝不含后台 demo/wiki） */
 const AUTO: Feature[] = ['classify', 'batch'];
+/** 按租户记录上一次空闲拉取的后台类型，在 wiki 与 demo 之间公平轮换 */
+const lastBackground = new Map<string, 'wiki' | 'demo'>();
 
 const oneOf = <T extends string>(all: readonly T[], v: unknown, label: string): T => {
   const hit = all.find(x => x === v);
@@ -153,6 +161,7 @@ const SPECS: Record<Feature, Spec> = {
     },
   },
   wiki: WIKI_SPEC,
+  demo: DEMO_SPEC,
 };
 
 const tagNames = async (c: pg.Pool | pg.PoolClient) => (await c.query<{ name: string }>('select name from resource_tag')).rows.map(r => r.name);
@@ -213,11 +222,18 @@ async function saveSetting(pool: pg.Pool, m: Member, b: Body) {
 /* ---------- 成员：交任务、看结果 ---------- */
 
 /** 等太久的算失败：AI 助手中途停了也不会一直转圈 */
-const sweep = (pool: pg.Pool) =>
-  pool.query(`update ai_task set status = 'failed', input = null, finished_at = now(), error = 'AI 助手太久没有回应，请重试' where status in ('queued', 'running') and created_at < now() - ${TIMEOUT}`);
+async function sweep(pool: pg.Pool) {
+  await pool.query(
+    `update ai_task set status = 'failed', input = null, finished_at = now(), error = 'AI 助手太久没有回应，请重试'
+      where status in ('queued', 'running')
+        and ((feature = 'demo' and created_at < now() - ${DEMO_TIMEOUT}) or (feature <> 'demo' and created_at < now() - ${TIMEOUT}))`,
+  );
+  await settleDemos(pool);
+}
 
 async function createTask(pool: pg.Pool, m: Member, b: Body) {
-  const feature = oneOf(FEATURES.filter(f => f !== 'wiki'), b.feature, '功能');
+  // 成员交互入口只接四种实时功能；wiki 与 demo 走后台空闲调度或专用资源接口
+  const feature = oneOf(INTERACTIVE_FEATURES, b.feature, '功能');
   const input = SPECS[feature].input(b);
   await sweep(pool);
   const plan = await planOf(pool, feature);
@@ -230,7 +246,7 @@ async function createTask(pool: pg.Pool, m: Member, b: Body) {
     if (auto) await c.query(`update ai_task set status = 'failed', input = null, finished_at = now(), error = '内容又改了，这次没做' where member_id = $1 and feature = $2 and status = 'queued'`, [m.id, feature]);
     const { rows: [n] } = await c.query<{ open: number; hour: number }>(
       `select count(*) filter (where status in ('queued', 'running'))::int as open, count(*) filter (where created_at > now() - interval '1 hour')::int as hour from ai_task
-        where member_id = $1 and case when $2 then feature = $3 else feature <> all ($4) and feature <> 'wiki' end`, [m.id, auto, feature, AUTO]);
+        where member_id = $1 and case when $2 then feature = $3 else feature <> all ($4) and feature <> all ($5) end`, [m.id, auto, feature, AUTO, BACKGROUND_FEATURES]);
     if (n.open && !auto) throw new ApiError(409, '上一个还没做完，等它结束再试');
     if (n.hour >= PER_HOUR[feature]) throw new ApiError(429, `一小时最多用 ${PER_HOUR[feature]} 次，请稍后再试`);
     const { rows } = await c.query<{ id: string }>(
@@ -309,14 +325,38 @@ async function next(pool: pg.Pool, key: AgentKey, b: Body) {
   await sweep(pool);
   // 手上还有活，只来报个到
   if (b.busy === true) return null;
-  await queueWiki(pool, key.tenant, await planOf(pool, 'wiki'));
+  // 先看有没有成员正在等的交互任务；空着时在 wiki 与 demo 之间轮换拉取一条
+  const { rows: waitingInteractive } = await pool.query(
+    `select 1 from ai_task t join member m on m.id = t.member_id where t.status = 'queued' and m.tenant_key = $1 and t.feature = any ($2) limit 1`,
+    [key.tenant, INTERACTIVE_FEATURES],
+  );
+  if (!waitingInteractive.length) {
+    const preferDemo = lastBackground.get(key.tenant) === 'wiki';
+    if (preferDemo) {
+      const queued = await queueDemo(pool, key.tenant, await planOf(pool, 'demo'));
+      if (!queued) await queueWiki(pool, key.tenant, await planOf(pool, 'wiki'));
+    } else {
+      await queueWiki(pool, key.tenant, await planOf(pool, 'wiki'));
+      await queueDemo(pool, key.tenant, await planOf(pool, 'demo'));
+    }
+  }
   const { rows } = await pool.query<{ id: string; feature: Feature; executor: Executor; input: Body }>(
     `update ai_task set status = 'running' where id = (
-       select t.id from ai_task t join member m on m.id = t.member_id where t.status = 'queued' and m.tenant_key = $1 order by t.created_at limit 1 for update of t skip locked
-     ) returning id, feature, executor, input`, [key.tenant]);
+       select t.id from ai_task t join member m on m.id = t.member_id
+        where t.status = 'queued' and m.tenant_key = $1
+        order by (t.feature = any ($2)) desc, t.created_at asc
+        limit 1 for update of t skip locked
+     ) returning id, feature, executor, input`, [key.tenant, INTERACTIVE_FEATURES]);
   if (!rows[0]) return null;
   const { id, feature, executor, input } = rows[0];
-  return { id, executor, prompt: SPECS[feature].prompt(input, await tagsForAi(pool)), schema: schemaOf(feature, input) };
+  if (feature === 'wiki' || feature === 'demo') lastBackground.set(key.tenant, feature);
+  return {
+    id,
+    executor,
+    prompt: SPECS[feature].prompt(input, await tagsForAi(pool)),
+    schema: schemaOf(feature, input),
+    ...(feature === 'demo' ? { timeoutMs: DEMO_TIMEOUT_MS } : {}),
+  };
 }
 
 async function finish(pool: pg.Pool, key: AgentKey, b: Body) {
@@ -332,12 +372,16 @@ async function finish(pool: pg.Pool, key: AgentKey, b: Body) {
     if (result && !refuse) {
       await c.query(`update ai_task set status = 'done', result = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, jsonOf(result), model]);
       if (feature === 'wiki') await applyWiki(c, id, input, result);
+      if (feature === 'demo') await applyDemo(c, id, input, result);
       return;
     }
     const error = (str(b.error) || `${NAME[executor]} ${BAD_OUTPUT}${refuse && `：${refuse}`}`).slice(0, 300);
     // 设了备用就转一次，只转一次
     if (backup) await c.query(`update ai_task set status = 'queued', executor = $2, backup = null, handover = $3 where id = $1`, [id, backup, error]);
-    else await c.query(`update ai_task set status = 'failed', error = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, error, model]);
+    else {
+      await c.query(`update ai_task set status = 'failed', error = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, error, model]);
+      if (feature === 'demo') await failDemo(c, input);
+    }
   });
 }
 
