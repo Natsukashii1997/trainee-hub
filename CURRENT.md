@@ -54,9 +54,9 @@
   - `web/src/v4/TopNav.tsx`、`web/src/v4/v4.css`：新增 `BrandLogo` 组件替换原 `.v4-sail-logo` SVG——`30×30px`、`border-radius: 8px` 纯净晴空蓝 `#0070e0` 平面方块与对称白胶囊眼；仅在 `.v4-root` 容器内监听 `pointermove`/`pointerleave` 做克制眼神微跟随（不挂全局 `window`/`document` 监听），配备随机自然眨眼、悬停弯眼微笑迸四色微像素火花，以及点击（含子页点回首页承接）与闲置偶发触发的 4 根首页同源四色像素竖条解构重组动效；`prefers-reduced-motion: reduce` 下全关、后台暂停、卸载全量清理定时器与监听。
   - `web/public/favicon.svg`、`web/public/favicon-32.png`、`web/public/apple-touch-icon.png`、`web/public/icon-512.png`：同步重绘为纯净晴空蓝方块 + 光学居中对称白胶囊眼套组（`favicon.svg` 兼顾深浅标签页，`apple-touch-icon.png` 为 iOS 满铺蓝底）。
   - `web/src/v4/BrandLogo.test.tsx`、`docs/DECIDED.md`、`docs/design/v4/左上角品牌标识-三版-2026-12-26.html`、`docs/design/v4/品牌标识-A2像素拆分重组-1440-2026-12-26.png`。
-- 测试：`npm run typecheck` 通过；`npx vitest run` 原样结果 `Test Files  48 passed (48)` / `Tests  595 passed (595)`；`npm run test:server` 原样结果 `ℹ tests 612` / `ℹ pass 612` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 29` / `ℹ pass 29` / `ℹ fail 0`；`check-rules` 通过；`npm run build` 通过。
-- 审查：待独立审查员审完填入。
-- 验证：本机编译 `dist/` 用 `chrome-headless-shell` 在 1440×900 实拍并量测首页与分享页：Logo 为 `30×30px`、`rgb(0, 112, 224)`、`radius: 8px`、`2` 白眼 + `4` 四色竖条；点击立即触发 `.fx-split` 显现四色像素波；分享页 `logoLeft === h1Left === 146.5px` 零误差左对齐；0 横向溢出、0 报错。未在真实 Safari 标签页图标缓存刷新后实测。
+- 测试：`npm run typecheck` 通过；`npx vitest run` 原样结果 `Test Files  48 passed (48)` / `Tests  599 passed (599)`；`npm run test:server` 原样结果 `ℹ tests 612` / `ℹ pass 612` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ tests 29` / `ℹ pass 29` / `ℹ fail 0`；`check-rules` 通过；`npm run build` 通过。（返修后重跑）
+- 审查：第 1 轮（受审 `4586e8e`）1 条 P1、3 条 P2、3 条 P3，已全部返修：P1 是 `<StrictMode>` 下从子页点回首页后 `.fx-split` 卡死，改用路由 `state` 承接、独立 `useEffect` 按 1120ms 复位；其余为修饰键和非左键点击不触发、切后台真正停掉定时器、失焦时眼神归零、每次调度复查减少动态效果、样式里的蓝色收成变量并清掉多余过渡、补全单测。返修自测时另发现并修掉一处：承接标记留在浏览历史里，刷新或后退会重播拆分，现在只认点击跳转。第 2 轮结论写在 PR #219 正文。
+- 验证：本机编译 `dist/` 用 `chrome-headless-shell` 在 1440×900 实拍并量测首页与分享页：Logo 为 `30×30px`、`rgb(0, 112, 224)`、`radius: 8px`、`2` 白眼 + `4` 四色竖条；点击立即触发 `.fx-split` 显现四色像素波；分享页 `logoLeft === h1Left === 146.5px` 零误差左对齐；0 横向溢出、0 报错。返修后用 `chrome-headless-shell` 在开发版（`<StrictMode>` 双跑）和打包版各测一遍，接口用假数据：子页点回首页会承接拆分并复位，首页点击拆分并复位，刷新、后退不重播，减少动态效果时不拆分，尺寸、颜色、左边线不变。未在真实 Safari 标签页图标缓存刷新后实测。
 - 截图：三版对比页 `docs/design/v4/左上角品牌标识-三版-2026-12-26.html`，基线截图 `docs/design/v4/品牌标识-A2像素拆分重组-1440-2026-12-26.png`，其余拆分态与分享页对齐图在 `evidence/logo-a2-live-2026-12-26/`。
 - 与授权不一致之处、遗留问题、范围外发现：无；首页 1:1 结构与冬青黑体 300、分享页 280ms 发牌入场、书签丝带收藏、页头统一与点阵均未改动。
 - 本轮新坑：无
@@ -65,7 +65,7 @@
 
 | 原有功能 | 改后状态 | 核对方式 |
 |---|---|---|
-| 点击左上角 Logo 返回首页 `/v4` 且保留无障碍标签 `${SITE_NAME} 首页` | 保持不变；点击同时触发 A2 四色像素拆分重组（子页回首页自动承接），减少动态效果时纯导航无动效 | `web/src/v4/BrandLogo.test.tsx`（3/3） |
+| 点击左上角 Logo 返回首页 `/v4` 且保留无障碍标签 `${SITE_NAME} 首页` | 保持不变；点击同时触发 A2 四色像素拆分重组（子页回首页自动承接），减少动态效果时纯导航无动效 | `web/src/v4/BrandLogo.test.tsx`（7/7） |
 | 首页不在全局 `window`/`document` 挂指针监听（`HomeV4.test.tsx` 约束） | 保持不变；Logo 视线追踪仅绑定在 `.v4-root` 容器并随卸载清理 | `web/src/v4/HomeV4.test.tsx`（17/17） |
 | 顶栏与正文左轴精确对齐、浏览器图标套组齐全 | `30×30px` 精确左对齐（`146.5px`），`favicon.svg`/`favicon-32.png`/`apple-touch-icon.png`/`icon-512.png` 全量同步 | 1440px 无头 Chromium 实测与图标目视核验 |
 

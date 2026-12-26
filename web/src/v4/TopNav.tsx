@@ -3,8 +3,8 @@
 // 顺序是首页、分享、发现、知识（常浩 2026-12-25，#176）。
 // 左上角品牌标识：纯净平面晴空蓝方块伴侣 + A2 四色像素拆分重组（常浩 2026-12-26，#218）。
 // 悬停：一块浅灰圆角底色在导航项之间滑动；带下拉的项箭头翻转，下拉面板跟着滑到当前项下面。
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { SITE_NAME } from './site';
 
 interface MenuItem { title: string; desc: string; to: string; icon: ReactNode }
@@ -37,28 +37,28 @@ interface Rect { left: number; width: number }
 
 const SPLIT_MS = 1120;
 const reducedMotion = () => typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
-// 从子页点击左上角回首页时，TopNav 会随 HomeV4 重新挂载；500ms 内承接这次点击的像素拆分重组
-let pendingSplitUntil = 0;
+const isPlainClick = (e: MouseEvent) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
 /** 左上角品牌标识：纯净晴空蓝方块 + 对称白胶囊眼 + A2 四色像素拆分重组（#218） */
-function BrandLogo({ pathname }: { pathname: string }) {
+function BrandLogo({ pathname, navSplit }: { pathname: string; navSplit: boolean }) {
   const boxRef = useRef<HTMLSpanElement>(null);
   const hoverRef = useRef(false);
-  const splitTimer = useRef<number>(0);
   const [blink, setBlink] = useState(false);
   const [splitKey, setSplitKey] = useState(0);
-  const [splitting, setSplitting] = useState(false);
+  const [splitting, setSplitting] = useState(() => pathname === '/v4' && navSplit && !reducedMotion());
 
   const playSplit = useCallback(() => {
     if (reducedMotion()) return;
-    window.clearTimeout(splitTimer.current);
     setSplitKey(k => k + 1);
     setSplitting(true);
-    splitTimer.current = window.setTimeout(() => setSplitting(false), SPLIT_MS);
   }, []);
 
-  const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
+  // 独立管理拆分复位定时，确保 React StrictMode cleanup 重跑后仍必定按时复位
+  useEffect(() => {
+    if (!splitting) return;
+    const id = window.setTimeout(() => setSplitting(false), SPLIT_MS);
+    return () => window.clearTimeout(id);
+  }, [splitting, splitKey]);
 
   useEffect(() => {
     if (reducedMotion()) return;
@@ -69,16 +69,36 @@ function BrandLogo({ pathname }: { pathname: string }) {
     let blinkEnd = 0;
     let idleSplit = 0;
 
-    if (pathnameRef.current === '/v4' && Date.now() < pendingSplitUntil) {
-      pendingSplitUntil = 0;
-      playSplit();
-    }
+    const resetGaze = () => {
+      pendingPt = null;
+      if (raf) {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      const box = boxRef.current;
+      if (!box) return;
+      box.style.setProperty('--gx', '0px');
+      box.style.setProperty('--gy', '0px');
+    };
+
+    const clearTimers = () => {
+      window.clearTimeout(blinkNext);
+      window.clearTimeout(blinkEnd);
+      window.clearTimeout(idleSplit);
+      blinkNext = 0;
+      blinkEnd = 0;
+      idleSplit = 0;
+    };
 
     const applyGaze = () => {
       raf = 0;
       const pt = pendingPt;
       const box = boxRef.current;
       if (!alive || !pt || !box || document.hidden) return;
+      if (reducedMotion()) {
+        resetGaze();
+        return;
+      }
       const r = box.getBoundingClientRect();
       if (!r.width) return;
       const dx = pt.x - (r.left + r.width / 2);
@@ -91,22 +111,17 @@ function BrandLogo({ pathname }: { pathname: string }) {
 
     const scope = boxRef.current?.closest('.v4-root') ?? boxRef.current?.closest('header');
     const onMove = (e: Event) => {
+      if (document.hidden || reducedMotion()) return;
       const pt = e as PointerEvent;
       pendingPt = { x: pt.clientX, y: pt.clientY };
       if (!raf) raf = window.requestAnimationFrame(applyGaze);
     };
-    const onLeaveScope = () => {
-      pendingPt = null;
-      const box = boxRef.current;
-      if (!box) return;
-      box.style.setProperty('--gx', '0px');
-      box.style.setProperty('--gy', '0px');
-    };
 
     const scheduleBlink = () => {
+      if (!alive || document.hidden || reducedMotion()) return;
       blinkNext = window.setTimeout(() => {
-        if (!alive) return;
-        if (!document.hidden && !hoverRef.current) {
+        if (!alive || document.hidden || reducedMotion()) return;
+        if (!hoverRef.current) {
           setBlink(true);
           blinkEnd = window.setTimeout(() => {
             if (alive) setBlink(false);
@@ -117,41 +132,57 @@ function BrandLogo({ pathname }: { pathname: string }) {
     };
 
     const scheduleIdleSplit = (first: boolean) => {
+      if (!alive || document.hidden || reducedMotion()) return;
       const wait = first ? 9500 + Math.random() * 3500 : 18000 + Math.random() * 10000;
       idleSplit = window.setTimeout(() => {
-        if (!alive) return;
-        if (!document.hidden && !hoverRef.current) playSplit();
+        if (!alive || document.hidden || reducedMotion()) return;
+        if (!hoverRef.current) playSplit();
         scheduleIdleSplit(false);
       }, wait);
     };
 
+    const onVisibility = () => {
+      if (document.hidden) {
+        clearTimers();
+        resetGaze();
+        setBlink(false);
+      } else if (!reducedMotion()) {
+        clearTimers();
+        scheduleBlink();
+        scheduleIdleSplit(false);
+      }
+    };
+
     scope?.addEventListener('pointermove', onMove, { passive: true });
-    scope?.addEventListener('pointerleave', onLeaveScope);
-    scheduleBlink();
-    scheduleIdleSplit(true);
+    scope?.addEventListener('pointerleave', resetGaze);
+    window.addEventListener('blur', resetGaze);
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) {
+      scheduleBlink();
+      scheduleIdleSplit(true);
+    }
 
     return () => {
       alive = false;
       if (raf) window.cancelAnimationFrame(raf);
-      window.clearTimeout(blinkNext);
-      window.clearTimeout(blinkEnd);
-      window.clearTimeout(idleSplit);
-      window.clearTimeout(splitTimer.current);
+      clearTimers();
       scope?.removeEventListener('pointermove', onMove);
-      scope?.removeEventListener('pointerleave', onLeaveScope);
+      scope?.removeEventListener('pointerleave', resetGaze);
+      window.removeEventListener('blur', resetGaze);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [playSplit]);
 
   return (
     <Link
       to="/v4"
+      state={pathname !== '/v4' ? { logoSplit: true } : undefined}
       className={`v4-logo v4-buddy-logo${splitting ? ' fx-split' : ''}`}
       aria-label={`${SITE_NAME} 首页`}
       onMouseEnter={() => { hoverRef.current = true; }}
       onMouseLeave={() => { hoverRef.current = false; }}
-      onClick={() => {
-        if (!reducedMotion() && pathname !== '/v4') pendingSplitUntil = Date.now() + 500;
-        playSplit();
+      onClick={e => {
+        if (isPlainClick(e)) playSplit();
       }}
     >
       <span key={splitKey} className="v4-split-bars" aria-hidden="true">
@@ -172,7 +203,8 @@ function BrandLogo({ pathname }: { pathname: string }) {
 
 /** account：右上角放什么——没登录是「登录」，登录后是头像和名字 */
 export function TopNav({ account }: { account?: ReactNode } = {}) {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
+  const navType = useNavigationType();
   const navRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
@@ -236,9 +268,11 @@ export function TopNav({ account }: { account?: ReactNode } = {}) {
     to.focus();
   };
 
+  // 只在点击跳转（PUSH）时承接：state 会留在浏览历史里，刷新和后退（POP）不重播
+  const navSplit = navType === 'PUSH' && Boolean((state as { logoSplit?: boolean } | null)?.logoSplit);
   return (
     <header className="v4-header">
-      <BrandLogo pathname={pathname} />
+      <BrandLogo pathname={pathname} navSplit={navSplit} />
       <nav
         className="v4-nav"
         ref={navRef}
