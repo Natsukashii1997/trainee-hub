@@ -643,33 +643,17 @@ describe('详情', () => {
   });
 });
 
-describe('填表、帮到我了、Skill 自动读信息（issue #116）', () => {
-  test('填表：必填没填不生成；生成记一次填表取用，复制的是填好的全文；改了内容要重新生成', async () => {
-    store = [make({ fillable: true, version: { ...make().version, content: '分析{{对象:required}}，要求：{{要求 | textarea}}。' } })];
+describe('详情正文变量高亮、已移除项与 Skill 自动读信息', () => {
+  test('带 {{变量}} 的 Prompt 详情弹窗不渲染「填表使用」表单，只高亮正文变量并保持蓝色主复制按钮', async () => {
+    store = [make({ fillable: true, version: { ...make().version, content: '让 {{顾问模型}} 审查方案并给出 {{产出类型}}。' } })];
     open('/v4/share/r1');
-    const form = await screen.findByRole('region', { name: '填表使用' });
-    click('生成');
-    expect(within(form).getByRole('alert').textContent).toBe('还没填：对象');
-    expect(sent('POST', '/resources/r1/use')).toHaveLength(0);
-    type(/^对象/, '竞品');
-    type('要求', '一页纸');
-    click('生成');
-    fireEvent.click(await screen.findByRole('button', { name: '复制结果' }));
-    await waitFor(() => expect(copied).toEqual(['分析竞品，要求：一页纸。']));
-    expect(sent('POST', '/resources/r1/use').map(c => c.body)).toEqual([{ method: 'form' }]);
-    type('要求', '三页');
-    expect(screen.queryByRole('region', { name: '生成结果' })).toBeNull();
-  });
-
-  test('填表时作者发了新版本：不拿旧表单硬套，换成新表单', async () => {
-    store = [make({ fillable: true, version: { ...make().version, content: '分析{{对象}}' } })];
-    open('/v4/share/r1');
-    await screen.findByLabelText('对象');
-    store[0] = { ...store[0], version: { ...store[0].version, no: 2, content: '比较{{甲方}}' } };
-    click('生成');
-    expect(await screen.findByLabelText('甲方')).toBeTruthy();
-    expect(screen.getByText(/作者刚发了新版本/)).toBeTruthy();
-    expect(screen.queryByRole('region', { name: '生成结果' })).toBeNull();
+    await screen.findByRole('heading', { name: '周报助手' });
+    expect(screen.queryByRole('region', { name: '填表使用' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '生成' })).toBeNull();
+    expect(screen.getByText('{{顾问模型}}').className).toContain('v4-dm-var');
+    expect(screen.getByText('{{产出类型}}').className).toContain('v4-dm-var');
+    const copyBtn = screen.getByRole('button', { name: '复制「周报助手」' });
+    expect(copyBtn.className).toContain('primary');
   });
 
   test('详情面板已移除「帮到我了」与「帮到了谁」（issue #190）', async () => {
@@ -744,18 +728,13 @@ describe('截图、包内文件、填表类型、AI（issue #132）', () => {
     expect(screen.queryByAltText('「周报助手」的效果样例')).toBeNull();
   });
 
-  test('填表：下拉只能选给的，日期和数字用对应的框', async () => {
+  test('带复杂语法 {{变量 | ...}} 的 Prompt 在详情弹窗仅展示正文高亮，不弹出表单控件', async () => {
     store = [make({ fillable: true, version: { ...make().version, content: '{{语气 | select:正式,活泼}}｜{{哪天 | date}}｜{{字数 | number}}' } })];
     open('/v4/share/r1');
-    const tone = (await screen.findByLabelText('语气')) as HTMLSelectElement;
-    expect([...tone.options].map(o => o.text)).toEqual(['请选择', '正式', '活泼']);
-    expect([(screen.getByLabelText('哪天') as HTMLInputElement).type, (screen.getByLabelText('字数') as HTMLInputElement).type]).toEqual(['date', 'number']);
-    type('语气', '活泼');
-    type('哪天', '2026-12-25');
-    type('字数', '300');
-    click('生成');
-    fireEvent.click(await screen.findByRole('button', { name: '复制结果' }));
-    await waitFor(() => expect(copied).toEqual(['活泼｜2026-12-25｜300']));
+    await screen.findByRole('heading', { name: '周报助手' });
+    expect(screen.queryByRole('region', { name: '填表使用' })).toBeNull();
+    expect(screen.queryByLabelText('语气')).toBeNull();
+    expect(screen.getByText('{{语气 | select:正式,活泼}}')).toBeTruthy();
   });
 
   test('发新版本变量建议：先不动正文，点了只换勾选的；存的时候带上任务编号', async () => {
