@@ -100,7 +100,6 @@ export function ResourceCard({ resource: r, onFavorite, showStatus, extra }: {
       <p className="v4-card-meta">{[r.authorName, ...r.tags, r.helpCount > 0 && `帮到 ${r.helpCount} 人`].filter(Boolean).join(' · ')}</p>
       <div className="v4-row">
         <TakeButton resource={r} />
-        {r.fillable && <Link className="v4-btn-s" to={`/v4/share/${r.id}`} aria-label={`填表使用「${r.title}」`}>填表</Link>}
         <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={onFavorite} />
         {extra}
       </div>

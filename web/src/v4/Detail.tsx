@@ -9,7 +9,6 @@ import {
 } from './api';
 import { traceText } from './AiAssist';
 import { DEMO_HEADING, DemoStage, isRenderableDemo } from './demo/DemoStage';
-import FillForm from './FillForm';
 import { FavoriteButton, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
 import { useAct, useLoad } from './session';
 
@@ -42,7 +41,7 @@ export default function Detail() {
   return (
     <div className="v4-dm-standalone">
       <Loaded load={load} back>
-        {r => <DetailPanel resource={r} onChange={load.setData} reload={load.reload} onClose={() => navigate('/v4/share')} />}
+        {r => <DetailPanel resource={r} onChange={load.setData} onClose={() => navigate('/v4/share')} />}
       </Loaded>
     </div>
   );
@@ -86,7 +85,7 @@ export function DetailModal({ id, onClose, onSync }: {
             <button type="button" className="v4-dm-close floating" aria-label="关闭" onClick={onClose}><CloseIco /></button>
           </div>
         ) : load.data ? (
-          <DetailPanel resource={load.data} onChange={handleChange} reload={load.reload} onClose={onClose} modal />
+          <DetailPanel resource={load.data} onChange={handleChange} onClose={onClose} modal />
         ) : null}
       </div>
     </div>
@@ -95,8 +94,8 @@ export function DetailModal({ id, onClose, onSync }: {
 
 type Change = (change: (old: ResourceDetail) => ResourceDetail) => void;
 
-function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: {
-  resource: ResourceDetail; onChange: Change; reload: () => Promise<void>; onClose: () => void; modal?: boolean;
+function DetailPanel({ resource: r, onChange, onClose, modal = false }: {
+  resource: ResourceDetail; onChange: Change; onClose: () => void; modal?: boolean;
 }) {
   const { busy, act } = useAct();
   const [old, setOld] = useState<ResourceVersion | null>(null);
@@ -294,8 +293,6 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
             </p>
           )}
 
-          {r.fillable && !old && <FillForm key={r.version.no} resource={r} onOutdated={reload} />}
-
           {v.content ? (
             <pre className="v4-dm-content">{renderBodyWithVars(v.content)}</pre>
           ) : (
@@ -446,7 +443,7 @@ function DetailPanel({ resource: r, onChange, reload, onClose, modal = false }: 
 
         <div className="v4-dm-foot-right">
           <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={on => onChange(cur => ({ ...cur, favorited: on }))} />
-          <TakeButton resource={r} primary={!r.fillable} />
+          <TakeButton resource={r} primary />
         </div>
       </footer>
     </article>
