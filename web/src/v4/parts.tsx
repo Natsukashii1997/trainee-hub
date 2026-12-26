@@ -1,5 +1,5 @@
 // v4 页面共用的小件（issue #114）：加载与空状态、标签、收藏、取用、资源卡片。
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent as KeyEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type Help, recordGithub, type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
 import { useAct } from './session';
@@ -17,6 +17,36 @@ export function usePopup() {
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
   }, [open]);
   return { open, setOpen, box };
+}
+
+/** 收起前先放完退场动画（样式里的 .leaving、.shut），再真的收；减少动态效果时立刻收。now 变了说明已经收完或又打开了，重新算 */
+export const LEAVE_MS = 180;
+export function useLeave(done: () => void, now?: unknown) {
+  const [leaving, setLeaving] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => { setLeaving(false); return () => window.clearTimeout(timer.current); }, [now]);
+  const leave = () => {
+    if (leaving) return;
+    if (!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) return done();
+    setLeaving(true);
+    timer.current = window.setTimeout(() => {
+      // 正常情况下收完就卸载或 now 变了；都没有（途中退回了别的位置）就恢复原样，不留在看不见的样子
+      timer.current = window.setTimeout(() => setLeaving(false), LEAVE_MS);
+      done();
+    }, LEAVE_MS);
+  };
+  return { leaving, leave };
+}
+
+/** 盖在页面上的面板：Tab 只在面板里打转，不走到被盖住的页面上 */
+export function keepFocus(e: KeyEvent, panel: HTMLElement) {
+  if (e.key !== 'Tab') return;
+  // 折起来的内容里的按钮到不了，不算
+  const stops = [...panel.querySelectorAll<HTMLElement>('a[href], :is(button, input, textarea, select):not(:disabled), summary, [tabindex="0"]')]
+    .filter(el => el.checkVisibility?.() ?? true);
+  const at = document.activeElement;
+  const to = e.shiftKey ? (at === stops[0] || at === panel ? stops.at(-1) : undefined) : at === stops.at(-1) ? stops[0] : undefined;
+  if (to) { e.preventDefault(); to.focus(); }
 }
 
 /** 取数的三种样子：加载中、出错可重试（back：再给一个回分享页的出口）、有数据 */

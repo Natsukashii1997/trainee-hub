@@ -9,7 +9,7 @@ import {
 } from './api';
 import { traceText } from './AiAssist';
 import { DEMO_HEADING, DemoStage, isRenderableDemo } from './demo/DemoStage';
-import { FavoriteButton, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
+import { FavoriteButton, keepFocus, Loaded, StatusBadge, TakeButton, TypeBadge, useLeave } from './parts';
 import { useAct, useLoad } from './session';
 
 const CloseIco = () => (
@@ -48,7 +48,7 @@ export default function Detail() {
 }
 
 /** 分享页点击卡片展开的弹窗层（保留列表位置，支持 Esc 和点遮罩关闭） */
-export function DetailModal({ id, onClose, onSync }: {
+export function DetailModal({ id, onClose: onGone, onSync }: {
   id: string;
   onClose: () => void;
   onSync?: (r: ResourceDetail) => void;
@@ -56,9 +56,13 @@ export function DetailModal({ id, onClose, onSync }: {
   const load = useLoad(() => fetchResource(id), [id]);
   const latestRef = useRef<ResourceDetail | null>(null);
   latestRef.current = load.data;
+  const { leaving, leave: onClose } = useLeave(onGone);
+  const shell = useRef<HTMLDivElement>(null);
 
+  // 打开时焦点进弹窗，关掉后还给原来的卡片
   useEffect(() => {
     const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    shell.current!.focus({ preventScroll: true });
     return () => { prev?.focus(); };
   }, []);
 
@@ -72,8 +76,8 @@ export function DetailModal({ id, onClose, onSync }: {
   };
 
   return (
-    <div className="v4-dm-backdrop" role="dialog" aria-modal="true" aria-label="资源详情" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="v4-dm-shell">
+    <div className={`v4-dm-backdrop${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true" aria-label="资源详情" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="v4-dm-shell" ref={shell} tabIndex={-1} onKeyDown={e => keepFocus(e, shell.current!)}>
         {load.loading && !load.data ? (
           <div className="v4-dm-card v4-dm-loading">
             <p className="v4-state" role="status">正在加载…</p>

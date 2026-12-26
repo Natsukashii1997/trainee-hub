@@ -1,8 +1,9 @@
 // FAQ、站内搜索、追问时间线共用的展示（issue #188）：谁问的、什么时候、答复、资料。
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { fmtDateTime, fmtYear } from '../lib/time';
 import type { Channel, Delivery } from './api';
 import { Markdown } from './Markdown';
+import { useLeave } from './parts';
 
 export const CHANNEL_TEXT: Record<Channel, string> = { p2p: '私聊', group: '群聊' };
 export const DELIVERY_TEXT: Record<Delivery, string> = { pending: '待回执', sent: '已回答', failed: '发送失败', uncertain: '送达待核实' };
@@ -26,17 +27,21 @@ export const missingOf = (e: { answer: string; delivery?: Delivery }) => (answer
 export function QaRow({ question, meta, badges, side, open, onToggle, children }: {
   question: string; meta: string; badges?: ReactNode; side?: ReactNode; open: boolean; onToggle: () => void; children: ReactNode;
 }) {
+  const { leaving, leave } = useLeave(onToggle, open);
+  /** 自己点开的才放展开动画；返回时恢复的直接展开，滚动位置才算得准 */
+  const mine = useRef(false);
+  const onClick = () => { mine.current = true; if (open) leave(); else onToggle(); };
   return (
     <li className={side ? 'has-side' : undefined}>
-      <details open={open}>
-        <summary onClick={e => { e.preventDefault(); onToggle(); }}>
+      <details open={open} className={leaving ? 'shut' : open && mine.current ? 'grow' : undefined}>
+        <summary onClick={e => { e.preventDefault(); onClick(); }}>
           <svg className="v4-qa-mark" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5" /></svg>
           <span className="v4-qa-head">
             <span className="v4-qa-top"><span className="v4-qa-q">{question}</span>{badges}</span>
             <span className="v4-qa-meta">{meta}</span>
           </span>
         </summary>
-        {open && <div className="v4-qa-body">{children}</div>}
+        {open && <div className="v4-qa-body"><div>{children}</div></div>}
       </details>
       {side && <div className="v4-qa-side">{side}</div>}
     </li>
