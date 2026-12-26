@@ -3,14 +3,14 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { fetchCoach } from './api';
 import { answerLabel, CoachBadges, type OpenTrail, type TrailFrom, type TrailKind, TrailLinks } from './coachParts';
-import { Empty, Loaded } from './parts';
+import { Empty, keepFocus, Loaded } from './parts';
 import { useQaPages, useWake } from './qaPages';
 import { Answer, askerOf, CHANNEL_TEXT, joined, timeOf } from './qaParts';
 import { useV4 } from './session';
 
 /** covered：上面又叠了一层，这一层留着不动，回来还在原处 */
-export function Trail({ kind, from, covered, onOpen, onBack, onClose }: {
-  kind: TrailKind; from: TrailFrom; covered: boolean; onOpen: OpenTrail; onBack?: () => void; onClose: () => void;
+export function Trail({ kind, from, covered, leaving, onOpen, onBack, onClose }: {
+  kind: TrailKind; from: TrailFrom; covered: boolean; leaving?: boolean; onOpen: OpenTrail; onBack?: () => void; onClose: () => void;
 }) {
   const { learnReview } = useV4();
   const filter = kind === 'asker' ? { asker: from.askerId } : { thread: from.threadId };
@@ -54,16 +54,11 @@ export function Trail({ kind, from, covered, onOpen, onBack, onClose }: {
   useEffect(() => { if (!covered) panel.current!.focus({ preventScroll: true }); }, []);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); (onBack ?? onClose)(); }
-    if (e.key !== 'Tab') return;
-    // 焦点在面板里打转，不走到被盖住的页面上
-    const stops = [...panel.current!.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [tabindex="0"]')];
-    const at = document.activeElement;
-    const to = e.shiftKey ? (at === stops[0] || at === panel.current ? stops.at(-1) : undefined) : at === stops.at(-1) ? stops[0] : undefined;
-    if (to) { e.preventDefault(); to.focus(); }
+    keepFocus(e, panel.current!);
   };
 
   return (
-    <section className="v4-trail" role="dialog" aria-modal="true" aria-label={name} ref={panel} tabIndex={-1} inert={covered} onKeyDown={onKeyDown}>
+    <section className={`v4-trail${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true" aria-label={name} ref={panel} tabIndex={-1} inert={covered} onKeyDown={onKeyDown}>
       <header className="v4-trail-head">
         {onBack && (
           <button type="button" className="v4-trail-btn" aria-label="返回上一条时间线" title="返回上一条时间线" onClick={onBack}>

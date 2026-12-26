@@ -167,6 +167,28 @@ describe('分享页', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: '收藏「周报助手」' }).getAttribute('aria-pressed')).toBe('true');
   });
+
+  test('弹窗打开时焦点进去，Tab 只在里面转；关闭先放退场动画，放完焦点还给原来的卡片（#206）', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('no-preference') }));
+    store = [make({ id: 'r1', title: '周报助手' })];
+    open();
+    const link = await screen.findByRole('link', { name: '周报助手' });
+    link.focus();
+    fireEvent.click(link);
+    const dialog = await screen.findByRole('dialog', { name: '资源详情' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await within(dialog).findByText('完整正文内容');
+    const buttons = within(dialog).getAllByRole('button');
+    buttons.at(-1)!.focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(buttons.at(-1));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('dialog').className).toContain('leaving');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(link);
+  });
 });
 
 describe('瀑布流卡片（issue #140）', () => {

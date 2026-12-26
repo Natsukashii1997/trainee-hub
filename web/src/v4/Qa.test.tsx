@@ -568,6 +568,28 @@ describe('追问时间线', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  test('收起一条、关掉时间线都先放完退场动画再收；减少动态效果时立刻收（#206）', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('no-preference') }));
+    open('/v4/knowledge/qa?q=宋词');
+    const row = (await screen.findByText('宋词第 119 问')).closest('details')!;
+    const title = within(row).getByText('宋词第 119 问');
+    fireEvent.click(title);
+    expect([row.open, row.className]).toEqual([true, 'grow']);
+    fireEvent.click(title);
+    expect([row.open, row.className]).toEqual([true, 'shut']);
+    await waitFor(() => expect([row.open, row.className]).toEqual([false, '']));
+    await go('宋词第 119 问', '这个人的提问');
+    const d = await dialog('宋词的提问');
+    fireEvent.click(within(d).getByRole('button', { name: '关闭' }));
+    expect(d.className).toContain('leaving');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(where()).toBe('/v4/knowledge/qa?q=宋词');
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    fireEvent.click(title);
+    fireEvent.click(title);
+    expect(row.open).toBe(false);
+  });
+
   test('撤回的只留一句话；没有编号的不给入口', async () => {
     both([record({ id: 'a', question: '撤回的问题', answer: '撤回的答案', recalled: true }), record({ id: 'b', question: '还在的', approvedAt: at }), record({ id: 'c', question: '没编号的', askerId: '', threadId: '' })]);
     open('/v4/knowledge/qa');

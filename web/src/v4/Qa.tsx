@@ -5,7 +5,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { fetchQa, type QaEntry, resolveQa } from './api';
 import { type OpenTrail, type TrailFrom, type TrailKind, TrailLinks } from './coachParts';
 import { FeaturedList } from './Featured';
-import { Empty, Loaded, More } from './parts';
+import { Empty, Loaded, More, useLeave } from './parts';
 import { useQaPages, useReading, useWake } from './qaPages';
 import { Answer, askerOf, CHANNEL_TEXT, DELIVERY_TEXT, joined, missingOf, QaRow, timeOf } from './qaParts';
 import { useAct, useLoad, useV4 } from './session';
@@ -72,6 +72,7 @@ function Library({ filter }: { filter: Filter }) {
     const [back] = from.current.splice(trail.length);
     back?.focus({ preventScroll: true });
   }, [trail.length]);
+  const { leaving, leave: closeTrail } = useLeave(() => navigate(-trail.length), trail.length);
 
   const head: QaHead = ({ total, tools, pick }) => (
     <PageHead
@@ -88,11 +89,11 @@ function Library({ filter }: { filter: Filter }) {
           ? <FeaturedList q={q} channel={channel} base={base} head={head} onTrail={openTrail} onChannel={c => go({ channel: c })} onClear={() => go({ q: '', channel: '' })} />
           : <AllList q={q} base={base} head={head} onTrail={canReview ? openTrail : undefined} onClear={() => go({ q: '' })} />}
       </div>
-      {trail.length > 0 && <div className="v4-trail-veil" onClick={() => navigate(-trail.length)} aria-hidden="true" />}
+      {trail.length > 0 && <div className={`v4-trail-veil${leaving ? ' leaving' : ''}`} onClick={closeTrail} aria-hidden="true" />}
       {trail.map((t, i) => (
         <Trail
-          key={`${i} ${t.kind} ${t.id}`} kind={t.kind} from={known.current.get(t.id)!} covered={i < trail.length - 1}
-          onOpen={openTrail} onBack={i > 0 ? () => navigate(-1) : undefined} onClose={() => navigate(-trail.length)}
+          key={`${i} ${t.kind} ${t.id}`} kind={t.kind} from={known.current.get(t.id)!} covered={i < trail.length - 1} leaving={leaving}
+          onOpen={openTrail} onBack={i > 0 ? () => navigate(-1) : undefined} onClose={closeTrail}
         />
       ))}
     </>
