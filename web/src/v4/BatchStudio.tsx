@@ -4,6 +4,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { type AiTrace, createPrompts, fetchAiTask, messageOf, type Paint, startAi, V4Error } from './api';
 import { traceText } from './AiAssist';
+import { markFresh } from './fresh';
+import { useFold, useSwap } from './motion';
 import { useAct, useV4 } from './session';
 import { BATCH_READS, MAX_BATCH, roughTitle, type SplitWay, splitWays } from './splitPrompts';
 import { AiProgressBar, MarkNote, Sparkle, StudioPreview, TagChips, toggledTags } from './studio';
@@ -91,6 +93,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
   const { busy, act } = useAct();
   const { say } = useV4();
   const navigate = useNavigate();
+  const list = useRef<HTMLOListElement>(null);
   const pasted = useRef(false);
   const turn = useRef(0);
   const sent = useRef(false);
@@ -154,6 +157,9 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
   // 只在进来时看一次
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useFold(list, items && (items.some(i => i.key === active) ? active : items[0].key));
+  useSwap(list, { gather: true });
 
   if (!items) {
     const first = ways[0]?.parts[0];
@@ -242,12 +248,13 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
     if (ai.phase === 'scanning') return setProblem('AI 正在归类，好了看一眼再发布');
     setProblem('');
     void act(async () => {
-      await createPrompts(items.map(i => ({
+      const made = await createPrompts(items.map(i => ({
         title: i.title.trim(), summary: i.summary.trim(), tags: i.tags, original: false, paint: i.paint, content: i.content.trim(),
         ...(ai.task && i.at !== undefined && !i.mine.tags ? { tagsAt: i.at } : {}),
         ...(i.marked && i.content === i.marked.after ? { aiTaskId: i.marked.taskId } : {}),
       })), ai.task?.id ?? '');
       sent.current = true;
+      markFresh(made);
       navigate('/v4/share', { replace: true });
       say(`已发布 ${items.length} 条，全员可见`);
     });
@@ -290,7 +297,7 @@ export default function BatchStudio({ modes, text, onText, tags: allTags, tagsPr
             )}
             {ways[way]?.before && <p className="v4-hint">第一个序号前面的「{ways[way].before.replace(/\s+/g, ' ').slice(0, 40)}{ways[way].before.length > 40 ? '…' : ''}」没有录进来。</p>}
             {tagsProblem}
-            <ol className="v4-batch-bookmarks" aria-label="拆好的 Prompt">
+            <ol ref={list} className="v4-batch-bookmarks" aria-label="拆好的 Prompt">
               {items.map((i, n) => {
                 const on = i.key === now.key;
                 const meta = [...i.tags, `${i.content.trim().length} 字`].join(' · ');

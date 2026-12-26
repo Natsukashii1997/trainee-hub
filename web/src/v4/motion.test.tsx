@@ -1,13 +1,16 @@
 // 列表换内容、数字滚动、卡片墙入场（issue #208）。真实的位置和观感在浏览器里看。
 import { act, cleanup, render, renderHook } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { ResourceSummary } from './api';
+import { isFresh, markFresh } from './fresh';
 import { Masonry } from './Masonry';
-import { Bookmark, Loading, Roll, SwapGrid } from './motion';
+import { Bookmark, Loading, Pop, POP_OUT_MS, Roll, Swap, SwapGrid, useFold } from './motion';
 import { dropMotion, fakeMotion } from './motion.fake';
 import { useQaPages } from './qaPages';
 import { useLoad, V4Provider } from './session';
+import ShareCard from './ShareCard';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); dropMotion(); });
 const items = (ids: string) => [...ids].map(id => <p key={id} data-id={id}>{id}</p>);
@@ -36,6 +39,102 @@ test('减少动态效果：直接换，不留残影，数字不滚', () => {
   expect(played).toHaveLength(0);
   expect(ids(container.querySelector('.v4-grid')!.children)).toBe('c');
   expect(container.querySelector('b')!.innerHTML).toBe('4');
+});
+
+/** jsdom 没有排版：每个孩子按次序往下排，一格 50 */
+const stack = () => vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+  return [...(this.parentElement?.children ?? [])].indexOf(this) * 50;
+});
+
+test('去掉一条（gather）：剩下的等它淡掉再合拢；平常换内容不等', () => {
+  stack();
+  const { played } = fakeMotion();
+  const { rerender } = render(<SwapGrid gather>{items('abc')}</SwapGrid>);
+  rerender(<SwapGrid gather>{items('ac')}</SwapGrid>);
+  const slid = played.filter(p => p.frames[0].translate);
+  expect([ids(slid.map(p => p.el)), slid[0].frames[0].translate, slid[0].timing.delay]).toEqual(['c', '0px 50px', 100]);
+  cleanup();
+  played.length = 0;
+  const plain = render(<SwapGrid>{items('abc')}</SwapGrid>);
+  plain.rerender(<SwapGrid>{items('ac')}</SwapGrid>);
+  expect(played.find(p => p.frames[0].translate)!.timing.delay).toBe(0);
+});
+
+test('表格行：换位两行都滑；删掉的那行盖在原处淡出，放完拿掉', async () => {
+  stack();
+  const { played, finish } = fakeMotion();
+  const table = (names: string) => <section><table className="v4-table"><Swap as="tbody" rows gather>{[...names].map(n => <tr key={n} data-id={n}><td>{n}</td></tr>)}</Swap></table></section>;
+  const { container, rerender } = render(table('abc'));
+  rerender(table('bac'));
+  expect(played.map(p => [p.el.getAttribute('data-id'), p.frames[0].translate])).toEqual([['b', '0px 50px'], ['a', '0px -50px']]);
+  played.length = 0;
+  rerender(table('bc'));
+  const ghost = container.querySelector('section > .v4-ghosts')!;
+  expect([ghost.tagName, ghost.textContent, ghost.getAttribute('aria-hidden')]).toEqual(['TABLE', 'a', 'true']);
+  await finish();
+  expect(container.querySelectorAll('table')).toHaveLength(1);
+});
+
+test('一次展开一条：旧的收拢、新的展开；没换不动，减少动态效果时直接到位', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.dataset.on ? 300 : 90; });
+  const { played } = fakeMotion();
+  function List({ open }: { open: string }) {
+    const box = useRef<HTMLOListElement>(null);
+    useFold(box, open);
+    return <ol ref={box}>{[...'abc'].map(k => <li key={k} data-id={k} data-on={k === open || undefined}><p>{k}</p></li>)}</ol>;
+  }
+  const { rerender } = render(<List open="a" />);
+  rerender(<List open="a" />);
+  expect(played).toHaveLength(0);
+  rerender(<List open="c" />);
+  expect(played.filter(p => p.timing.id === 'fold').map(p => [p.el.getAttribute('data-id'), p.frames[0].height, p.frames[1].height])).toEqual([['a', '300px', '90px'], ['c', '90px', '300px']]);
+  played.length = 0;
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes(': reduce') }));
+  rerender(<List open="b" />);
+  expect(played).toHaveLength(0);
+});
+
+test('小菜单收起：先淡出、点不到、内容停在收起前，放完拿掉；中途再打开就留着', () => {
+  vi.useFakeTimers();
+  try {
+    fakeMotion();
+    const menu = (open: boolean, text: string) => <Pop open={open} className="menu">{text}</Pop>;
+    const { container, rerender } = render(menu(false, '一'));
+    const pop = () => container.querySelector('.menu');
+    const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    expect(pop()).toBeNull();
+    rerender(menu(true, '一'));
+    expect(pop()!.className).toBe('menu v4-pop');
+    rerender(menu(false, '二'));
+    expect([pop()!.className, pop()!.textContent, pop()!.hasAttribute('inert')]).toEqual(['menu v4-pop leaving', '一', true]);
+    pass(POP_OUT_MS - 20);
+    rerender(menu(true, '三'));
+    pass(1000);
+    expect([pop()!.className, pop()!.textContent]).toEqual(['menu v4-pop', '三']);
+    rerender(menu(false, '三'));
+    pass(POP_OUT_MS);
+    expect(pop()).toBeNull();
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes(': reduce') }));
+    rerender(menu(true, '四'));
+    rerender(menu(false, '四'));
+    expect(pop()).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+test('刚发布的卡片只亮一次，别的卡片不亮', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ me: null }))));
+  const card = (id: string) => ({ id, type: 'prompt', title: id, summary: '', tags: [], excerpt: '正文', example: '', authorName: '林夏', useCount: 0, favorited: false } as unknown as ResourceSummary);
+  const show = async () => {
+    const { container } = render(<MemoryRouter><V4Provider>{['new', 'old'].map(id => <ShareCard key={id} resource={card(id)} paint="white" onFavorite={() => {}} />)}</V4Provider></MemoryRouter>);
+    await act(async () => {});
+    const lit = [...container.querySelectorAll('.v4-tile-fresh')].map(e => e.closest('article')!.querySelector('a')!.getAttribute('href'));
+    cleanup();
+    return lit;
+  };
+  markFresh(['new']);
+  expect(await show()).toEqual(['/v4/share/new']);
+  expect(isFresh('new')).toBe(false);
+  expect(await show()).toEqual([]);
 });
 
 // 常浩 2026-12-26 锁定：卡片从左上角摊开到各自的位置，不许改平（docs/DECIDED.md）；样式那一半在 styles.test.ts

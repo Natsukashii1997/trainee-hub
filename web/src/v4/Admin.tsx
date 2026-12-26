@@ -7,6 +7,7 @@ import {
   type KeyPurpose, type TagRow,
 } from './api';
 import AiAccess from './AiAccess';
+import { Swap } from './motion';
 import { Empty, Loaded } from './parts';
 import { useAct, useLoad, useV4 } from './session';
 import { Band, PageHead } from './shell';
@@ -78,7 +79,7 @@ function Tags() {
           return (
             <table className="v4-table v4-tags">
               <thead><tr><th>标签</th><th>在用的资源</th><th>操作</th></tr></thead>
-              <tbody>
+              <Swap as="tbody" rows gather>
                 {rows.map((t, i) => (
                   <tr key={t.name}>
                     <td>{t.name}</td><td>{t.used}</td>
@@ -99,7 +100,7 @@ function Tags() {
                     </td>
                   </tr>
                 ))}
-              </tbody>
+              </Swap>
             </table>
           );
         }}

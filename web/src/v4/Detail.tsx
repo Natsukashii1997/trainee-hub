@@ -9,6 +9,7 @@ import {
 } from './api';
 import { traceText } from './AiAssist';
 import { DEMO_HEADING, DemoStage, isRenderableDemo } from './demo/DemoStage';
+import { Pop } from './motion';
 import { FavoriteButton, Loaded, StatusBadge, TakeButton, TypeBadge } from './parts';
 import { useAct, useLoad } from './session';
 
@@ -166,27 +167,8 @@ export function DetailPanel({ resource: r, onChange, onClose, modal = false }: {
               >
                 <DotsIco />
               </button>
-              {moreOpen && !askingUnpub && (
-                <div className="v4-dm-popover right" role="menu">
-                  {r.isOwner && (
-                    <Link className="v4-dm-pop-item" to={`/v4/share/${r.id}/edit`} role="menuitem">改信息</Link>
-                  )}
-                  {r.isOwner && (
-                    <Link className="v4-dm-pop-item" to={`/v4/share/${r.id}/version`} role="menuitem">发新版本</Link>
-                  )}
-                  {r.status === 'draft' && r.isOwner && (
-                    <button type="button" className="v4-dm-pop-item" role="menuitem" disabled={busy} onClick={() => void doStatus('publish', '已上架，全员可见')}>上架</button>
-                  )}
-                  {r.status === 'unpublished' && r.canManage && (
-                    <button type="button" className="v4-dm-pop-item" role="menuitem" disabled={busy} onClick={() => void doStatus('restore', '已恢复上架')}>恢复上架</button>
-                  )}
-                  {r.status === 'published' && r.canManage && (
-                    <button type="button" className="v4-dm-pop-item danger" role="menuitem" onClick={() => setAskingUnpub(true)}>下架</button>
-                  )}
-                </div>
-              )}
-              {moreOpen && askingUnpub && (
-                <div className="v4-dm-popover right" role="dialog" aria-label="确认下架">
+              <Pop open={moreOpen} className="v4-dm-popover right" {...(askingUnpub ? { role: 'dialog', 'aria-label': '确认下架' } : { role: 'menu' })}>
+                {askingUnpub ? (
                   <form
                     className="v4-dm-unpub-form"
                     aria-label="确认下架"
@@ -206,8 +188,24 @@ export function DetailPanel({ resource: r, onChange, onClose, modal = false }: {
                       <button type="button" className="v4-btn-s" onClick={() => setAskingUnpub(false)}>取消</button>
                     </div>
                   </form>
-                </div>
-              )}
+                ) : <>
+                  {r.isOwner && (
+                    <Link className="v4-dm-pop-item" to={`/v4/share/${r.id}/edit`} role="menuitem">改信息</Link>
+                  )}
+                  {r.isOwner && (
+                    <Link className="v4-dm-pop-item" to={`/v4/share/${r.id}/version`} role="menuitem">发新版本</Link>
+                  )}
+                  {r.status === 'draft' && r.isOwner && (
+                    <button type="button" className="v4-dm-pop-item" role="menuitem" disabled={busy} onClick={() => void doStatus('publish', '已上架，全员可见')}>上架</button>
+                  )}
+                  {r.status === 'unpublished' && r.canManage && (
+                    <button type="button" className="v4-dm-pop-item" role="menuitem" disabled={busy} onClick={() => void doStatus('restore', '已恢复上架')}>恢复上架</button>
+                  )}
+                  {r.status === 'published' && r.canManage && (
+                    <button type="button" className="v4-dm-pop-item danger" role="menuitem" onClick={() => setAskingUnpub(true)}>下架</button>
+                  )}
+                </>}
+              </Pop>
             </div>
           )}
           {hasMoreActions && <span className="v4-dm-vsep" aria-hidden="true" />}
@@ -365,34 +363,32 @@ export function DetailPanel({ resource: r, onChange, onClose, modal = false }: {
               <span>版本 v{v.no}</span>
               <ChevronIco />
             </button>
-            {verOpen && (
-              <div className="v4-dm-popover up" aria-label="版本记录">
-                <ul className="v4-dm-ver-list">
-                  {r.versions.map(x => (
-                    <li key={x.no}>
-                      <button
-                        type="button"
-                        className={`v4-dm-ver-item${x.no === v.no ? ' on' : ''}`}
-                        disabled={busy}
-                        aria-current={x.no === v.no ? 'true' : undefined}
-                        onClick={() => void showVersion(x.no)}
-                      >
-                        <div className="v4-dm-ver-row">
-                          <strong>第 {x.no} 版</strong>
-                          <span>{fmtFull(x.createdAt)}</span>
-                        </div>
-                        <p>{x.changelog || (x.no === 1 ? '首次上传' : '没写更新说明')}</p>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {aiLines.length > 0 && (
-                  <div className="v4-dm-ai-trace">
-                    {aiLines.map((line, i) => <p key={i}>{line}</p>)}
-                  </div>
-                )}
-              </div>
-            )}
+            <Pop open={verOpen} className="v4-dm-popover up" aria-label="版本记录">
+              <ul className="v4-dm-ver-list">
+                {r.versions.map(x => (
+                  <li key={x.no}>
+                    <button
+                      type="button"
+                      className={`v4-dm-ver-item${x.no === v.no ? ' on' : ''}`}
+                      disabled={busy}
+                      aria-current={x.no === v.no ? 'true' : undefined}
+                      onClick={() => void showVersion(x.no)}
+                    >
+                      <div className="v4-dm-ver-row">
+                        <strong>第 {x.no} 版</strong>
+                        <span>{fmtFull(x.createdAt)}</span>
+                      </div>
+                      <p>{x.changelog || (x.no === 1 ? '首次上传' : '没写更新说明')}</p>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {aiLines.length > 0 && (
+                <div className="v4-dm-ai-trace">
+                  {aiLines.map((line, i) => <p key={i}>{line}</p>)}
+                </div>
+              )}
+            </Pop>
           </div>
         </div>
 
