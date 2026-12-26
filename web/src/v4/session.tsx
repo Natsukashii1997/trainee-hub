@@ -138,27 +138,29 @@ export function V4Provider({ children }: { children: ReactNode }) {
 /** 进页面取数：换条件时丢掉旧结果的迟到响应；登录过期回首页 */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   const { expire } = useV4();
-  const [state, setState] = useState<{ data: T | null; error: string; loading: boolean }>({ data: null, error: '', loading: true });
+  const [state, setState] = useState<{ data: T | null; error: string; loading: boolean; stale: boolean }>({ data: null, error: '', loading: true, stale: false });
   const turn = useRef(0);
-  const run = useCallback(async () => {
+  /** moved：换了条件。结果回来之前，现在显示的就是上一个条件的（stale） */
+  const run = useCallback(async (moved: boolean) => {
     const mine = ++turn.current;
-    setState(s => ({ ...s, error: '', loading: true }));
+    setState(s => ({ ...s, error: '', loading: true, stale: s.stale || (moved && s.data !== null) }));
     try {
       const data = await load();
-      if (mine === turn.current) setState({ data, error: '', loading: false });
+      if (mine === turn.current) setState({ data, error: '', loading: false, stale: false });
     } catch (e) {
       if (mine !== turn.current) return;
       if (e instanceof V4Error && e.status === 401) return expire();
-      setState({ data: null, error: messageOf(e), loading: false });
+      setState({ data: null, error: messageOf(e), loading: false, stale: false });
     }
     // load 每次渲染都是新函数，按调用方给的条件判断要不要重取
   }, deps);
   useEffect(() => {
-    void run();
+    void run(true);
     return () => { turn.current++; };
   }, [run]);
+  const reload = useCallback(() => run(false), [run]);
   const setData = useCallback((change: (old: T) => T) => setState(s => (s.data === null ? s : { ...s, data: change(s.data) })), []);
-  return { ...state, reload: run, setData };
+  return { ...state, reload, setData };
 }
 
 /** 点按钮做一件事：做的时候不能再点；失败弹原因。登录过期不跳走，免得填到一半的内容丢了 */

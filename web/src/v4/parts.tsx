@@ -2,6 +2,7 @@
 import { type KeyboardEvent as KeyEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type Help, recordGithub, type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
+import { Bookmark, Loading } from './motion';
 import { useAct } from './session';
 
 /** 点开的小面板：点别处或按 Esc 收起。box 挂在按钮和面板外面那一层 */
@@ -62,7 +63,7 @@ export function Loaded<T>({ load, children, back }: { load: { data: T | null; er
       </div>
     );
   }
-  if (load.data === null) return <p className="v4-state" role="status">正在加载…</p>;
+  if (load.data === null) return <p className="v4-state" role="status"><Loading /></p>;
   return <>{children(load.data)}</>;
 }
 
@@ -84,12 +85,12 @@ export const StatusBadge = ({ status }: { status: ResourceStatus }) => <span cla
 /** icon：只放图标的圆按钮，给分享页的瀑布流卡片用 */
 export function FavoriteButton({ id, title, on, onChange, icon }: { id: string; title: string; on: boolean; onChange: (on: boolean) => void; icon?: boolean }) {
   const { busy, act } = useAct();
+  /** 刚点的那一下：图标先变，存好或失败后以真的为准 */
+  const [want, setWant] = useState<boolean | null>(null);
   return (
     <button type="button" className={`${icon ? 'v4-round' : 'v4-btn-s'} v4-fav${on ? ' on' : ''}`} title={icon ? (on ? '取消收藏' : '收藏') : undefined} disabled={busy} aria-pressed={on} aria-label={`收藏「${title}」`}
-      onClick={() => void act(async () => { await setFavorite(id, !on); onChange(!on); })}>
-      <svg viewBox="0 0 24 24" width="16" height="16" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-        <path d="M6 3h12v18l-6-4.5L6 21z" />
-      </svg>
+      onClick={() => { setWant(!on); void act(async () => { await setFavorite(id, !on); onChange(!on); }).finally(() => setWant(null)); }}>
+      <Bookmark on={want ?? on} size={16} line={1.5} />
       {!icon && (on ? '已收藏' : '收藏')}
     </button>
   );

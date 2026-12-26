@@ -41,7 +41,7 @@ export function FeaturedList({ q, channel, base, head, onTrail, onChannel, onCle
               ? <Empty action={<button type="button" className="v4-btn-s" onClick={onClear}>清空条件</button>}>没有符合条件的问答。</Empty>
               : <Empty>还没有精选。</Empty>
             : (
-              <div aria-busy={load.loading}>
+              <div aria-busy={load.loading} data-stale={load.stale || undefined}>
                 <ul className="v4-qa">
                   {rows.map(r => <FeaturedRow key={r.id} record={r} open={open.has(r.id)} onToggle={() => toggle(r.id)} onTrail={onTrail} />)}
                 </ul>

@@ -102,6 +102,33 @@ p.v4-state[role="status"] { animation: v4-appear 240ms ease 260ms both; }
 /* 换页时顶栏和标题不动，下面的内容到了就浮上来一次；刷新和加载更多不重来 */
 :is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, :has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-studio-wrap) { animation: v4-rise 360ms var(--v4-ease); }
 @keyframes v4-rise { from { opacity: 0; transform: translateY(8px); } }
+/* 正在加载（motion.tsx，#208）：点阵四色从左上往右下荡开。文字留给读屏，减少动态效果时直接显示 */
+.v4-ripple { display: inline-grid; grid-template-columns: repeat(5, 6px); gap: 3px; }
+.v4-ripple i { height: 6px; border-radius: 1px; background: #e3ecf4; animation: v4-ripple 1.6s linear var(--at) infinite; }
+@keyframes v4-ripple { 0%, 66%, 100% { background: #e3ecf4; } 10% { background: var(--v4-tier-0); } 22% { background: var(--v4-tier-1); } 34% { background: var(--v4-tier-2); } 48% { background: var(--v4-tier-3); } }
+.v4-ripple-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 换了条件、结果还没回来：旧内容先变淡，取得快就看不到。离开的在下面一层淡出（motion.tsx 的 useSwap） */
+[aria-busy]:not(.v4-wall) { transition: opacity 200ms ease; }
+[data-stale] { opacity: 0.45; transition: opacity 180ms ease 120ms; }
+/* 分享页的卡片墙不在内，它的入场不改 */
+:is(.v4-grid, .v4-qa) { position: relative; isolation: isolate; }
+.v4-ghosts { position: absolute !important; inset: 0; z-index: -1 !important; display: block !important; margin: 0; padding: 0 !important; border: 0 !important; pointer-events: none; background: none !important; }
+/* 书签灌满、退下 */
+.v4-bk { overflow: visible; }
+.v4-bk-fill { clip-path: inset(100% 0 0 0); transition: clip-path 180ms ease-in; }
+.v4-bk.on .v4-bk-fill { clip-path: inset(0); transition: none; }
+.v4-bk.on.moved { animation: v4-bk-pop 380ms var(--v4-ease); }
+.v4-bk.on.moved .v4-bk-fill { animation: v4-bk-fill 300ms var(--v4-ease) backwards; }
+@keyframes v4-bk-fill { from { clip-path: inset(100% 0 0 0); } }
+@keyframes v4-bk-pop { 0% { transform: scale(0.8); } 45% { transform: scale(1.18); } }
+/* 数字滚一格 */
+.v4-roll { --to: 1; display: inline-grid; height: 1lh; overflow: hidden; vertical-align: top; }
+.v4-roll.down { --to: -1; }
+.v4-roll > * { grid-area: 1 / 1; text-align: right; }
+.v4-roll .in { animation: v4-roll-in 320ms var(--v4-ease) both; }
+.v4-roll .out { animation: v4-roll-out 320ms var(--v4-ease) both; }
+@keyframes v4-roll-in { from { transform: translateY(calc(var(--to) * 100%)); } }
+@keyframes v4-roll-out { to { transform: translateY(calc(var(--to) * -100%)); } }
 /* 空状态上面四个小方块，用首页点阵的四种颜色 */
 .v4-empty::before { content: ""; width: 8px; height: 8px; margin-left: -48px; border-radius: 2px; background: var(--v4-tier-0); box-shadow: 16px 0 var(--v4-tier-1), 32px 0 var(--v4-tier-2), 48px 0 var(--v4-tier-3); opacity: 0.85; }
 .v4-alert { margin: 16px 0; padding: 12px 16px; border-radius: 12px; background: var(--v4-tint); color: var(--v4-fg-2); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
@@ -518,7 +545,7 @@ html:has(.v4-trail) { overflow: hidden; }
 .v4-trail-veil { position: fixed; inset: 0; z-index: 30; background: rgb(11 27 43 / 0.28); animation: v4-appear 160ms ease both; }
 .v4-trail { position: fixed; top: 0; right: 0; bottom: 0; z-index: 31; width: 880px; display: flex; flex-direction: column; background: var(--v4-bg); box-shadow: -24px 0 60px -30px rgb(0 72 150 / 0.4); outline: none; animation: v4-trail-in 240ms var(--v4-ease) both; }
 .v4-trail.leaving { pointer-events: none; animation: v4-trail-out 180ms ease-in forwards; }
-:is(.v4-trail-veil, .v4-dm-backdrop).leaving { animation: v4-vanish 180ms ease-in forwards; }
+.v4-trail-veil.leaving { animation: v4-vanish 180ms ease-in forwards; }
 @keyframes v4-trail-in { from { opacity: 0; transform: translateX(32px); } }
 @keyframes v4-trail-out { to { opacity: 0; transform: translateX(32px); } }
 @keyframes v4-vanish { to { opacity: 0; } }
@@ -931,14 +958,19 @@ html:has(.v4-trail) { overflow: hidden; }
 /* 详情弹窗面板（920 × 606 统一双栏骨架，issue #190） */
 .v4-dm-standalone { max-width: 960px; margin: 28px auto 40px; padding: 0 20px; display: flex; justify-content: center; }
 html:has(.v4-dm-backdrop) { overflow: hidden; }
-.v4-dm-backdrop { position: fixed; inset: 0; z-index: 60; background: rgb(11 27 43 / 0.34); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: grid; place-items: center; padding: 24px; animation: v4-dm-fade 160ms ease-out; }
-@keyframes v4-dm-fade { from { opacity: 0; } to { opacity: 1; } }
-.v4-dm-shell { width: min(920px, calc(100vw - 48px)); outline: none; animation: v4-dm-in 280ms var(--v4-ease); }
-.leaving > .v4-dm-shell { animation: v4-dm-out 180ms ease-in forwards; }
-@keyframes v4-dm-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
-@keyframes v4-dm-out { to { opacity: 0; transform: translateY(8px) scale(0.99); } }
+.v4-dm-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; }
+.v4-dm-veil { position: absolute; inset: 0; background: rgb(11 27 43 / 0.34); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.v4-dm-shell { position: relative; width: min(920px, calc(100vw - 48px)); outline: none; }
+/* 从卡片长成弹窗的底板（DetailModal.tsx，#208）：白底和阴影跟 .v4-dm-card 一样，长到位后换成真的弹窗 */
+.v4-dm-plate { position: absolute; border-radius: 22px; background: #fff; box-shadow: 0 32px 72px -28px rgb(11 27 43 / 0.32), 0 2px 10px rgb(11 27 43 / 0.05); pointer-events: none; }
+.v4-dm-plate > div { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.v4-dm-plate .v4-tile { position: absolute; left: 0; top: 0; transition: none; box-shadow: none; }
+.v4-dm-plate .v4-dm-face { background: none; clip-path: none; visibility: visible; }
+.v4-dm-face :is(.v4-skill-sheen, .v4-skill-fold), .v4-dm-face::after { display: none; }
+.v4-dm-shell .v4-dm-body { animation: v4-appear 220ms ease; }
+.v4-dm-wait { flex: 1; display: grid; place-items: center; font-size: 15px; color: var(--v4-muted); }
+.v4-dm-wait[role="status"] { animation: v4-appear 240ms ease 260ms both; }
 .v4-dm-card { width: 100%; height: min(606px, calc(100vh - 64px)); border-radius: 22px; background: #fff; border: 1px solid var(--v4-line); box-shadow: 0 32px 72px -28px rgb(11 27 43 / 0.32), 0 2px 10px rgb(11 27 43 / 0.05); display: flex; flex-direction: column; overflow: hidden; position: relative; }
-.v4-dm-loading { align-items: center; justify-content: center; }
 .v4-dm-head { flex: none; padding: 20px 22px 16px 26px; border-bottom: 1px solid var(--v4-hair); display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; background: #fff; }
 .v4-dm-head-main { min-width: 0; flex: 1; }
 .v4-dm-kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 7px; }
@@ -1077,7 +1109,7 @@ html:has(.v4-dm-backdrop) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .v4-tile, .v4-take-pill, .v4-take-ico, .v4-take-verb, .v4-take-sep, .v4-take-num.roll-in, .v4-take-pill.done::after,
   .v4-ai-pill.scanning .v4-ai-sparkle, .v4-studio-drop, .v4-swatch,
-  .v4-tile-skel, .v4-prompt-canvas-foot.is-scanning, .v4-batch-ai-bar, .v4-ai-spinner, .v4-pulse-dots i, .v4-shimmer-bar, .v4-ai-progress-fill, .v4-dm-backdrop { animation: none; transition: none; }
+  .v4-tile-skel, .v4-prompt-canvas-foot.is-scanning, .v4-batch-ai-bar, .v4-ai-spinner, .v4-pulse-dots i, .v4-shimmer-bar, .v4-ai-progress-fill { animation: none; transition: none; }
   .v4-ai-progress-fill { width: 64%; }
 }
 
@@ -1312,8 +1344,11 @@ html:has(.v4-flow-stage:hover) { overscroll-behavior-x: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .v4-seg-thumb, .v4-searchbox, .v4-card, .v4-btn-s, .v4-back svg, .v4-qa-mark, .v4-notice, :is(.v4-package, .v4-ai-trace) summary::before { transition: none; }
-  .v4-trail, .v4-trail-veil, .v4-dm-shell, .v4-dm-popover, .v4-qa-body { animation: none; }
+  .v4-trail, .v4-trail-veil, .v4-dm-shell .v4-dm-body, .v4-dm-wait[role="status"], .v4-dm-popover, .v4-qa-body, .v4-bk, .v4-bk-fill { animation: none; }
   :is(.v4-band, .v4-news, .v4-tidings-hero) > :not(.v4-state, .v4-head, .v4-rank-tip, :has(> .anim-in)), .v4-main > :is(.v4-detail, .v4-studio-wrap) { animation: none; }
   .v4-grid > .v4-card:hover, .v4-btn-s:active:not(:disabled) { transform: none; }
   p.v4-state[role="status"], .v4-account-menu { animation: none; }
+  .v4-bk-fill, [aria-busy]:not(.v4-wall) { transition: none; }
+  .v4-ripple { display: none; }
+  .v4-ripple-text { position: static; width: auto; height: auto; clip-path: none; }
 }
