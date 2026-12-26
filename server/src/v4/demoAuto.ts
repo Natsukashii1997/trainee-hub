@@ -63,10 +63,10 @@ export async function queueDemo(pool: pg.Pool, tenant: string, plan: Plan): Prom
     if (rate.hour >= DEMO_PER_HOUR) return false;
 
     const { rows } = await c.query<{
-      resource_id: string; type: string; title: string; owner_id: string;
+      resource_id: string; type: string; title: string; summary: string; owner_id: string;
       version_id: string; content: string; demo_context: string | null; package_files: string[] | null;
     }>(
-      `select r.id as resource_id, r.type, r.title, r.owner_id,
+      `select r.id as resource_id, r.type, r.title, r.summary, r.owner_id,
               v.id as version_id, v.content, v.demo_context, v.package_files
          from resource r
          join resource_version v on v.id = r.current_version_id
@@ -81,7 +81,7 @@ export async function queueDemo(pool: pg.Pool, tenant: string, plan: Plan): Prom
           and trim(v.example_output) = ''
           and v.example_image is null
           and v.image_from is null
-          and (trim(v.content) <> '' or coalesce(trim(v.demo_context), '') <> '')
+          and (trim(v.content) <> '' or trim(r.summary) <> '' or coalesce(trim(v.demo_context), '') <> '')
         order by r.published_at desc nulls last, v.created_at desc
         limit 1
         for update of v skip locked`,
@@ -97,6 +97,7 @@ export async function queueDemo(pool: pg.Pool, tenant: string, plan: Plan): Prom
       reqId,
       type: pick.type,
       title: pick.title,
+      ...(pick.summary.trim() ? { summary: pick.summary.trim() } : {}),
       content: pick.content,
       ...(pick.demo_context ? { demoContext: pick.demo_context } : {}),
       ...(pick.package_files?.length ? { files: pick.package_files.slice(0, 20) } : {}),
@@ -205,11 +206,11 @@ export async function failDemo(c: pg.PoolClient, input: Body): Promise<void> {
 export async function requestDemoRegenerate(pool: pg.Pool, m: Member, resourceId: string): Promise<void> {
   await tx(pool, async c => {
     const { rows } = await c.query<{
-      owner_id: string; status: string; current_version_id: string | null;
+      owner_id: string; status: string; summary: string; current_version_id: string | null;
       content: string; demo_context: string | null; demo_req_id: string | null; demo_status: string;
       has_manual: boolean;
     }>(
-      `select r.owner_id, r.status, r.current_version_id,
+      `select r.owner_id, r.status, r.summary, r.current_version_id,
               v.content, v.demo_context, v.demo_req_id, v.demo_status,
               (trim(v.example_input) <> '' or trim(v.example_output) <> '' or v.example_image is not null or v.image_from is not null) as has_manual
          from resource r
@@ -223,7 +224,7 @@ export async function requestDemoRegenerate(pool: pg.Pool, m: Member, resourceId
     if (cur.owner_id !== m.id && !m.isAdmin) throw new ApiError(403, '只有所有者或管理者能操作使用示范');
     if (cur.status !== 'published') throw new ApiError(409, '只有已上架的资源才能生成使用示范');
     if (cur.has_manual) throw new ApiError(409, '这一版已有手工效果样例，不覆盖作者样例');
-    if (!cur.content.trim() && !(cur.demo_context ?? '').trim()) {
+    if (!cur.content.trim() && !cur.summary.trim() && !(cur.demo_context ?? '').trim()) {
       throw new ApiError(409, '这一版缺少可供参考的正文或使用说明，补写说明后再生成');
     }
 

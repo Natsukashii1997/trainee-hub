@@ -231,4 +231,33 @@ describe('demo 空闲调度、写回防覆盖与权限', () => {
     assert.equal(afterFail.version.demoStatus, 'ready');
     assert.equal(afterFail.version.demoSpec.kind, 'steps');
   });
+
+  test('存量 Skill 仅填写 summary 且正文为空时也能被空闲拉取并支持重生成', async () => {
+    const created = await call('alice', '/resources', 'POST', {
+      type: 'skill',
+      title: 'coaching',
+      summary: '诊断经营变化、定义项目价值与分析推进阻力时启用，单纯查事实直接回答。',
+      tags: [],
+      original: true,
+      content: '',
+      githubUrl: 'https://github.com/example/coaching',
+    });
+    assert.equal(created.status, 201);
+    const id = created.body.resource.id as string;
+    assert.equal((await call('alice', `/resources/${id}/publish`, 'POST', {})).status, 200);
+
+    const beforeDetail = (await call('alice', `/resources/${id}`)).body.resource;
+    assert.equal(beforeDetail.version.canGenerateDemo, true);
+
+    const t = (await nextTask()).body.task;
+    assert.ok(t);
+    assert.ok(String(t.prompt).includes('诊断经营变化'));
+    await call(null, '/agent/ai/done', 'POST', {
+      id: t.id,
+      model: 'gpt-6',
+      output: { kind: 'steps', input: '复购掉 12% 要不要发券', items: [{ label: '先判题型', text: '区分查事实与经营诊断' }, { label: '拆解阻力', text: '按客群复盘下滑原因' }], result: '输出 2 个核验切口与追问' },
+    });
+    assert.equal((await call('alice', `/resources/${id}`)).body.resource.version.demoSpec.kind, 'steps');
+    assert.equal((await call('alice', `/resources/${id}/demo`, 'POST', {})).status, 200);
+  });
 });
