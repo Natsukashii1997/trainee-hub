@@ -111,3 +111,10 @@ test('头像取不出来就换成首字母；少一个榜时说明没有数据',
   expect(rows('历史榜')[0].textContent).toContain('1Vfind-skills');
   expect(board('涨星榜').getByText('还没有数据。')).toBeTruthy();
 });
+
+test('热门榜单区头显示真实数量，历史榜右上角展示 TOP 数量而不重复「累计安装」', () => {
+  open([d7, d30, skills]);
+  expect(screen.getByText('12 个项目 · 2 个 Skill')).toBeTruthy();
+  expect(board('历史榜').getByText('TOP 2')).toBeTruthy();
+  expect(board('历史榜').queryByText('累计安装')).toBeNull();
+});

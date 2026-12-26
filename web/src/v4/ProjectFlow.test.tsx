@@ -202,3 +202,10 @@ test('有封面用封面和它的颜色；没有用作者头像，头像也没�
   press('ArrowRight');
   expect(card().querySelector('.v4-flow-art')!.textContent).toBe('S');
 });
+
+test('主卡带星轨装饰层且与封面层分离，不干扰读屏与标题展示', () => {
+  render(<ProjectFlow items={seven} />);
+  const arcs = card().querySelector('.v4-flow-arcs');
+  expect(arcs).toBeTruthy();
+  expect(arcs?.getAttribute('aria-hidden')).toBe('true');
+});

@@ -108,7 +108,7 @@ function angleOf(d: number) {
   if (d === 0) return '0deg';
   const sign = -Math.sign(d);
   const a = Math.abs(d);
-  const deg = a === 1 ? 33 : a === 2 ? 36 : 38;
+  const deg = a === 1 ? 26 : a === 2 ? 31 : 35;
   return `${sign * deg}deg`;
 }
 
@@ -125,8 +125,8 @@ function Card({ project: p, d, was, onPick }: { project: Project; d: number; was
     '--a': a,
     '--side': Math.sign(side),
     '--rot': angleOf(x),
-    '--br': on ? '1' : Math.max(0.72, 0.9 - a * 0.055).toFixed(2),
-    '--sat': on ? '1' : Math.max(0.28, 0.48 - a * 0.06).toFixed(2),
+    '--br': on ? '1' : Math.max(0.91, 1 - a * 0.03).toFixed(2),
+    '--sat': on ? '1' : Math.max(0.42, 0.86 - a * 0.14).toFixed(2),
     '--bg': bg,
     '--bg2': bg2,
     '--accent': accent,
@@ -142,11 +142,23 @@ function Card({ project: p, d, was, onPick }: { project: Project; d: number; was
       onClick={onPick}
       style={style}
     >
+      <div className="v4-flow-arcs" aria-hidden="true">
+        <svg viewBox="0 0 260 260" fill="none">
+          <circle cx="200" cy="60" r="76" stroke="currentColor" strokeWidth="1" />
+          <circle cx="200" cy="60" r="132" stroke="currentColor" strokeWidth="0.9" opacity="0.65" />
+          <circle cx="200" cy="60" r="192" stroke="currentColor" strokeWidth="0.8" opacity="0.35" />
+        </svg>
+      </div>
       <div className="v4-flow-art">
         {image ? <img src={image} alt="" onLoad={e => e.currentTarget.classList.add('in')} /> : <b>{owner[0].toUpperCase()}</b>}
       </div>
       <div className="v4-flow-top">
-        {p.kind ? <span className="v4-flow-kind">{p.kind}</span> : <span />}
+        {p.kind ? (
+          <span className="v4-flow-kind">
+            <i aria-hidden="true" />
+            {p.kind}
+          </span>
+        ) : <span />}
         <span className="v4-flow-ext" aria-hidden="true">
           <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 11L11 5M6.5 5H11v4.5" /></svg>
         </span>
