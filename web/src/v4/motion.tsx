@@ -30,6 +30,7 @@ export function useSwap(box: RefObject<HTMLElement | null>, { gather = false, ro
     const order = [...now.keys()];
     const swapped = rows && order.length === before.size && [...before.keys()].some((k, i) => k !== order[i]);
     if (!gone.length && !come.length && !swapped) return;
+    host.dataset.swapped = '1';
 
     if (gone.length && rows) fadeRows(host, gone);
     else if (gone.length) {

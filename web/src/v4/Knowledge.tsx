@@ -59,13 +59,34 @@ export default function Knowledge() {
   );
 }
 
+/** 主题色点：从站内点阵与分享卡同源的六色里稳定取色，同一主题全站一致 */
+const TOPIC_PAINTS = ['blue', 'yellow', 'violet', 'green', 'sky', 'peach'] as const;
+export function topicPaint(topic?: string): string {
+  const s = topic?.trim();
+  if (!s) return 'gray';
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return TOPIC_PAINTS[h % TOPIC_PAINTS.length];
+}
+
 export const KnowledgeGrid = ({ cards }: { cards: KnowledgeCard[] }) => (
   <SwapGrid>
     {cards.map(c => (
-      <article key={c.id} className="v4-card v4-doc">
+      <article key={c.id} className="v4-card v4-doc" data-paint={topicPaint(c.topic)}>
+        <div className="v4-doc-top">
+          {c.topic ? (
+            <span className="v4-kb-topic">
+              <i className="v4-kb-dot" aria-hidden="true" />
+              {c.topic}
+            </span>
+          ) : <span />}
+          <svg className="v4-doc-arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+            <path d="M4.5 11.5L11.5 4.5M6 4.5h5.5V10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
         <h2 className="v4-card-title"><Link to={`/v4/knowledge/${c.id}`}>{c.title}</Link></h2>
         {c.summary && <p className="v4-card-sum">{c.summary}</p>}
-        <p className="v4-card-meta v4-card-foot">{[c.topic, `${fmtFull(c.updatedAt)} 更新`].filter(Boolean).join(' · ')}</p>
+        <p className="v4-card-meta v4-card-foot">{`${fmtFull(c.updatedAt)} 更新`}</p>
       </article>
     ))}
   </SwapGrid>

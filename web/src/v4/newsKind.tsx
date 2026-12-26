@@ -14,7 +14,7 @@ const KINDS: Record<string, Kind> = {
   industry: { label: '行业', paint: 'yellow', order: 3 },
   paper: { label: '论文', paint: 'green', order: 4 },
   tip: { label: '技巧', paint: 'sky', order: 5 },
-  opinion: { label: '观点', paint: 'sky', order: 6 },
+  opinion: { label: '观点', paint: 'peach', order: 6 },
 };
 const OTHER: Kind = { label: '其他', paint: 'gray', order: 99 };
 

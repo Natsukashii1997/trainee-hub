@@ -2,6 +2,7 @@
 import { type KeyboardEvent as KeyEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type Help, recordGithub, type ResourceStatus, type ResourceSummary, type ResourceType, setFavorite, STATUS_TEXT, takeResource, TYPE_TEXT } from './api';
+import { burstPixels } from './ambient';
 import { Bookmark, Loading } from './motion';
 import { useAct } from './session';
 
@@ -102,34 +103,42 @@ export function TakeButton({ resource, primary, icon }: { resource: ResourceSumm
   if (resource.githubUrl) {
     return (
       <a className={`v4-btn-s${primary ? ' primary' : ''}`} href={resource.githubUrl} target="_blank" rel="noreferrer" aria-label={`前往 GitHub 下载「${resource.title}」`}
-        onClick={() => void act(async () => { await recordGithub(resource.id); })}>去 GitHub 下载</a>
+        onClick={e => { const el = e.currentTarget; void act(async () => { await recordGithub(resource.id); burstPixels(el); }); }}>去 GitHub 下载</a>
     );
   }
   return (
     <button type="button" className={icon ? 'v4-round' : `v4-btn-s${primary ? ' primary' : ''}`} title={icon ? verb : undefined} disabled={busy} aria-label={`${verb}「${resource.title}」`}
-      onClick={() => void act(() => takeResource(resource))}>
+      onClick={e => { const el = e.currentTarget; void act(async () => { const msg = await takeResource(resource); burstPixels(el); return msg; }); }}>
       {icon ?? verb}
     </button>
   );
 }
 
-/** 列表卡片：以效果样例为主（PRD v4.0 第 4.2 节）；没有样例的 Prompt 放正文开头，Skill 只显示介绍 */
+/** 列表卡片：与分享页同源的方点/菱形类型标识 + 左侧引线摘录，去掉嵌套灰框与同色胶囊堆叠 */
 export function ResourceCard({ resource: r, onFavorite, showStatus, extra }: {
   resource: ResourceSummary; onFavorite: (on: boolean) => void; showStatus?: boolean; extra?: ReactNode;
 }) {
   return (
-    <article className="v4-card">
+    <article className="v4-card v4-res-card">
       <div className="v4-card-top">
-        <TypeBadge type={r.type} />
-        {showStatus && <StatusBadge status={r.status} />}
-        {r.original && <span className="v4-badge">原创</span>}
+        <span className={`v4-card-kind${r.type === 'skill' ? ' is-skill' : ''}`}>
+          <i aria-hidden="true" />
+          {TYPE_TEXT[r.type]}
+        </span>
+        {r.original && <span className="v4-card-orig">原创</span>}
+        {showStatus && <span className="v4-card-top-end"><StatusBadge status={r.status} /></span>}
       </div>
       <h2 className="v4-card-title"><Link to={`/v4/share/${r.id}`}>{r.title}</Link></h2>
       {r.summary && <p className="v4-card-sum">{r.summary}</p>}
       {r.exampleImage && <img className="v4-card-image" src={r.exampleImage} alt={`「${r.title}」的效果样例`} loading="lazy" />}
-      {(r.example || r.excerpt) && !r.exampleImage && <div className="v4-card-example"><p className="v4-card-label">{r.example ? '效果样例' : '正文'}</p><p className="v4-card-text">{r.example || r.excerpt}</p></div>}
+      {(r.example || r.excerpt) && !r.exampleImage && (
+        <div className="v4-card-example">
+          <p className="v4-card-label">{r.example ? '效果样例' : '正文'}</p>
+          <p className="v4-card-text">{r.example || r.excerpt}</p>
+        </div>
+      )}
       <p className="v4-card-meta">{[r.authorName, ...r.tags, r.helpCount > 0 && `帮到 ${r.helpCount} 人`].filter(Boolean).join(' · ')}</p>
-      <div className="v4-row">
+      <div className="v4-row v4-card-actions">
         <TakeButton resource={r} />
         <FavoriteButton id={r.id} title={r.title} on={r.favorited} onChange={onFavorite} />
         {extra}

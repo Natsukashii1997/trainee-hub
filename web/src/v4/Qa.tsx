@@ -149,8 +149,8 @@ export function QaList({ entries, open, onToggle, onChange, onTrail }: {
           // 飞书收录的只知道原话是谁说的、谁确认的，都不是提问人
           meta={joined([askerOf(e.askerName), timeOf(e.askedAt), e.channel && CHANNEL_TEXT[e.channel], e.collected && `飞书收录：${e.collected.author}说的，${e.collected.by}确认`])}
           badges={<>
-            {missingOf(e) && <span className="v4-badge draft">{missingOf(e)}</span>}
-            {e.feedback && <span className={`v4-badge${e.feedback === 'useless' ? ' draft' : ''}`}>{e.feedback === 'useful' ? '有用' : '没用'}</span>}
+            {missingOf(e) && <span className="v4-badge warn">{missingOf(e)}</span>}
+            {e.feedback && <span className={`v4-badge${e.feedback === 'useless' ? ' draft' : ' ok'}`}>{e.feedback === 'useful' ? '有用' : '没用'}</span>}
             {e.resolution && <span className="v4-badge">已处理</span>}
           </>}
         >

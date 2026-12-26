@@ -1,9 +1,10 @@
 // 列表换内容、数字滚动、卡片墙入场（issue #208）。真实的位置和观感在浏览器里看。
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { type ReactNode, useRef } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ResourceSummary } from './api';
+import { burstPixels, RouteTide } from './ambient';
 import { isFresh, markFresh } from './fresh';
 import { Masonry } from './Masonry';
 import { Bookmark, Loading, Pop, POP_OUT_MS, Roll, Swap, SwapGrid, useFold } from './motion';
@@ -207,4 +208,39 @@ describe('换了条件、结果还没回来（stale）', () => {
     await settle(j => j.no(new Error('取不到')));
     expect(result.current.stale).toBe(false);
   });
+});
+
+test('复制像素火花：动画完自动清理微粒；减少动态效果时不生成', async () => {
+  const { played, finish } = fakeMotion();
+  const btn = document.createElement('button');
+  vi.spyOn(btn, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 100, width: 60, height: 30, right: 160, bottom: 130, x: 100, y: 100, toJSON: () => ({}) });
+  document.body.append(btn);
+  burstPixels(btn);
+  expect(document.querySelectorAll('.v4-spark')).toHaveLength(8);
+  expect(played).toHaveLength(8);
+  await finish();
+  expect(document.querySelectorAll('.v4-spark')).toHaveLength(0);
+
+  played.length = 0;
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes(': reduce') }));
+  burstPixels(btn);
+  expect(document.querySelectorAll('.v4-spark')).toHaveLength(0);
+  btn.remove();
+});
+
+test('跨页光轨：首次挂载不触发，路径变化时触发一条光轨，减少动态效果时不触发', () => {
+  fakeMotion();
+  function NavHost() {
+    const nav = useNavigate();
+    return <><RouteTide /><button type="button" onClick={() => nav('/v4/share')}>去分享</button><button type="button" onClick={() => nav('/v4/knowledge')}>去知识</button></>;
+  }
+  const { container, getByRole } = render(<MemoryRouter initialEntries={['/v4']}><NavHost /></MemoryRouter>);
+  expect(container.querySelector('.v4-route-tide-bar')).toBeNull();
+  act(() => { getByRole('button', { name: '去分享' }).click(); });
+  expect(container.querySelector('.v4-route-tide-bar')).not.toBeNull();
+
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes(': reduce') }));
+  const before = container.querySelector('.v4-route-tide-bar');
+  act(() => { getByRole('button', { name: '去知识' }).click(); });
+  expect(container.querySelector('.v4-route-tide-bar')).toBe(before);
 });

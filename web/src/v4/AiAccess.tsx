@@ -31,7 +31,11 @@ export default function AiAccess() {
               onChange={e => void save({ feature: 'default', executor: e, backup: null })} />
             <ul className="v4-ai-states">
               {executors.map(e => (
-                <li key={e.id}>{EXECUTOR_TEXT[e.id]}：{e.problem || '可用'}{e.checkedAt && <span className="v4-hint">（{fmtDateTime(e.checkedAt)} 检查）</span>}</li>
+                <li key={e.id} className={e.problem ? 'is-warn' : 'is-ok'}>
+                  <i className="v4-status-dot" aria-hidden="true" />
+                  <span>{EXECUTOR_TEXT[e.id]}：{e.problem || '可用'}</span>
+                  {e.checkedAt && <span className="v4-hint">（{fmtDateTime(e.checkedAt)} 检查）</span>}
+                </li>
               ))}
             </ul>
             <h3 className="v4-h3">功能清单</h3>

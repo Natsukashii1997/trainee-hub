@@ -36,14 +36,16 @@ it('分享页卡片墙入场：从左上角出发，280ms 摊开到位，没有�
   const dims = [...css.matchAll(/\[(?:aria-busy|data-stale)\](\S*)/g)].map(m => m[1].replace(/,$/, ''));
   expect(dims.length).toBeGreaterThan(0);
   expect([...new Set(dims)]).toEqual([':not(.v4-wall)']);
+  // 内容带的入场动画也明确绕开分享页卡片墙
+  expect(pages).toMatch(/:is\(\.v4-band[^)]*\)\s*>\s*:not\([^)]*\.v4-wall/);
 });
 
 it('脚本里的曲线和样式里的是同一条', () => {
   expect(css).toContain(`--v4-ease: ${EASE};`);
 });
 
-/** 成套的演出：分享页卡片墙、新发布高光、AI News 翻牌、GitHub 扇形卡片、榜单画线、AI 进度条，时长各按各的来 */
-const SHOWS = /\.v4-tile\b(?!-fav)|v4-tile-fresh|v4-deck-(glow|card|exit|enter|entering|rail)|v4-flow-(glow|card|arcs|art|top|body|fan)|v4-rank-(line|bar)|v4-take-pill\.done|v4-ai-progress|--glide/;
+/** 成套的演出：分享页卡片墙、新发布高光、AI News 翻牌、GitHub 扇形卡片、榜单画线、AI 进度条，以及 2026-12-26 验收确认的跨页光轨、地平线扫光、时间线轴绘与脉冲、主按钮流光 */
+const SHOWS = /\.v4-tile\b(?!-fav)|v4-tile-fresh|v4-deck-(glow|card|exit|enter|entering|rail)|v4-flow-(glow|card|arcs|art|top|body|fan)|v4-rank-(line|bar)|v4-take-pill\.done|v4-ai-progress|--glide|v4-route-tide|v4-horizon-flash|v4-trail-(axis|sonar)|v4-btn-s\.primary::after/;
 // 首页和顶栏在 v4.css，首页已定稿，不在这条里管
 it('首页以外的节奏：时长只用五档，曲线只用一条，成套的演出除外', () => {
   const odd: string[] = [];

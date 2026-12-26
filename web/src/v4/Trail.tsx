@@ -1,6 +1,6 @@
 // 追问时间线（issue #188）：一个人的提问，或同一话题，从早到晚连着读。只按后端给的编号关联，不猜。
 // 后端从新到旧一页 50 条，往前加载时插在上面，正在读的那条停在原地。打开时先停在点进来的那条上。
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { fetchCoach } from './api';
 import { answerLabel, CoachBadges, type OpenTrail, type TrailFrom, type TrailKind, TrailLinks } from './coachParts';
 import { Empty, keepFocus, Loaded } from './parts';
@@ -79,8 +79,8 @@ export function Trail({ kind, from, covered, leaving, onOpen, onBack, onClose }:
                 <div className="v4-more"><button type="button" className="v4-btn-s" disabled={load.moreBusy} onClick={() => { mark(); void load.more(); }}>加载更早的（还有 {total - rows.length} 条）</button></div>
               )}
               <ol className="v4-trail-list">
-                {rows.map(r => (
-                  <li key={r.id} className={r.id === from.id ? 'here' : undefined} aria-current={r.id === from.id || undefined} ref={el => { if (el) items.current.set(r.id, el); else items.current.delete(r.id); }}>
+                {rows.map((r, idx) => (
+                  <li key={r.id} style={{ '--i': Math.min(idx, 8) } as CSSProperties} className={r.id === from.id ? 'here' : undefined} aria-current={r.id === from.id || undefined} ref={el => { if (el) items.current.set(r.id, el); else items.current.delete(r.id); }}>
                     <p className="v4-trail-meta">
                       <span>{joined([kind === 'thread' && askerOf(r.askerName), timeOf(r.askedAt), CHANNEL_TEXT[r.channel]])}</span>
                       <TrailLinks record={r} only={kind === 'thread' ? 'asker' : 'thread'} onTrail={onOpen} />

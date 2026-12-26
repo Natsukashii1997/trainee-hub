@@ -13,6 +13,7 @@ const GLOW_MAP: Record<string, string> = {
   violet: '#935cf2',
   green: '#58b432',
   sky: '#0096f6',
+  peach: '#d96b34',
   gray: '#7d92a6',
 };
 
