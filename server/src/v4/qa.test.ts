@@ -127,23 +127,21 @@ describe('问答记录', () => {
       assert.equal((await write(token, over)).status, 400, JSON.stringify(over));
   });
 
-  test('搜索和筛选；管理者写处理结果、清空，别人不能写；Agent 重写不影响处理结果', async () => {
+  test('搜索；管理者写处理结果、清空，别人不能写；Agent 重写不影响处理结果', async () => {
     await pool.query('delete from qa_entry');
     const token = await newKey();
     await write(token, { externalId: 'a', question: '报销多久到账', answer: '', feedback: null });
     await write(token, { externalId: 'b', question: '年假怎么算', answer: '按工龄', feedback: 'useless' });
-    assert.deepEqual((await list('?filter=unanswered')).map(r => r.question), ['报销多久到账']);
-    assert.deepEqual((await list('?filter=useless')).map(r => r.question), ['年假怎么算']);
     assert.deepEqual((await list('?q=' + encodeURIComponent('工龄'))).map(r => r.question), ['年假怎么算']);
-    assert.equal((await call('bob', '/api/v4/qa?filter=toString')).status, 400);
-    const id = (await list('?filter=useless'))[0].id;
+    const vacation = async () => (await list('?q=' + encodeURIComponent('年假')))[0];
+    const { id } = await vacation();
     assert.equal((await call('bob', `/api/v4/qa/${id}/resolution`, 'PUT', { text: 'x' })).status, 403);
     const done = await call('admin', `/api/v4/qa/${id}/resolution`, 'PUT', { text: '已补进手册' });
     assert.equal(((done.body.entry as Body).resolution as Body).by, '成员admin');
     await write(token, { externalId: 'b', question: '年假怎么算', answer: '按工龄算' });
-    assert.equal(((await list('?filter=useless'))[0].resolution as Body).text, '已补进手册');
+    assert.equal(((await vacation()).resolution as Body).text, '已补进手册');
     await call('admin', `/api/v4/qa/${id}/resolution`, 'PUT', { text: '' });
-    assert.equal((await list('?filter=useless'))[0].resolution, null);
+    assert.equal((await vacation()).resolution, null);
   });
 
   test('搜索不分大小写、符号按原样匹配、处理结果也能搜到；按提问时间新的在前', async () => {

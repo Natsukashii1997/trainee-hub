@@ -5,7 +5,7 @@ import { fetchMe, fetchQa, logout, type Me, messageOf, type Page, V4Error } from
 /** left：自己点的退出。下一个登录的可能是别人，不送回上一个人的页面 */
 type Session = {
   status: 'loading' | 'in' | 'anon' | 'error'; me: Me | null; error: string; left?: boolean;
-  /** 能不能看精选问答：只认问答接口给的结果，没问过是 undefined，跟着这次登录走 */
+  /** 能不能看 FAQ 的精选：只认问答接口给的结果，没问过是 undefined，跟着这次登录走 */
   canReview?: boolean;
 };
 /** 一条浏览记录看到哪了：加载了几页、展开了哪几条、滚到哪。只记编号，不留问答内容 */
@@ -15,7 +15,7 @@ interface Ctx extends Session {
   /** 核对还是不是同一个人登录着；换了人或过期就转过去，返回 false */
   recheck: () => Promise<boolean>;
   learnReview: (can: boolean) => void;
-  /** 还不知道能不能看精选问答时，向问答接口问一次 */
+  /** 还不知道能不能看精选时，向问答接口问一次 */
   askReview: () => Promise<void>;
   /** 这一条浏览记录上次看到哪，没有就从头 */
   placeOf: (key: string) => Place;
@@ -96,7 +96,7 @@ export function V4Provider({ children }: { children: ReactNode }) {
   const askReview = useCallback(() => {
     const before = who.current;
     if (asking.current) return asking.current;
-    const job: Promise<void> = fetchQa('', '', 0)
+    const job: Promise<void> = fetchQa('', 0)
       .then(r => { if (who.current === before) learnReview(r.canReviewCoach); })
       .finally(() => { if (asking.current === job) asking.current = null; });
     return asking.current = job;

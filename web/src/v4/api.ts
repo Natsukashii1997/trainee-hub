@@ -207,13 +207,15 @@ export interface QaEntry {
   collected: { by: string; author: string } | null;
   /** 以下四项只有带教问答才有，早先的记录没有 */
   askerName?: string; channel?: Channel; answeredAt?: string | null; delivery?: Delivery;
+  /** 提问人和话题的编号，只给带教负责人本人，用来打开追问时间线，不显示 */
+  askerId?: string; threadId?: string;
 }
 export type Channel = 'p2p' | 'group';
 export type Delivery = 'pending' | 'sent' | 'failed' | 'uncertain';
-/** canReviewCoach：当前登录的是不是带教负责人，只有他能看精选问答 */
+/** canReviewCoach：当前登录的是不是带教负责人，只有他能看精选 */
 export interface QaPage extends Page<QaEntry> { canReviewCoach: boolean }
-export const fetchQa = (q: string, filter: string, offset: number, signal?: AbortSignal): Promise<QaPage> =>
-  json<{ entries: QaEntry[]; total: number; canReviewCoach?: boolean }>(`/qa${query({ q, filter, offset })}`, 'GET', undefined, signal)
+export const fetchQa = (q: string, offset: number, signal?: AbortSignal): Promise<QaPage> =>
+  json<{ entries: QaEntry[]; total: number; canReviewCoach?: boolean }>(`/qa${query({ q, offset })}`, 'GET', undefined, signal)
     .then(r => ({ rows: r.entries, total: r.total, canReviewCoach: r.canReviewCoach === true }));
 /** 带教问答的管理记录，只给负责人本人；和 QaEntry 分开，管理字段不进成员页面 */
 export interface CoachRecord {
@@ -340,7 +342,7 @@ export async function takeResource(r: { id: string; type: ResourceType }): Promi
   if (r.type === 'prompt') {
     const { content } = await json<{ content: string }>(`/resources/${r.id}/use`, 'POST', { method: 'copy' });
     await copyText(content);
-    return '已复制，去你常用的 AI 里粘贴';
+    return '已复制';
   }
   const res = await request(`/resources/${r.id}/download`, 'POST', {});
   const name = fileNameOf(res.headers.get('content-disposition'));

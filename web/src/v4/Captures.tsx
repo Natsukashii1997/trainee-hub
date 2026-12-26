@@ -64,7 +64,7 @@ function Decide({ capture: c, onDone, onClose }: { capture: Capture; onDone: () 
       const { resourceId } = await confirmCapture(c.id, { destination: to, title: info.title, summary: info.summary, tags: info.tags, content, exampleOutput });
       if (!shareable) {
         onDone();
-        return faq ? '已收进问答记录' : '已收藏，在「我的常用」里';
+        return faq ? '已收进 FAQ' : '已收藏，在「我的常用」里';
       }
       let done = publish ? '已上架，全员可见' : '已存成草稿，只有你和管理者能看到';
       if (publish) {
@@ -106,7 +106,7 @@ function Decide({ capture: c, onDone, onClose }: { capture: Capture; onDone: () 
       {problem && <p className="v4-alert" role="alert">{problem}</p>}
       <div className="v4-row v4-captures-actions">
         {shareable && <button type="button" className="v4-btn-s primary" disabled={busy} onClick={() => save(true)}>确认并上架</button>}
-        <button type="button" className={`v4-btn-s${shareable ? '' : ' primary'}`} disabled={busy} onClick={() => save(false)}>{shareable ? '先存草稿' : faq ? '收进问答' : '收藏'}</button>
+        <button type="button" className={`v4-btn-s${shareable ? '' : ' primary'}`} disabled={busy} onClick={() => save(false)}>{shareable ? '先存草稿' : faq ? '收进 FAQ' : '收藏'}</button>
         <button type="button" className="v4-btn-s" onClick={onClose}>收起</button>
       </div>
     </form>

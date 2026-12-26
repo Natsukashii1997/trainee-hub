@@ -54,7 +54,7 @@ export default function FillForm({ resource: r, onOutdated }: { resource: Resour
         <div className="v4-result" role="region" aria-label="生成结果">
           <div className="v4-section-head">
             <h3 className="v4-h3">生成结果</h3>
-            <button type="button" className="v4-btn-s" onClick={() => void act(async () => { await copyText(result); return '已复制，去你常用的 AI 里粘贴'; })}>复制结果</button>
+            <button type="button" className="v4-btn-s" onClick={() => void act(async () => { await copyText(result); return '已复制'; })}>复制结果</button>
           </div>
           <pre className="v4-pre">{result}</pre>
         </div>

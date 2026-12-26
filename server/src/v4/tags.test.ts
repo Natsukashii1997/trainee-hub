@@ -222,7 +222,6 @@ describe('搜索和翻页', () => {
       select 'k', n::text, $1, '问题' || n, case when n = 7 then '签证 材料' else '' end, now() - make_interval(mins => n) from generate_series(1, 55) n`, [key.rows[0].id]);
     const page = async (query: string) => (await call('bob', `/api/v4/qa?${new URLSearchParams(query)}`)).body as { entries: { question: string }[]; total: number };
     assert.deepEqual([(await page('')).entries.length, (await page('offset=50')).entries.length, (await page('')).total], [50, 5, 55]);
-    assert.equal((await page('filter=unanswered')).total, 54);
     assert.deepEqual((await page('q=材料 问题7')).entries.map(e => e.question), ['问题7']);
   });
 });

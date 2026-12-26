@@ -1,10 +1,13 @@
-// 精选问答和追问时间线共用（issue #188）：管理记录上的标记、答复说明、去时间线的入口。只给带教负责人本人的页面用。
+// FAQ 的「全部」「精选」和追问时间线共用（issue #188、#198）：管理记录上的标记、答复说明、去时间线的入口。只画给带教负责人本人看。
 import type { CoachRecord } from './api';
 import { DELIVERY_TEXT, joined, missingOf, timeOf } from './qaParts';
 
 export type TrailKind = 'asker' | 'thread';
+/** 打开时间线要知道的：从哪条点进去、提问人和话题的编号 */
+export type TrailFrom = Pick<CoachRecord, 'id' | 'askerId' | 'threadId' | 'askerName' | 'askedAt'>;
+export type OpenTrail = (kind: TrailKind, r: TrailFrom) => void;
 
-export function TrailLinks({ record: r, only, onTrail }: { record: CoachRecord; only?: TrailKind; onTrail: (kind: TrailKind, r: CoachRecord) => void }) {
+export function TrailLinks({ record: r, only, onTrail }: { record: TrailFrom; only?: TrailKind; onTrail: OpenTrail }) {
   // 编号是空的就不给入口：不带编号去取会变成全部记录
   return (
     <>
@@ -16,7 +19,7 @@ export function TrailLinks({ record: r, only, onTrail }: { record: CoachRecord; 
 
 const REACTION: Record<string, string> = { THUMBSUP: '👍', HEART: '❤️', Hundred: '💯', OK: 'OK' };
 
-/** 精选里每条都确认过，只列表情；全部记录里才标「已确认」 */
+/** 精选里每条都确认过，只列表情；时间线里才标「已确认」 */
 export function CoachBadges({ record: r, featured }: { record: CoachRecord; featured?: boolean }) {
   const marks = r.reactions.map(x => REACTION[x]).filter(Boolean);
   return (

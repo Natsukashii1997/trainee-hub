@@ -112,7 +112,17 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
     assert.equal(list.entries[0].askerId,row.askerId);
     assert.equal(list.entries[0].threadId,row.threadId);
     assert.doesNotMatch(JSON.stringify(row),/ou_asker|oc_chat|om_part|om_q/);
-    assert.doesNotMatch(JSON.stringify(await req('/qa','owner')),/askerId|threadId/);
+    // 追问时间线用的两个编号只给负责人本人的问答列表，别的人、别的接口都不带（issue #198）
+    const mine=(await req('/qa','owner')).entries[0];
+    assert.deepEqual([mine.askerId,mine.threadId],[row.askerId,row.threadId]);
+    assert.doesNotMatch(JSON.stringify(mine),/ou_asker|oc_chat|om_part|om_q|approvedAt|reactions/);
+    for(const who of ['reader','admin'])assert.doesNotMatch(JSON.stringify(await req('/qa',who)),/askerId|threadId/);
+    assert.doesNotMatch(JSON.stringify(await req('/search?q=卡点','owner')),/askerId|threadId/);
+    // FAQ 里能按提问人的名字搜，谁都一样；站内搜索不按人名
+    const byName=encodeURIComponent(String(mine.askerName));
+    for(const who of ['owner','reader'])assert.equal((await req('/qa?q='+byName,who)).entries[0].id,mine.id);
+    assert.equal((await req('/search?q='+byName,'reader')).qaTotal,0);
+    assert.doesNotMatch(JSON.stringify(await req('/agent/search?q=卡点')),/askerId|threadId/);
     assert.doesNotMatch(JSON.stringify(await req('/search?q=卡点','reader')),/askerId|threadId/);
     await req('/agent/qa/feedback','bot',{externalId:'coach-v1-'+sha256hex(b.question.messageId),feedback:'useless'});
     assert.equal((await owner()).total,1);
@@ -317,7 +327,7 @@ test('Coach 接收端 + PostgreSQL + 成员与本人权限 + Wiki 源',async t=>
       }
       const resolution='/qa/'+receipt.id+'/resolution';
       await req(resolution,'admin',{text:'越界'},404,'PUT');
-      await req(resolution,'owner',{text:tag+'note'},200,'PUT');
+      assert.doesNotMatch(JSON.stringify(await req(resolution,'owner',{text:tag+'note'},200,'PUT')),/askerId|threadId/);
       assert.equal((await req('/search?q='+tag+'note','admin')).qaTotal,0);
       assert.equal((await req('/qa?q='+tag+'note','owner')).total,1);
       assert.equal((await pool.query('select * from visible_qa where id=$1',[receipt.id])).rowCount,0);

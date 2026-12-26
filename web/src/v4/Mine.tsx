@@ -10,8 +10,8 @@ type Rows = { resources: ResourceSummary[]; helped?: Help['week'] };
 const rowsOf = (load: () => Promise<ResourceSummary[]>) => async (): Promise<Rows> => ({ resources: await load() });
 const TABS = {
   mine: { label: '我上传的', load: fetchMine as () => Promise<Rows>, empty: '你还没有上传过资源。' },
-  common: { label: '我的常用', load: rowsOf(fetchCommon), empty: '收藏或取用过的资源会出现在这里。' },
-  authored: { label: '署我名字的', load: rowsOf(fetchAuthored), empty: '别人从飞书收录你说的话、上架后会出现在这里，你可以随时撤下。' },
+  common: { label: '我的常用', load: rowsOf(fetchCommon), empty: '还没有收藏或取用过的资源。' },
+  authored: { label: '署我名字的', load: rowsOf(fetchAuthored), empty: '还没有署你名字的资源。' },
   unpublished: { label: '全部已下架', load: rowsOf(fetchUnpublished), empty: '没有已下架的资源。' },
 } as const;
 type List = keyof typeof TABS;

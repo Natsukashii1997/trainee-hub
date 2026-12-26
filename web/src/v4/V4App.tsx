@@ -6,7 +6,6 @@ import Admin from './Admin';
 import { FEISHU_LOGIN_URL, fetchLoginOptions, type LoginOptions } from './api';
 import Detail from './Detail';
 import Discover from './Discover';
-import Featured from './Featured';
 import { EditInfo, NewResource, NewVersion } from './Editor';
 import HomeV4 from './HomeV4';
 import Projects from './Projects';
@@ -17,7 +16,7 @@ import { SignIn } from './Login';
 import Mine from './Mine';
 import { Empty, usePopup } from './parts';
 import { forgetReturn, HOME, rememberReturn, returnPath, useV4, V4Provider } from './session';
-import Qa from './Qa';
+import Qa, { OldFeatured } from './Qa';
 import Search from './Search';
 import Share from './Share';
 import { TopNav } from './TopNav';
@@ -40,7 +39,7 @@ export default function V4App() {
           <Route path="discover/github" element={<Projects />} />
           <Route path="knowledge" element={<Knowledge />} />
           <Route path="knowledge/qa" element={<Qa />} />
-          <Route path="knowledge/featured" element={<Featured />} />
+          <Route path="knowledge/featured" element={<OldFeatured />} />
           <Route path="knowledge/updates" element={<Updates />} />
           <Route path="knowledge/new" element={<NewPage />} />
           <Route path="knowledge/:id" element={<KnowledgePage />} />

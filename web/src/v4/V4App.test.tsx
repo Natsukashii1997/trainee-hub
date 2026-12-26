@@ -854,7 +854,7 @@ describe('问答、搜索、管理（issue #119）', () => {
   const at = '2026-12-21T02:30:00Z';
   const qa: QaEntry = { id: 'q1', agent: '亚古兽', model: 'gpt', question: '退费流程怎么走', answer: '先提审批', sources: [{ title: '退费手册', url: 'https://example.com/a' }], feedback: 'useless', askedAt: at, resolution: null, collected: null };
 
-  test('问答记录：筛选进请求；普通成员没有处理结果输入框，管理者能写', async () => {
+  test('FAQ：普通成员没有处理结果输入框，管理者能写', async () => {
     override = c => (c.path.startsWith('/qa?') || c.path === '/qa' ? { body: { entries: [qa], total: 1 } }
       : c.path === '/qa/q1/resolution' ? { body: { entry: { ...qa, resolution: { text: c.body.text, by: '周颖', at } } } } : undefined);
     const member = open('/v4/knowledge/qa');
@@ -865,8 +865,6 @@ describe('问答、搜索、管理（issue #119）', () => {
     expect(screen.getByText(/^提问人未记录 · (2026\.)?12\.21 10:30$/)).toBeTruthy();
     expect(screen.getByText('机器人原答 · 亚古兽')).toBeTruthy();
     expect(screen.queryByLabelText('处理结果', { selector: 'input' })).toBeNull();
-    click('答得没用');
-    await waitFor(() => expect(calls.at(-1)!.path).toBe('/qa?filter=useless'));
     member.unmount();
     me = ZHOU;
     open('/v4/knowledge/qa');
@@ -880,7 +878,7 @@ describe('问答、搜索、管理（issue #119）', () => {
     override = c => (c.path.startsWith('/search') ? { body: { knowledge: [], knowledgeTotal: 0, tools: [make()], toolTotal: 8, qa: [], qaTotal: 0 } } : undefined);
     open('/v4/search?q=周报');
     expect(within(await screen.findByRole('region', { name: '工具' })).getByRole('link', { name: '周报助手' })).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: '历史问答' })).getByText('没有相关的问答。')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'FAQ' })).getByText('没有相关的问答。')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '知识库' })).getByText('没有相关的页面。')).toBeTruthy();
   });
 
@@ -1055,7 +1053,7 @@ describe('知识库', () => {
         : c.path.startsWith('/knowledge') ? { body: { cards: [card], total: 1 } } : undefined);
   };
 
-  test('按主题和关键词看，点开是站内的页面；普通成员没有更新记录和草稿', async () => {
+  test('按主题和关键词看，点开是站内的页面；全部和 WIKI 现在内容一样，切换时条件留着；普通成员没有更新记录和草稿', async () => {
     wiki();
     open('/v4/knowledge');
     expect((await screen.findByRole('link', { name: '怎样提问' })).getAttribute('href')).toBe('/v4/knowledge/p1');
@@ -1064,11 +1062,33 @@ describe('知识库', () => {
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(asked()).toBe('/knowledge?q=目标&topic=方法'));
     expect(screen.queryByRole('link', { name: '更新记录' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '草稿' })).toBeNull();
-    cleanup();
+    const range = within(screen.getByRole('group', { name: '范围' }));
+    expect(range.getAllByRole('button').map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['全部', 'true'], ['WIKI', 'false']]);
+    fireEvent.click(range.getByRole('button', { name: 'WIKI' }));
+    expect(range.getByRole('button', { name: 'WIKI' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('link', { name: '怎样提问' })).toBeTruthy();
+    expect([(screen.getByLabelText('主题') as HTMLSelectElement).value, (screen.getByLabelText('搜索知识库') as HTMLInputElement).value]).toEqual(['方法', '目标']);
+    expect(asked()).toBe('/knowledge?q=目标&topic=方法');
+  });
+
+  test('草稿在更新记录里，只有管理者看得到；没有草稿就不出现这一块（#198）', async () => {
     me = ZHOU;
-    open('/v4/knowledge?status=draft');
-    expect(await screen.findByText('草稿只有管理者看得到。')).toBeTruthy(); // 说明谁看得到的话要留着（#176）
+    let drafts = [{ ...card, id: 'd1', title: '没写完的', status: 'draft' as const }];
+    wiki(c => (c.path === '/knowledge/sources' ? { body: { sources: [] } } : c.path === '/knowledge/auto' ? { body: auto() } : c.path === '/knowledge?status=draft' ? { body: { cards: drafts, total: drafts.length } } : undefined));
+    open('/v4/knowledge/updates');
+    expect(within(await screen.findByRole('region', { name: '草稿' })).getByRole('link', { name: '没写完的' }).getAttribute('href')).toBe('/v4/knowledge/d1');
+    cleanup();
+    drafts = [];
+    open('/v4/knowledge/updates');
+    await screen.findByRole('region', { name: '来源' });
+    await waitFor(() => expect(calls.filter(c => c.path === '/knowledge?status=draft')).toHaveLength(2));
+    expect(screen.queryByRole('region', { name: '草稿' })).toBeNull();
+    cleanup();
+    me = LIN;
+    calls.length = 0;
+    open('/v4/knowledge/updates');
+    expect(await screen.findByText('只有管理者能改知识库。')).toBeTruthy();
+    expect(calls.some(c => c.path.startsWith('/knowledge'))).toBe(false);
   });
 
   test('页面：标题互链、列表照样显示；没有的页只留文字；夹带的标签和脚本链接不生效', async () => {
@@ -1119,7 +1139,7 @@ describe('知识库', () => {
     const list = within(screen.getByRole('region', { name: '来源' }));
     expect(list.getByRole('link', { name: '产品SKU标准档案' }).getAttribute('href')).toBe('https://x.feishu.cn/wiki/a');
     expect(list.getByText('排队中 · 04｜产品与服务体系 · 12.20 10:00 修改 · 12 字')).toBeTruthy();
-    expect(list.getByText(/^已整理 · 来自问答记录 · /)).toBeTruthy();
+    expect(list.getByText(/^已整理 · 来自 FAQ · /)).toBeTruthy();
     expect(list.getByRole('link', { name: '怎样提问' }).getAttribute('href')).toBe('/v4/knowledge/p1');
     click('现在扫一遍');
     expect(await screen.findByText('正在扫，要几分钟。')).toBeTruthy();
@@ -1159,7 +1179,7 @@ describe('知识库', () => {
     });
     open('/v4/knowledge/updates');
     expect(await screen.findByText('AI 助手不在线，恢复后会接着做：2 页等着自查。1 段内容没整理成，在下面点「再试一次」。')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toMatch(/返回的内容不合格式）.*下次核对的时间会重查。$/);
+    expect(screen.getByRole('link', { name: '太长的一页' }).parentElement!.textContent).toMatch(/返回的内容不合格式）$/);
     expect(screen.getByText(/^AI · .* · 补了一条$/)).toBeTruthy();
     expect(screen.getByText(/并进「怎样提问」/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '退回「如何提问」的上一版' })).toBeNull();
@@ -1275,7 +1295,7 @@ describe('从飞书收录（issue #128）', () => {
     click('收为常见问题');
     expect(screen.queryByLabelText(/^一句话介绍/)).toBeNull();
     type(/^问题/, '周报什么时候交？');
-    click('收进问答');
+    click('收进 FAQ');
     expect(await screen.findByText('没有待确认的收录。')).toBeTruthy();
     expect(sent('POST', '/captures/c1/confirm')[0].body).toMatchObject({ destination: 'faq', title: '周报什么时候交？', content: '把事项写成周报' });
   });
