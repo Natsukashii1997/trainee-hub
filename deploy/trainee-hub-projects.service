@@ -16,7 +16,7 @@ EnvironmentFile=/etc/trainee-hub/env
 EnvironmentFile=-/etc/trainee-hub/github.env
 ExecStart=/opt/node24/bin/node server/src/projects/main.ts
 # 卡住了就杀掉，已经取到的都存着，下一轮接着来
-TimeoutStartSec=45min
+TimeoutStartSec=90min
 MemoryMax=400M
 Nice=10
 NoNewPrivileges=yes

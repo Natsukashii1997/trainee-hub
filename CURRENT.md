@@ -56,11 +56,12 @@
   - `server/src/v4/projectsWatch.ts`、`projects.ts`、`web/src/v4/ProjectBoards.tsx`、`Projects.tsx`：错过一整次更新时页面写明数据停在几号，飞书私聊提醒管理者。
   - `scripts/push-covers.mjs`、`net.mjs`、`schedule.sh`：封面图在 Mac 上做好传过去；`deploy/trainee-hub-projects.*`、`setup.sh`：服务器定时。
   - `server/migrations/0033_v4_projects.sql`；`docs/部署.md`、`PRD-v4.0.md`、`AI助手.md`、`AI接入.md`、`DECIDED.md`、`AGENTS.md`。更正了「大陆服务器连不上 GitHub」这句没实测过的话。
-- 测试：`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 602` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 29` / `ℹ fail 0`；前端全套见 PR。
+- 测试：`node --test "server/src/**/*.test.ts"` 原样结果 `ℹ pass 612` / `ℹ fail 0`；`node --test tests/*.test.mjs` 原样结果 `ℹ pass 29` / `ℹ fail 0`；`npx vitest run` 原样结果 `Tests  592 passed (592)`。
+- 审查：没参与编写的 Claude 审 `30a8b04`，结论通过（P0、P1 都是 0）；6 条 P2 修了 5 条、补了 1 条文档：缺好几个小时的一天不当成齐了、星数历史缺一段的算没核到、token 不对或被拒绝时这一轮不再发、一步最多 10 分钟、几个管理者里有人收不到不重复发、旧历史要先导入。
 - 验证：本机临时库导入旧站历史数据，用真实上游跑：和线上同一期逐条比，近 7 天 20 个、近 30 天 19 个、精选 35 个、历史榜 50 个，名单和名次全部一致，新增星数差几颗到十几颗（两边取数时间不同）。断网跑一轮、恢复后中途强杀、再跑，补齐后结果仍一致。真 Claude 写简介和归类各试过。没验：服务器上长期取数稳不稳，要看试跑。
 - 截图：`evidence/projects-216/`（正常、停更，1280 和 1440）。
 - 发布与回读：未发布。
-- 与授权不一致之处、遗留问题、范围外发现：简介只读 README，不再读仓库里的其他文档和 SKILL.md；没有 README、介绍又很短的仓库显示原文。
+- 与授权不一致之处、遗留问题、范围外发现：简介只读 README，不再读仓库里的其他文档和 SKILL.md；没有 README、介绍又很短的仓库显示原文。试跑期间如果旧站停更，飞书提醒里列的原因是新取数程序的，对不上旧站；切换后就一致。
 - 本轮新坑：无
 
 ## v4.0 页头统一（B 版）、FAQ 按提问人筛选、AI News 更新胶囊与轻盈高频页头点阵（2026-12-26，Antigravity，常浩看过三版对比页后选 B 并指定 FAQ 按提问人筛选与轻盈高频页头点阵，回复「合并」；PR #215 已合并，21:32 已上线，线上实观等常浩验收）

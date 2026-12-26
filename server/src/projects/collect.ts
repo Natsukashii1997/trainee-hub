@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { isRepo, picksBoard, skillsBoard, trendOf } from './boards.ts';
 import { daysTo, hourAge, hoursOf, runDay, shift, sinceDue, statDay } from './days.ts';
-import { byEvents, type Candidate, dailyOf, gainOf, merge, selfCheck, top, type Verified } from './rank.ts';
+import { byEvents, type Candidate, dailyOf, gainOf, merge, selfCheck, top, type Verified, type Week } from './rank.ts';
 import type { Item, Store } from './store.ts';
 import { NoToken, type Repo, type Upstream } from './upstream.ts';
 
@@ -20,6 +20,11 @@ const NEAR = 30;
 const PATIENCE = 3 * HOUR;
 /** 事件文件过了这么久对方还没有，当它不会有了 */
 const NEVER = 12 * HOUR;
+/** 一天缺得比这多，多半是对方整个停了：再等 GIVE_UP，不急着拿残缺的一天出榜 */
+const MAX_GAP = 2;
+const GIVE_UP = 72 * HOUR;
+/** 一步最多做这么久，剩下的下一轮再说：一个上游卡住，不能让后面几步都轮不到 */
+const STEP_MAX = 10 * 60_000;
 /** 不等也最多容忍这么多核不出数的 */
 const MAX_FAILED = 0.05;
 const README_CHARS = 40_000;
@@ -48,17 +53,25 @@ const throwIf = (errors: Error[], what: string) => {
 
 export function createCollector({ store, up, now = () => new Date(), log = console.log }: { store: Store; up: Upstream; now?: () => Date; log?: (line: string) => void }) {
   const impatient = () => sinceDue(now()) > PATIENCE;
+  let stopAt = Infinity;
+  const work = <T>(items: T[], n: number, fn: (item: T) => Promise<void>) => each(items, n, async item => {
+    if (now().getTime() > stopAt) throw new Error('这一步的时间用完了，下一轮接着取');
+    await fn(item);
+  });
 
   /** 最近 30 个统计日的事件，加上正在过的这一天已经有的小时：平时就取着，到点不用等 */
   async function events() {
-    const have = await store.keys('day');
-    const days = [...daysTo(statDay(now()), WINDOWS.d30.days), shift(statDay(now()), 1), shift(statDay(now()), 2)].filter(d => !have.has(d)).reverse();
+    const have = await store.all('day');
+    const days = [...daysTo(statDay(now()), WINDOWS.d30.days), shift(statDay(now()), 1), shift(statDay(now()), 2)].reverse();
     const errors: Error[] = [];
     for (const day of days) {
-      const hours = hoursOf(day);
+      // 齐过、但缺着几个小时的，对方后来补上了就加进去
+      const old = have.get(day);
+      const hours = old ? old.missing : hoursOf(day);
+      if (!hours.length) continue;
       const got = await store.keys('hour');
       const never: string[] = [];
-      errors.push(...await each(hours.filter(h => !got.has(h) && hourAge(h, now()) > 0), 3, async h => {
+      errors.push(...await work(hours.filter(h => !got.has(h) && hourAge(h, now()) > 0), 3, async h => {
         const rows = await up.hour(h);
         if (rows) {
           await store.put('hour', h, rows);
@@ -66,7 +79,12 @@ export function createCollector({ store, up, now = () => new Date(), log = conso
         } else if (hourAge(h, now()) > NEVER) never.push(h);
       }));
       if (hours.some(h => !got.has(h) && !never.includes(h))) continue;
-      const rows: Candidate[] = [];
+      if (old && never.length === hours.length) continue;
+      if (!old && never.length > MAX_GAP && hourAge(hours.at(-1)!, now()) < GIVE_UP) {
+        errors.push(new Error(`${day} 对方缺 ${never.length} 个小时的文件`));
+        continue;
+      }
+      const rows: Candidate[] = [...old?.rows ?? []];
       for (const h of hours) rows.push(...(await store.get('hour', h)) ?? []);
       await store.put('day', day, { rows: merge(rows), missing: never });
       await store.drop('hour', hours);
@@ -78,7 +96,7 @@ export function createCollector({ store, up, now = () => new Date(), log = conso
   async function trending() {
     const day = statDay(now());
     const have = await store.keys('trending');
-    throwIf(await each(Object.values(WINDOWS).filter(w => !have.has(`${day}/${w.since}`)), 1, async w => store.put('trending', `${day}/${w.since}`, await up.trending(w.since))), '官方热门页');
+    throwIf(await work(Object.values(WINDOWS).filter(w => !have.has(`${day}/${w.since}`)), 1, async w => store.put('trending', `${day}/${w.since}`, await up.trending(w.since))), '官方热门页');
   }
 
   async function gainBoard(id: keyof typeof WINDOWS) {
@@ -115,11 +133,12 @@ export function createCollector({ store, up, now = () => new Date(), log = conso
   /** 读每个候选的官方星数历史，读到的存下；算不出的不当成 0 */
   async function verify(candidates: Candidate[], day: string, n: number): Promise<Verified[]> {
     const keyOf = (c: Candidate) => `${day}/${c.id ?? c.name.toLowerCase()}`;
-    const have = await store.keys('stars');
-    const errors = await each(candidates.filter(c => !have.has(keyOf(c))), 4, async c => {
+    // 官方还没算到这一天、或中间缺着的，不算核过，下次再问
+    const holed = (weeks: Week[] | null) => weeks !== null && gainOf(weeks, day, n) === null;
+    const have = await store.all('stars', `${day}/`);
+    const errors = await work(candidates.filter(c => { const s = have.get(keyOf(c)); return !s || holed(s.weeks); }), 4, async c => {
       const weeks = await up.stars(c);
-      // 官方还没算到这一天的不存，下次再问
-      if (weeks && gainOf(weeks, day, 1) === null) throw new Error(`${c.name} 的星数历史还没有 ${day}`);
+      if (holed(weeks)) throw new Error(`${c.name} 到 ${day} 的星数历史不全`);
       await store.put('stars', keyOf(c), { name: c.name, weeks });
     });
     if (errors.length && (!impatient() || errors.length > MAX_FAILED * candidates.length)) throwIf(errors, '候选的星数历史');
@@ -136,7 +155,7 @@ export function createCollector({ store, up, now = () => new Date(), log = conso
     const known = new Map<Verified, Repo | null>();
     for (;;) {
       const best = top(verified);
-      throwIf(await each(best.filter(v => !known.has(v)), 4, async v => { known.set(v, await up.repo(v)); }), '上榜项目的资料');
+      throwIf(await work(best.filter(v => !known.has(v)), 4, async v => { known.set(v, await up.repo(v)); }), '上榜项目的资料');
       const seen = new Set<number>();
       const bad = new Set(best.filter(v => {
         const id = known.get(v)?.id;
@@ -205,7 +224,7 @@ export function createCollector({ store, up, now = () => new Date(), log = conso
   }
 
   async function readmes() {
-    throwIf(await each(await store.unread(REFRESH_DAYS), 4, async id => {
+    throwIf(await work(await store.unread(REFRESH_DAYS), 4, async id => {
       const text = await up.readme(id);
       await store.saveReadme(id, text.slice(0, README_CHARS), createHash('sha256').update(text).digest('hex'));
     }), 'README');
@@ -226,6 +245,7 @@ export function createCollector({ store, up, now = () => new Date(), log = conso
   return async function run(): Promise<string[]> {
     const failed: { step: string; reason: string }[] = [];
     for (const [name, step] of steps) {
+      stopAt = now().getTime() + STEP_MAX;
       try {
         await step();
       } catch (e) {

@@ -175,6 +175,64 @@ describe('取数', () => {
     assert.ok(await store.board('d7'));
   });
 
+  test('一天缺好几个小时：不当成齐了，三天后才放行；对方后来补上的加进去', async () => {
+    const gone = new Set(hoursOf(DAY).slice(3, 8));
+    const { up, calls } = fake({ hour: async h => (gone.has(h) ? null : [{ id: 1, name: 'o1/r1', events: 1 }]) });
+    const late = new Date('2026-12-27T03:00:00Z');
+    assert.ok((await run(up, late)).includes('事件'));
+    assert.equal(await store.get('day', DAY), null);
+    assert.equal(await store.board('d7'), null);
+    assert.match((await store.get('status', 'last'))!.failed[0].reason, /2026-12-25 对方缺 5 个小时/);
+    await run(up, new Date('2026-12-29T09:00:00Z'));
+    assert.equal((await store.get('day', DAY))!.missing.length, 5);
+    calls.length = 0;
+    gone.clear();
+    await run(up, new Date('2026-12-29T09:15:00Z'));
+    assert.deepEqual(await store.get('day', DAY), { rows: [{ id: 1, name: 'o1/r1', events: 24 }], missing: [] });
+    assert.equal(calls.filter(c => c.includes('2026-12-25-')).length, 5);
+  });
+
+  test('一步耗得太久：先做后面的，取到的留着', async () => {
+    let at = NOW.getTime();
+    const { up } = fake({ hour: async () => { at += 60_000; return []; } });
+    const failed = await createCollector({ store, up, now: () => new Date(at), log: () => {} })();
+    assert.ok(failed.includes('事件') && !failed.includes('历史榜'));
+    assert.equal((await store.keys('hour')).size, 11); // 每个 1 分钟，过了 10 分钟就不再开新的
+  });
+
+  test('星数历史中间缺一周的算没核到，不悄悄丢掉；补全了再出榜', async () => {
+    const holed = (n: number) => weeks(n).filter((_, i) => i !== 2);
+    const { up } = fake({ stars: async c => (c.id! > 10 ? holed(c.id!) : weeks(c.id!)) });
+    const failed = await run(up, new Date('2026-12-26T18:00:00Z'));
+    assert.ok(failed.includes('近 30 天涨星榜') && !failed.includes('近 7 天涨星榜'));
+    assert.equal(await store.board('d30'), null);
+    await run(fake().up, new Date('2026-12-26T18:15:00Z'));
+    assert.equal((await store.board('d30'))!.items.length, 20);
+  });
+
+  test('官方还没算到统计日：不存下，下一轮再问', async () => {
+    const { up } = fake({ stars: async c => weeks(c.id!).map((w, i) => (i ? w : { ...w, days: w.days.slice(0, 5) })) });
+    await run(up);
+    assert.equal((await store.keys('stars')).size, 0);
+  });
+
+  test('自检不过就放宽门槛，再核更多候选', async () => {
+    // 每天只有一个小时有事件，七天加起来 14 次和 7 次：先核 14 次的 300 个，漏掉的概率太高，再核 7 次的
+    const hour = async (h: string) => Array.from({ length: h.endsWith('-8') ? 400 : 0 }, (_, i) => ({ id: i + 1, name: `o${i + 1}/r${i + 1}`, events: i < 300 ? 2 : 1 }));
+    const { up, calls } = fake({ hour, stars: async c => weeks(c.id! > 300 ? 50 : 40) });
+    await run(up);
+    assert.equal(calls.filter(c => c.startsWith('stars')).length, 400);
+  });
+
+  test('太旧的清掉，还用得上的留着', async () => {
+    await store.put('day', '2026-11-01', { rows: [], missing: [] });
+    await store.put('stars', '2026-12-20/1', { name: 'a/b', weeks: null });
+    await store.put('board', 'd7/2026-11-01', { day: '2026-11-01', items: [] });
+    await store.put('totals', '2026-12-01', { 1: 5 });
+    await run(fake().up);
+    assert.deepEqual([(await store.keys('day')).has('2026-11-01'), (await store.keys('stars')).has('2026-12-20/1'), (await store.keys('board')).has('d7/2026-11-01'), (await store.keys('totals')).has('2026-12-01')], [false, false, false, true]);
+  });
+
   test('核数断在一半：下一轮只问没核到的；个别一直取不到的，三小时后不等了', async () => {
     let left = 10;
     const half = fake({ stars: async c => { if (left-- <= 0) throw new Error('额度用完了'); return weeks(c.id!); } });

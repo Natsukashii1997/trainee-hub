@@ -47,6 +47,22 @@ describe('上游', () => {
     assert.equal(urls.length, 6);
   });
 
+  test('token 不对、连着被拒绝：这一轮不再发；偶尔一个 403 不影响别的', async () => {
+    const say = (up: ReturnType<typeof fake>['up']) => up.stars({ id: 1, name: 'a/b', events: 0 });
+    const expired = fake([new Response('', { status: 401 })]);
+    for (let i = 0; i < 4; i++) await assert.rejects(say(expired.up), /401：token 不对或过期了/);
+    assert.equal(expired.urls.length, 1);
+    const no = () => new Response('{"message":"Forbidden"}', { status: 403 });
+    const refused = fake([no, no, no, no, Response.json([]), no, no, no, no, no]);
+    for (let i = 0; i < 4; i++) await assert.rejects(say(refused.up), /返回 403/);
+    assert.deepEqual(await say(refused.up), []);
+    for (let i = 0; i < 8; i++) await assert.rejects(say(refused.up), /返回 403/);
+    assert.equal(refused.urls.length, 10);
+    const limited = fake([new Response('{"message":"You have exceeded a secondary rate limit"}', { status: 403 })]);
+    for (let i = 0; i < 3; i++) await assert.rejects(say(limited.up), /额度用完了/);
+    assert.equal(limited.urls.length, 1);
+  });
+
   test('一批查仓库：不在了的是 null，这次没给出来的是 undefined', async () => {
     const { up } = fake([Response.json({
       data: { r0: { databaseId: 1, nameWithOwner: 'a/b', description: null, stargazerCount: 5, owner: { databaseId: 7 }, repositoryTopics: { nodes: [{ topic: { name: 'ai' } }] } }, r1: null, r2: null },
@@ -63,6 +79,7 @@ describe('上游', () => {
     const bad = fake([page, new Response('', { status: 302, headers: { location: 'http://127.0.0.1:5325/x' } })]);
     await assert.rejects(bad.up.avatar({ site: 'site.example' }), /不是 https/);
     await assert.rejects(fake([new Response('<html>')]).up.avatar({ id: 5 }), /不是图片/);
+    await assert.rejects(fake([new Response(new Uint8Array(6 * 1024 * 1024))]).up.avatar({ id: 5 }), /太大/);
   });
 
   test('页面改版认不出来就报错，不当成空榜', () => {

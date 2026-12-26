@@ -17,10 +17,14 @@ export function createProjectsWatch(pool: pg.Pool, projects: Pick<Projects, 'rea
   const app = createFeishuApp(config, message => new Error(message), get);
   const store = createStore(pool);
   async function tell(text: string) {
+    const errors: Error[] = [];
     for (const openId of config.adminOpenIds) {
       const { status, body } = await app.request('/im/v1/messages?receive_id_type=open_id', { receive_id: openId, msg_type: 'text', content: JSON.stringify({ text }) });
-      if (body.code !== 0) throw new Error(`飞书没收下提醒（${Number(body.code ?? 0) || `HTTP ${status}`}）`);
+      if (body.code !== 0) errors.push(new Error(`飞书没收下提醒（${Number(body.code ?? 0) || `HTTP ${status}`}）`));
     }
+    // 有人收到就算说过了，不然收到的人每小时又收一条
+    if (errors.length && errors.length === config.adminOpenIds.size) throw errors[0];
+    for (const e of errors) console.error(`GitHub Tidings 停更提醒有人没收到：${e.message}`);
   }
   async function why(): Promise<string> {
     const last = await store.get('status', 'last');

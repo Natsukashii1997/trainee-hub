@@ -11,6 +11,12 @@ const TIMEOUT = 60_000;
 const ARCHIVE_TIMEOUT = 180_000;
 /** 一次查这么多个仓库 */
 const BATCH = 100;
+/** 连着这么多次 403 又没说是哪个仓库被封，就是在拒绝我们 */
+const REFUSED = 5;
+/** 被拒绝、token 不对时停这么久。一轮做完进程就退出，等于这一轮不再发 */
+const PAUSE = 15 * 60_000;
+/** 头像和网页最大读这么多 */
+const MAX_BYTES = 5 * 1024 * 1024;
 
 export interface Repo { id: number; name: string; ownerId: number | null; description: string; topics: string[]; stars: number }
 export interface Skill { name: string; id: string; source: string; installs: number }
@@ -45,8 +51,13 @@ const PICTURE = /^(\x89PNG|\xff\xd8\xff|RIFF.{4}WEBP)/s;
 
 export function createUpstream({ token = '', get = fetch, sleep = (ms: number) => new Promise<unknown>(r => setTimeout(r, ms)), now = Date.now }: {
   token?: string; get?: typeof fetch; sleep?: (ms: number) => Promise<unknown>; now?: () => number } = {}): Upstream {
-  /** 限流到什么时候；搜索和 GraphQL 的额度和别的分开算 */
-  const blocked = new Map<string, number>();
+  /** 停到什么时候、为什么；搜索和 GraphQL 的额度和别的分开算 */
+  const blocked = new Map<string, { until: number; why: string }>();
+  let refused = 0;
+  const block = (kind: string, until: number, why: string) => {
+    blocked.set(kind, { until, why });
+    return new Final(why);
+  };
 
   /** read 也算在里面：头收到了、正文断在半路，一样再试 */
   async function ask<T>(label: string, url: string, init: RequestInit, read: (res: Response) => Promise<T>, timeout = TIMEOUT): Promise<T> {
@@ -69,21 +80,28 @@ export function createUpstream({ token = '', get = fetch, sleep = (ms: number) =
   /** 查不到（404、版权下架 451、写明封禁的 403）返回 null */
   async function api(kind: 'core' | 'search' | 'graphql', path: string, body?: unknown, accept = 'application/vnd.github+json'): Promise<string | null> {
     if (!token) throw new NoToken();
-    const until = blocked.get(kind) ?? 0;
-    if (until > now()) throw new Error(`GitHub 额度用完了，${new Date(until).toISOString()} 恢复`);
+    const stop = blocked.get(kind);
+    if (stop && stop.until > now()) throw new Error(stop.why);
     return ask(`GitHub ${path.split('?')[0]} `, `https://api.github.com${path}`, {
       method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: `Bearer ${token}`, accept, 'x-github-api-version': '2022-11-28', 'user-agent': 'trainee-hub' },
     }, async res => {
       const text = await res.text();
-      if (res.ok) return text;
+      if (res.ok) {
+        refused = 0;
+        return text;
+      }
       if (res.status === 404 || res.status === 451 || (res.status === 403 && text.includes('Repository access blocked'))) return null;
       const wait = Number(res.headers.get('retry-after'));
-      if (res.status === 429 || (res.status === 403 && (wait || res.headers.get('x-ratelimit-remaining') === '0'))) {
-        blocked.set(kind, wait ? now() + wait * 1000 : Number(res.headers.get('x-ratelimit-reset')) * 1000 || now() + 60_000);
-        throw new Final(`GitHub 额度用完了，${new Date(blocked.get(kind)!).toISOString()} 恢复`);
+      if (res.status === 429 || (res.status === 403 && (wait || res.headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(text)))) {
+        const used = res.headers.get('x-ratelimit-remaining') === '0' && Number(res.headers.get('x-ratelimit-reset')) * 1000;
+        const until = wait ? now() + wait * 1000 : used || now() + PAUSE;
+        throw block(kind, until, `GitHub 额度用完了，${new Date(until).toISOString()} 恢复`);
       }
-      throw new Final(`GitHub ${path.split('?')[0]} 返回 ${res.status}${res.status === 401 ? '：token 不对或过期了' : ''}`);
+      const why = `GitHub ${path.split('?')[0]} 返回 ${res.status}`;
+      if (res.status === 401) throw block(kind, now() + PAUSE, `${why}：token 不对或过期了`);
+      if (res.status === 403 && ++refused >= REFUSED) throw block(kind, now() + PAUSE, `${why}：连着被拒绝，先停一停`);
+      throw new Final(why);
     });
   }
   const pathOf = (c: Candidate) => (c.id ? `/repositories/${c.id}` : `/repos/${c.name}`);
@@ -100,7 +118,13 @@ export function createUpstream({ token = '', get = fetch, sleep = (ms: number) =
     const got = await ask(new URL(url).hostname, url, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0' } }, async res => {
       if (res.status > 300 && res.status < 400) return res.headers.get('location') ?? '';
       if (!res.ok) throw new Final(`${url} 返回 ${res.status}`);
-      return Buffer.from(await res.arrayBuffer());
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        if ((size += chunk.length) > MAX_BYTES) throw new Final(`${url} 太大`);
+        chunks.push(chunk);
+      }
+      return Buffer.concat(chunks);
     }, 25_000);
     if (typeof got !== 'string') return { url, body: got };
     if (!got || !hops) throw new Error(`${url} 跳不到头`);

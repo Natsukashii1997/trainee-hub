@@ -11,7 +11,7 @@ const { PROJECTS_OUT: file, COVERS_FILE: coversFile = '', GITHUB_TOKEN: token = 
 if (!file) throw new Error('没有设置 PROJECTS_OUT：写到哪个文件');
 const pool = createPool();
 const store = createStore(pool);
-const up = createUpstream({ token: token.trim() });
+const up = createUpstream({ token: token.replace(/\s/g, '') });
 try {
   const failed = await createCollector({ store, up })();
   await writeOutput({ store, up, file, coversFile });

@@ -114,6 +114,37 @@ describe('简介和归类', () => {
     assert.equal(await next(), null);
   });
 
+  test('和别的后台活轮着来，谁都不会一直排不上', async () => {
+    await add(1);
+    await add(2);
+    const { rows: [{ id: owner }] } = await pool.query('select id from member limit 1');
+    for (const title of ['甲', '乙']) {
+      const { rows: [r] } = await pool.query(`insert into resource (type, title, summary, author_name, owner_id, status, published_at) values ('prompt', $1, '虚构', 'x', $2, 'published', now()) returning id`, [title, owner]);
+      const { rows: [v] } = await pool.query(`insert into resource_version (resource_id, no, content, created_by, demo_status, demo_next_at) values ($1, 1, '虚构正文', $2, 'pending', now()) returning id`, [r.id, owner]);
+      await pool.query('update resource set current_version_id = $2 where id = $1', [r.id, v.id]);
+    }
+    const did: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const task = (await next())!;
+      did.push((await pool.query('select feature from ai_task where id = $1', [task.id])).rows[0].feature);
+      await pool.query(`update ai_task set status = 'failed', input = null, finished_at = now() where id = $1`, [task.id]);
+    }
+    await pool.query('truncate resource cascade');
+    assert.ok(did.every((f, i) => !i || f !== did[i - 1]), did.join(' '));
+    assert.deepEqual([...new Set(did)].sort(), ['demo', 'projects']);
+  });
+
+  test('一小时最多 60 个；有任务排着就不再加', async () => {
+    await add(1);
+    const { rows: [{ id: owner }] } = await pool.query('select id from member limit 1');
+    const fill = (status: string, n: number) => pool.query(`insert into ai_task (member_id, feature, wanted, executor, handover, input, status, finished_at) select $1, 'projects', 'claude', 'claude', '', case when $2 = 'queued' then '{}'::jsonb end, $2, case when $2 = 'queued' then null else now() end from generate_series(1, $3)`, [owner, status, n]);
+    await fill('failed', 60);
+    assert.equal(await next(), null);
+    await pool.query('truncate ai_task cascade');
+    await fill('failed', 59);
+    assert.match((await next())!.prompt, /a\/r1/);
+  });
+
   test('精选归类：一批一起问，认不得的分类不要，漏掉的下次再归', async () => {
     for (const id of [1, 2, 3]) await add(id, 'listed = false, in_pool = true');
     const task = (await next())!;
@@ -129,17 +160,18 @@ describe('简介和归类', () => {
 describe('停更提醒', () => {
   const config: FeishuConfig = { appId: 'a', appSecret: 's', redirectUri: '', tenantKey: 't', adminOpenIds: new Set(['ou_admin']) };
   const board = (id: Board['id'], late: boolean): Board => ({ id, day: '2026-12-24', items: [], late });
-  function watch(boards: Board[], now = new Date('2026-12-27T00:00:00Z')) {
+  function watch(boards: Board[], now = new Date('2026-12-27T00:00:00Z'), admins = ['ou_admin']) {
     const sent: { to: string; text: string }[] = [];
     let down = false;
     const get = (async (input: string, init: RequestInit) => {
       if (input.includes('tenant_access_token')) return Response.json({ code: 0, tenant_access_token: 'x', expire: 7200 });
       if (down) return Response.json({ code: 230013 }, { status: 400 });
       const body = JSON.parse(String(init.body)) as Obj;
+      if (body.receive_id === 'ou_left') return Response.json({ code: 230013 }, { status: 400 });
       sent.push({ to: body.receive_id, text: JSON.parse(body.content).text });
       return Response.json({ code: 0 });
     }) as typeof fetch;
-    const w = createProjectsWatch(pool, { read: async () => ({ boards, failed: false }) }, config, get, () => now);
+    const w = createProjectsWatch(pool, { read: async () => ({ boards, failed: false }) }, { ...config, adminOpenIds: new Set(admins) }, get, () => now);
     return { check: w.check, sent, set: (v: boolean) => { down = v; } };
   }
   beforeEach(async () => { await pool.query('truncate project_doc'); });
@@ -165,6 +197,13 @@ describe('停更提醒', () => {
     await check();
     assert.equal(sent.length, 3);
     assert.match(sent[2].text, /补上了/);
+  });
+
+  test('几个管理者里有一个收不到：别人只收一条', async () => {
+    const { check, sent } = watch([board('d7', true)], undefined, ['ou_admin', 'ou_left']);
+    await check();
+    await check();
+    assert.equal(sent.length, 1);
   });
 
   test('没发成的下次再发；取数程序自己没在跑也写出来；一份数据都没有不提醒', async () => {
