@@ -7,24 +7,30 @@ import { Avatar, count, isStill, plus, trendLine } from './projectParts';
 /** 先露出这么多，其余的点一下再看 */
 const FIRST = 10;
 const SPANS = [['d7', 7], ['d30', 30]] as const;
-/** 趋势线画在 82×28 的框里，末尾的点不出框 */
-const BOX = { left: 3, right: 79, top: 4, bottom: 24 };
+/** 趋势线画在 76×26 的框里，末尾的点不出框 */
+const BOX = { left: 3, right: 73, top: 4, bottom: 22 };
 
 interface Tip { title: string; body: string; x: number; y: number }
 
 export function ProjectBoards({ boards }: { boards: Board[] }) {
   const [params, setParams] = useSearchParams();
   const [span, days] = SPANS.find(([id]) => id === params.get('tab')) ?? SPANS[0];
+  const gainBoard = boards.find(b => b.id === span);
   const skills = boards.find(b => b.id === 'skills');
   const most = Math.max(1, ...(skills?.items ?? []).map(p => p.installs ?? 0));
   const host = useRef<HTMLDivElement>(null);
   const seen = useSeen(host);
   const [tip, setTip] = useState<Tip | null>(null);
+  const summaryParts = [
+    gainBoard?.items.length ? `${gainBoard.items.length} 个项目` : '',
+    skills?.items.length ? `${skills.items.length} 个 Skill` : '',
+  ].filter(Boolean);
 
   return (
     <section className="v4-band v4-ranks-band" aria-label="热门榜单">
       <div className="v4-ranks-intro">
         <h2>热门榜单</h2>
+        {summaryParts.length > 0 && <span className="v4-ranks-count">{summaryParts.join(' · ')}</span>}
       </div>
       <div ref={host} className={`v4-ranks${seen ? ' seen' : ''}`}>
         <Rank
@@ -32,7 +38,7 @@ export function ProjectBoards({ boards }: { boards: Board[] }) {
           note="新增 Star"
           moreUnit="个项目"
           metricKind="gain"
-          board={boards.find(b => b.id === span)}
+          board={gainBoard}
           onTip={setTip}
           extra={(
             <div className="v4-rank-span" data-active={span} role="group" aria-label="涨星榜的时间">
@@ -62,7 +68,7 @@ export function ProjectBoards({ boards }: { boards: Board[] }) {
           metricKind="installs"
           board={skills}
           onTip={setTip}
-          extra={<span className="v4-rank-tag">累计安装</span>}
+          extra={skills?.items.length ? <span className="v4-rank-tag">{`TOP ${skills.items.length}`}</span> : undefined}
           value={p => (p.installs === null ? '' : count(p.installs))}
           line={(p, i) => {
             const pct = Math.max(8, Math.round(((p.installs ?? 0) / most) * 100));
@@ -92,17 +98,17 @@ function Spark({ path, from, cx, cy }: { path: string; from: number; cx: number;
   const id = useId();
   return (
     <span className="v4-rank-line" style={{ '--from': `${from.toFixed(1)}px` } as CSSProperties} aria-hidden="true">
-      <svg viewBox="0 0 82 28"><path d={path} /></svg>
-      <svg viewBox="0 0 82 28">
+      <svg viewBox="0 0 76 26"><path d={path} /></svg>
+      <svg viewBox="0 0 76 26">
         <defs>
           <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
             <stop stopColor="#0070e0" stopOpacity="0.2" />
             <stop offset="1" stopColor="#0070e0" stopOpacity="0" />
           </linearGradient>
         </defs>
-        <path className="v4-rank-area" d={`${path}V26H0Z`} fill={`url(#${id})`} />
+        <path className="v4-rank-area" d={`${path}V24H0Z`} fill={`url(#${id})`} />
         <path d={path} />
-        <circle cx={cx} cy={cy} r="2.5" />
+        <circle cx={cx} cy={cy} r="2.3" />
       </svg>
     </span>
   );

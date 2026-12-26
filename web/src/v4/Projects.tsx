@@ -22,7 +22,12 @@ export default function Projects() {
     <div className="v4-tidings">
       <PageHead
         title="GitHub Tidings"
-        beside={latest && <p className="v4-hint">{fmtDate(latest)} 更新</p>}
+        beside={latest && (
+          <span className="v4-tidings-date">
+            <i aria-hidden="true" />
+            {fmtDate(latest)} 更新
+          </span>
+        )}
         actions={groups.length > 1 && <Segmented label="精选分类" options={groups.map(g => [g, g] as const)} value={group} onChange={setChosen} />}
       />
       <div className="v4-tidings-hero">
