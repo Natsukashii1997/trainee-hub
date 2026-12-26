@@ -1,0 +1,9 @@
+[Unit]
+Description=每 15 分钟补一次 GitHub 项目数据
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -40,6 +40,7 @@ export default function Projects() {
               {failed && (
                 <p className="v4-alert">最新的数据没读出来，现在显示的是上一次的。</p>
               )}
+              {picks?.late && <p className="v4-alert">精选的数据停在 {fmtDate(picks.day)}，补上后会自动更新。</p>}
               {picks && <ProjectFlow key={group} items={picks.items.filter(p => p.group === group)} />}
             </>
           )}

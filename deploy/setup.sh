@@ -15,8 +15,10 @@ if [ ! -e /etc/trainee-hub/env ]; then
   (umask 077; echo 'DATABASE_URL=postgresql://trainee_hub@%2Fvar%2Frun%2Fpostgresql/trainee_hub' > /etc/trainee-hub/env)
 fi
 chmod 600 /etc/trainee-hub/env
-install -m 644 trainee-hub.service trainee-hub-backup.service trainee-hub-backup.timer /etc/systemd/system/
+install -m 644 trainee-hub.service trainee-hub-backup.service trainee-hub-backup.timer trainee-hub-projects.service trainee-hub-projects.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable -q trainee-hub
 systemctl enable -q --now trainee-hub-backup.timer # 不带 --now 要等下次开机才开始计时
+# 第一次装时还没有切到带取数程序的版本，头一轮会失败，15 分钟后自己接着跑
+systemctl enable -q --now trainee-hub-projects.timer
 echo "服务器准备好了"

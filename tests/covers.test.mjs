@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { fromBmp, lum, ownerLook, projectLook, toBmp } from '../scripts/covers.mjs';
+import { coversFor } from '../scripts/push-covers.mjs';
 
 /** 画一张图：color(x, y) 给出红、绿、蓝，可以带不透明度 */
 function paint(w, h, color) {
@@ -82,4 +83,18 @@ describe('作者的头像', () => {
       assert.ok(legible({ ...photo, bg2: photo.accent }));
     }
   });
+});
+
+test('传封面：一周内的不重取，规则变了、放久了的重取，没取到的先用旧的，不在精选里的去掉', async () => {
+  const now = () => Date.parse('2026-12-26T00:00:00Z');
+  const kept = { 'a/new': { rule: 'r', at: '2026-12-25T00:00:00Z', image: 'new' }, 'a/old': { rule: 'r', at: '2026-12-01T00:00:00Z', image: 'old' }, 'a/rule': { rule: 'q', at: '2026-12-25T00:00:00Z', image: 'rule' }, 'a/gone': { rule: 'r', at: '2026-12-25T00:00:00Z', image: 'gone' } };
+  const asked = [];
+  const { covers, missed, fresh } = await coversFor(['a/new', 'a/old', 'a/rule', 'a/first'], kept, { rule: 'r', now, make: async source => {
+    asked.push(source);
+    if (source === 'a/old' || source === 'a/first') throw new Error('连不上');
+    return { image: `${source} 重取` };
+  } });
+  assert.deepEqual(asked, ['a/old', 'a/rule', 'a/first']);
+  assert.deepEqual(Object.fromEntries(Object.entries(covers).map(([k, v]) => [k, v.image])), { 'a/new': 'new', 'a/old': 'old', 'a/rule': 'a/rule 重取' });
+  assert.deepEqual([missed.length, fresh], [2, 1]);
 });

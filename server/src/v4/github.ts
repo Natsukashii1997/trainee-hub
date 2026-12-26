@@ -1,5 +1,5 @@
 // Skill 的 GitHub 来源（issue #158）：只认 github.com 的仓库地址，整理成统一写法。
-// 服务器在大陆连不上 GitHub，不查仓库在不在，也不代下载。前端 web/src/v4/cover.ts 的 parseGithubUrl 是同一套规则。
+// 不查仓库在不在，也不代下载。前端 web/src/v4/cover.ts 的 parseGithubUrl 是同一套规则。
 
 /** 站内功能页，不是仓库 */
 const NOT_OWNER = new Set(['about', 'apps', 'collections', 'enterprise', 'explore', 'features', 'login', 'marketplace', 'notifications', 'orgs', 'pricing', 'search', 'settings', 'sponsors', 'topics', 'trending', 'users']);

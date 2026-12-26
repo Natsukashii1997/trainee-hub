@@ -1,0 +1,26 @@
+# GitHub Tidings 取数（docs/部署.md「GitHub 项目数据」）：做一轮就退出，由同名的 timer 叫。和网站进程分开，互不影响内存和重启。
+[Unit]
+Description=管培生工作台 GitHub 项目取数
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=trainee_hub
+Group=trainee_hub
+WorkingDirectory=/srv/trainee-hub/current
+StateDirectory=trainee-hub
+Environment=NODE_ENV=production PROJECTS_OUT=/var/lib/trainee-hub/projects.json COVERS_FILE=/var/lib/trainee-hub/covers.json
+EnvironmentFile=/etc/trainee-hub/env
+# 只读 GitHub token：GITHUB_TOKEN=…；没有这个文件也能跑，先做不用它的几步
+EnvironmentFile=-/etc/trainee-hub/github.env
+ExecStart=/opt/node24/bin/node server/src/projects/main.ts
+# 卡住了就杀掉，已经取到的都存着，下一轮接着来
+TimeoutStartSec=45min
+MemoryMax=400M
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

@@ -11,6 +11,7 @@
 | 做 v4.0 的界面 | 先查 [docs/DECIDED.md](docs/DECIDED.md)。风格基调：按 base.org 首页 1:1 复刻（常浩 2026-12-18 指定，#112，首页 12-21 定稿）；配色「晴空蓝」（常浩 2026-12-19 定）：底 `#fdfdfe`、蓝 `#0070e0`、悬停和选中 `#0099ff`，点阵四色黄 `#ebba00`、绿 `#a7e66b`、紫 `#cd99fd`、蓝 `#0070e0`，变量在 `v4.css` 的 `--v4-*`；样式和实测数值在 `web/src/v4/v4.css`，点阵画法在 `web/src/v4/pixelSim.ts`，路由 `/v4`，基线截图 `docs/design/v4/`。首页一屏放下、不要原站通告条；没有单独的登录页，没登录都落在首页，顶栏右上角没登录是「登录」、登录后是头像和名字，不放「上传分享」（常浩 2026-12-23 定，#150）；中文字体冬青黑体（Hiragino Sans GB）、标题字重 300；鼠标经过只有一层偏淡的像素星尘（`cursorDust.ts`，只监听舞台、减少动态效果时关闭），不做原站那圈跟着鼠标的蓝色点阵（常浩 2026-12-18 定，12-19 认可 Antigravity 打磨版） |
 | 加或改 v4.0 的一个页面 | 页头、返回、分段切换、搜索框、内容带用 `web/src/v4/shell.tsx`，颜色用 `v4.css` 里的 `--v4-*`，字号和圆角只用 `pages.css` 开头列的几档（`styles.test.ts` 会查，#206），不在单个页面里另写；列表换内容、去掉一条、展开收起、小菜单、书签、数字滚动、加载用 `motion.tsx` 里现成的，全站切页潮汐、子页边缘像素漂流、光标光斑与按钮像素礼花在 `ambient.tsx`（#212），时长只用五档（`styles.test.ts` 会查，#210），分享页卡片墙的入场不许改（#208）；每页的顶栏、标题左边线和高度必须一样，改完在 1280、1440、1920 三种宽度量一遍（#173） |
 | 发布、服务器、备份恢复、对外开放 | [docs/部署.md](docs/部署.md)（2026-12-25 已对公网开放） |
+| 改 GitHub Tidings 的取数、出榜、精选（什么时候取、断了怎么补、token、切换和退回） | [docs/部署.md](docs/部署.md)「GitHub 项目数据」；代码 `server/src/projects/`（取数进程）、`server/src/v4/projectsAuto.ts`（简介和归类）、`projectsWatch.ts`（停更提醒） |
 | 改知识库（LLM Wiki：每晚扫飞书知识库、AI 更新页面、自查、版本） | [docs/PRD-v4.0.md](docs/PRD-v4.0.md) 第 5.3 节；代码 `server/src/v4/wikiScan.ts`（扫飞书）、`wikiAuto.ts`（自动整理）、`knowledge.ts`（页面）、`web/src/v4/Knowledge*.tsx`、正文渲染 `web/src/v4/Markdown.tsx` |
 | 飞书知识库：要开的权限、怎么把应用加进空间、收哪些不收哪些、什么时候扫 | [docs/飞书知识库.md](docs/飞书知识库.md) |
 | 飞书答疑机器人（机械邪龙兽）：角色、带教方法、知识库检索、问题登记、安装、评测 | [docs/机械邪龙兽接入.md](docs/机械邪龙兽接入.md)；代码在 `server/src/coach/`、`integrations/coach/` |
@@ -87,7 +88,7 @@ single-context：根目录 `GLOSSARY.md` 与 `docs/adr/`，用到时再建。见
 
 ## AI 接入
 
-- v4.0 已做的五项（Skill 上架信息补全、Prompt 变量建议、用途标签归类、批量上传起标题和归类、知识库整理）经 Mac 上的 AI 助手用本机 CLI 执行，默认 Claude，在管理页「AI 接入」里切换，产出要有人确认才生效；知识库整理例外，自动发布、能退回。v3.0 的现有代码不调用 AI。
+- v4.0 已做的（Skill 上架信息补全、Prompt 变量建议、用途标签归类、批量上传起标题和归类、知识库整理、GitHub 项目简介和归类）经 Mac 上的 AI 助手用本机 CLI 执行，默认 Claude，在管理页「AI 接入」里切换，产出要有人确认才生效；知识库整理（自动发布、能退回）和 GitHub 项目简介例外。v3.0 的现有代码不调用 AI。
 - v4.0 的 AI 功能、v3.0 的功能清单、对外开放、数据对象和硬性要求，见 [docs/AI接入.md](docs/AI接入.md)。
 - 改了 AI 功能，设置页、[PRD-v4.0](docs/PRD-v4.0.md) 第 11 节和这份文档一起改。
 

@@ -1,6 +1,7 @@
 // GitHub Tidings 下面的热门榜单：独立双卡数据舱，涨星榜（近 7 天 / 近 30 天趋势折线）+ 历史榜（Skill 累计安装占比条）。
 import { type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { fmtDate } from '../lib/time';
 import type { Board, Project } from './api';
 import { Avatar, count, isStill, plus, trendLine } from './projectParts';
 
@@ -164,6 +165,7 @@ function Rank({
         <div className="v4-rank-title">
           <h3>{title}</h3>
           <p>{note}</p>
+          {board?.late && <p className="v4-rank-late">数据停在 {fmtDate(board.day)}</p>}
         </div>
         {extra}
       </header>

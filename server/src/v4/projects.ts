@@ -1,7 +1,8 @@
-// 发现页的 GitHub Tidings（PRD v4.0 第 4.4 节，issue #123、#144）：读一份 JSON 文件，由 scripts/export-projects.mjs 从 Mac 上的 github-tidings 数据导出。
-// 大陆服务器连不上 GitHub，所以这里不联网，头像和封面也在文件里。文件变了才重读；新文件坏了就继续给上次的内容并标 failed。
+// 发现页的 GitHub Tidings（PRD v4.0 第 4.4 节，issue #123、#144）：读一份 JSON 文件，由取数进程（server/src/projects/，issue #216）写；
+// 试跑期间线上读的还是 scripts/export-projects.mjs 从 Mac 上的 github-tidings 导出的那份，格式一样。这里不联网，头像和封面也在文件里。文件变了才重读；新文件坏了就继续给上次的内容并标 failed。
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
+import { isLate } from '../projects/days.ts';
 import { type ExampleImage, parseImage } from './exampleImage.ts';
 
 /** 精选；近 7、30 天涨星榜；历史榜（Skill 累计安装量） */
@@ -47,7 +48,7 @@ export interface Project {
   /** 简介由哪个 AI、什么时候写的；GitHub 上的原描述为 null */
   ai: { by: string; at: string } | null;
 }
-export interface Board { id: (typeof BOARDS)[number]; day: string; items: Project[] }
+export interface Board { id: (typeof BOARDS)[number]; day: string; items: Project[]; /** 晚了一次更新以上 */ late: boolean }
 type Picture = Pick<ExampleImage, 'type' | 'data'>;
 type Avatars = Map<string, Picture>;
 type Covers = Map<string, { picture: Picture; look: Cover }>;
@@ -110,13 +111,13 @@ function parseBoards(body: unknown, avatars: Avatars, covers: Covers): Board[] {
   const boards = BOARDS.flatMap(id => {
     const b = given.find(x => x.id === id);
     const items = list(b?.items).map(i => toProject(id, i, avatars, covers)).filter(p => p !== null);
-    return b && /^\d{4}-\d{2}-\d{2}$/.test(str(b.day)) && items.length ? [{ id, day: str(b.day), items }] : [];
+    return b && /^\d{4}-\d{2}-\d{2}$/.test(str(b.day)) && items.length ? [{ id, day: str(b.day), items, late: false }] : [];
   });
   if (!boards.length) throw new Error('文件里没有能用的榜单');
   return boards;
 }
 
-export function createProjects(file: string): Projects {
+export function createProjects(file: string, now = () => new Date()): Projects {
   let boards: Board[] = [];
   let avatars: Avatars = new Map();
   let covers: Covers = new Map();
@@ -128,9 +129,9 @@ export function createProjects(file: string): Projects {
   async function load() {
     try {
       const s = await stat(file);
-      const now = `${s.mtimeMs}:${s.size}`;
-      if (now !== version) {
-        version = now;
+      const latest = `${s.mtimeMs}:${s.size}`;
+      if (latest !== version) {
+        version = latest;
         const body: unknown = JSON.parse(await readFile(file, 'utf8'));
         const next = { avatars: parseAvatars(body), covers: parseCovers(body) };
         boards = parseBoards(body, next.avatars, next.covers);
@@ -148,7 +149,7 @@ export function createProjects(file: string): Projects {
   return {
     async read() {
       await refresh();
-      return { boards, failed };
+      return { boards: boards.map(b => ({ ...b, late: isLate(b.id, b.day, now()) })), failed };
     },
     async avatar(owner) {
       await refresh();

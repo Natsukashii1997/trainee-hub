@@ -1,6 +1,6 @@
-// v4.0 平台里的 AI 功能（PRD v4.0 第 4.2、5.1、5.2、11 节，issue #132、#158、#176）：补全 Skill 的使用说明和标签、建议 Prompt 里的变量、上传时归类用途标签（Prompt 还起标题、写介绍、标填空）、批量上传时每条都做这几样、自动整理知识库。
+// v4.0 平台里的 AI 功能（PRD v4.0 第 4.2、5.1、5.2、11 节，issue #132、#158、#176）：补全 Skill 的使用说明和标签、建议 Prompt 里的变量、上传时归类用途标签（Prompt 还起标题、写介绍、标填空）、批量上传时每条都做这几样、自动整理知识库、给 GitHub 项目写简介和归类。
 // 平台只排任务、验结果；真正调 AI 的是 Mac 上的 AI 助手（aiWorker.ts），用本机登录的 Claude 或 Codex。
-// 前四项的结果只是建议：作者在表单里确认、存下来才生效，存的那一版记着是哪次任务。知识库整理没有人点，AI 助手空下来就自动排，结果直接发布（wikiAuto.ts）。
+// 前四项的结果只是建议：作者在表单里确认、存下来才生效，存的那一版记着是哪次任务。后台的几样没有人点，AI 助手空下来就自动排，结果直接用（wikiAuto.ts、demoAuto.ts、projectsAuto.ts）。
 import type http from 'node:http';
 import type pg from 'pg';
 import { send } from '../http.ts';
@@ -10,6 +10,7 @@ import { blanksOf, holderList } from './blanks.ts';
 import { BAD_OUTPUT, closed, data, DATA_ONLY, obj, type Spec, str, strings } from './aiSpec.ts';
 import { applyDemo, DEMO_PER_HOUR, DEMO_TIMEOUT_MS, failDemo, queueDemo, settleDemos } from './demoAuto.ts';
 import { DEMO_SPEC } from './demoSpec.ts';
+import { applyProjects, failProjects, PROJECTS_PER_HOUR, PROJECTS_SPEC, queueProjects } from './projectsAuto.ts';
 import { applyWiki, queueWiki, WIKI_PER_HOUR, WIKI_SPEC } from './wikiAuto.ts';
 import { ApiError, TRACE, tx } from './resources.ts';
 import type { Member } from './session.ts';
@@ -19,7 +20,7 @@ const EXECUTORS = ['claude', 'codex'] as const;
 export type Executor = (typeof EXECUTORS)[number];
 const NAME: Record<Executor, string> = { claude: 'Claude', codex: 'Codex' };
 const INTERACTIVE_FEATURES = ['skill_info', 'prompt_vars', 'classify', 'batch'] as const;
-const BACKGROUND_FEATURES = ['wiki', 'demo'] as const;
+const BACKGROUND_FEATURES = ['wiki', 'demo', 'projects'] as const;
 const FEATURES = [...INTERACTIVE_FEATURES, ...BACKGROUND_FEATURES] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -30,11 +31,14 @@ const TIMEOUT = `interval '4 minutes'`;
 /** demo 任务单独短超时，避免占住助手 */
 const DEMO_TIMEOUT = `interval '90 seconds'`;
 /** 每人每小时最多几次。归类是填表时自动做的，次数放宽 */
-const PER_HOUR: Record<Feature, number> = { skill_info: 20, prompt_vars: 20, classify: 60, batch: 20, wiki: WIKI_PER_HOUR, demo: DEMO_PER_HOUR };
-/** 上传表单自己排的，不是人点的按钮（绝不含后台 demo/wiki） */
+const PER_HOUR: Record<Feature, number> = { skill_info: 20, prompt_vars: 20, classify: 60, batch: 20, wiki: WIKI_PER_HOUR, demo: DEMO_PER_HOUR, projects: PROJECTS_PER_HOUR };
+/** 上传表单自己排的，不是人点的按钮（绝不含后台的几样） */
 const AUTO: Feature[] = ['classify', 'batch'];
-/** 按租户记录上一次空闲拉取的后台类型，在 wiki 与 demo 之间公平轮换 */
-const lastBackground = new Map<string, 'wiki' | 'demo'>();
+type Background = (typeof BACKGROUND_FEATURES)[number];
+const isBackground = (f: Feature): f is Background => BACKGROUND_FEATURES.some(b => b === f);
+const QUEUE = { wiki: queueWiki, demo: queueDemo, projects: queueProjects };
+/** 按租户记录上一次空闲拉取的后台类型，几样轮着来 */
+const lastBackground = new Map<string, Background>();
 
 const oneOf = <T extends string>(all: readonly T[], v: unknown, label: string): T => {
   const hit = all.find(x => x === v);
@@ -162,6 +166,7 @@ const SPECS: Record<Feature, Spec> = {
   },
   wiki: WIKI_SPEC,
   demo: DEMO_SPEC,
+  projects: PROJECTS_SPEC,
 };
 
 const tagNames = async (c: pg.Pool | pg.PoolClient) => (await c.query<{ name: string }>('select name from resource_tag')).rows.map(r => r.name);
@@ -232,7 +237,7 @@ async function sweep(pool: pg.Pool) {
 }
 
 async function createTask(pool: pg.Pool, m: Member, b: Body) {
-  // 成员交互入口只接四种实时功能；wiki 与 demo 走后台空闲调度或专用资源接口
+  // 成员交互入口只接四种实时功能；后台的几样走空闲调度或专用资源接口
   const feature = oneOf(INTERACTIVE_FEATURES, b.feature, '功能');
   const input = SPECS[feature].input(b);
   await sweep(pool);
@@ -325,20 +330,15 @@ async function next(pool: pg.Pool, key: AgentKey, b: Body) {
   await sweep(pool);
   // 手上还有活，只来报个到
   if (b.busy === true) return null;
-  // 先看有没有成员正在等的交互任务；空着时在 wiki 与 demo 之间轮换拉取一条
+  // 先看有没有成员正在等的交互任务；空着时从上次的下一样开始轮，拉取一条（已经有排着的，后面几样自己不会再排）
   const { rows: waitingInteractive } = await pool.query(
     `select 1 from ai_task t join member m on m.id = t.member_id where t.status = 'queued' and m.tenant_key = $1 and t.feature = any ($2) limit 1`,
     [key.tenant, INTERACTIVE_FEATURES],
   );
   if (!waitingInteractive.length) {
-    const preferDemo = lastBackground.get(key.tenant) === 'wiki';
-    if (preferDemo) {
-      const queued = await queueDemo(pool, key.tenant, await planOf(pool, 'demo'));
-      if (!queued) await queueWiki(pool, key.tenant, await planOf(pool, 'wiki'));
-    } else {
-      await queueWiki(pool, key.tenant, await planOf(pool, 'wiki'));
-      await queueDemo(pool, key.tenant, await planOf(pool, 'demo'));
-    }
+    const last = lastBackground.get(key.tenant);
+    const from = last ? BACKGROUND_FEATURES.indexOf(last) + 1 : 0;
+    for (const f of [...BACKGROUND_FEATURES.slice(from), ...BACKGROUND_FEATURES.slice(0, from)]) await QUEUE[f](pool, key.tenant, await planOf(pool, f));
   }
   const { rows } = await pool.query<{ id: string; feature: Feature; executor: Executor; input: Body }>(
     `update ai_task set status = 'running' where id = (
@@ -349,7 +349,7 @@ async function next(pool: pg.Pool, key: AgentKey, b: Body) {
      ) returning id, feature, executor, input`, [key.tenant, INTERACTIVE_FEATURES]);
   if (!rows[0]) return null;
   const { id, feature, executor, input } = rows[0];
-  if (feature === 'wiki' || feature === 'demo') lastBackground.set(key.tenant, feature);
+  if (isBackground(feature)) lastBackground.set(key.tenant, feature);
   return {
     id,
     executor,
@@ -373,6 +373,7 @@ async function finish(pool: pg.Pool, key: AgentKey, b: Body) {
       await c.query(`update ai_task set status = 'done', result = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, jsonOf(result), model]);
       if (feature === 'wiki') await applyWiki(c, id, input, result);
       if (feature === 'demo') await applyDemo(c, id, input, result);
+      if (feature === 'projects') await applyProjects(c, input, result, NAME[executor]);
       return;
     }
     const error = (str(b.error) || `${NAME[executor]} ${BAD_OUTPUT}${refuse && `：${refuse}`}`).slice(0, 300);
@@ -381,6 +382,7 @@ async function finish(pool: pg.Pool, key: AgentKey, b: Body) {
     else {
       await c.query(`update ai_task set status = 'failed', error = $2, model = $3, input = null, finished_at = now() where id = $1`, [id, error, model]);
       if (feature === 'demo') await failDemo(c, input);
+      if (feature === 'projects') await failProjects(c, input, error);
     }
   });
 }
