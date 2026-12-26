@@ -14,6 +14,7 @@ import { Updates, EditPage, NewPage } from './KnowledgeEdit';
 import KnowledgePage from './KnowledgePage';
 import { SignIn } from './Login';
 import Mine from './Mine';
+import { Loading } from './motion';
 import { Empty, usePopup } from './parts';
 import { forgetReturn, HOME, rememberReturn, returnPath, useV4, V4Provider } from './session';
 import Qa, { OldFeatured } from './Qa';
@@ -96,7 +97,7 @@ function Gate() {
     <div className="v4-root v4-page">
       <TopNav account={status === 'in' ? <Account /> : undefined} />
       <main className="v4-main">
-        {status === 'loading' && <p className="v4-state" role="status">正在加载…</p>}
+        {status === 'loading' && <p className="v4-state" role="status"><Loading /></p>}
         {status === 'error' && (
           <div className="v4-state" role="alert">
             <p>{error}</p>

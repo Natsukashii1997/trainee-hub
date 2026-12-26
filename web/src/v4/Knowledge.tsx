@@ -2,6 +2,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { fmtFull } from '../lib/time';
 import { fetchKnowledge, fetchTopics, type KnowledgeCard } from './api';
+import { SwapGrid } from './motion';
 import { Empty, Loaded, More } from './parts';
 import { useLoad, usePages, useV4 } from './session';
 import { Band, PageHead, SearchBox, Segmented } from './shell';
@@ -47,7 +48,7 @@ export default function Knowledge() {
               ? <Empty action={<button type="button" className="v4-btn-s" onClick={() => go({ q: '', topic: '' })}>清空条件</button>}>没有符合条件的页面。</Empty>
               : <Empty>知识库里还没有页面。</Empty>
             : (
-              <div aria-busy={load.loading}>
+              <div aria-busy={load.loading} data-stale={load.stale || undefined}>
                 <KnowledgeGrid cards={rows} />
                 <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
               </div>
@@ -59,7 +60,7 @@ export default function Knowledge() {
 }
 
 export const KnowledgeGrid = ({ cards }: { cards: KnowledgeCard[] }) => (
-  <div className="v4-grid">
+  <SwapGrid>
     {cards.map(c => (
       <article key={c.id} className="v4-card v4-doc">
         <h2 className="v4-card-title"><Link to={`/v4/knowledge/${c.id}`}>{c.title}</Link></h2>
@@ -67,5 +68,5 @@ export const KnowledgeGrid = ({ cards }: { cards: KnowledgeCard[] }) => (
         <p className="v4-card-meta v4-card-foot">{[c.topic, `${fmtFull(c.updatedAt)} 更新`].filter(Boolean).join(' · ')}</p>
       </article>
     ))}
-  </div>
+  </SwapGrid>
 );

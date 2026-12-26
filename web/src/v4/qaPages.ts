@@ -72,6 +72,8 @@ export function useQaPages<T extends { id: string }, P extends Page<T>>(
     data: state.data, error: state.error, loading: state.busy !== '', moreBusy: state.busy !== '',
     /** 现在显示的就是这个条件的结果 */
     ready: state.data !== null && state.of === key,
+    /** 换了条件，现在显示的还是上一个条件的结果 */
+    stale: state.data !== null && state.of !== key,
     reload: refresh, refresh, more, setRow, pages: loaded(),
   };
 }

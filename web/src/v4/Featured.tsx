@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { type CoachRecord, fetchCoach } from './api';
 import { answerLabel, CoachBadges, type OpenTrail, TrailLinks } from './coachParts';
+import { SwapList } from './motion';
 import { Empty, Loaded, More } from './parts';
 import type { QaHead } from './Qa';
 import { useQaPages, useReading, useWake } from './qaPages';
@@ -41,10 +42,10 @@ export function FeaturedList({ q, channel, base, head, onTrail, onChannel, onCle
               ? <Empty action={<button type="button" className="v4-btn-s" onClick={onClear}>清空条件</button>}>没有符合条件的问答。</Empty>
               : <Empty>还没有精选。</Empty>
             : (
-              <div aria-busy={load.loading}>
-                <ul className="v4-qa">
+              <div aria-busy={load.loading} data-stale={load.stale || undefined}>
+                <SwapList>
                   {rows.map(r => <FeaturedRow key={r.id} record={r} open={open.has(r.id)} onToggle={() => toggle(r.id)} onTrail={onTrail} />)}
-                </ul>
+                </SwapList>
                 <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
               </div>
             )}

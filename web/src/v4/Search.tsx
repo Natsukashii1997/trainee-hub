@@ -2,6 +2,7 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { searchAll } from './api';
 import { KnowledgeGrid } from './Knowledge';
+import { SwapGrid } from './motion';
 import { Loaded, ResourceCard } from './parts';
 import { QaList } from './Qa';
 import { useReading, useWake } from './qaPages';
@@ -31,7 +32,7 @@ export default function Search() {
         {q && (
           <Loaded load={load}>
             {({ knowledge, knowledgeTotal, tools, toolTotal, qa, qaTotal }) => (
-              <div aria-busy={load.loading}>
+              <div aria-busy={load.loading} data-stale={load.stale || undefined}>
                 <section className="v4-section" aria-label="知识库">
                   <div className="v4-section-head"><h2 className="v4-h2">知识库</h2>{more('/v4/knowledge', knowledge.length, knowledgeTotal)}</div>
                   {knowledge.length ? <KnowledgeGrid cards={knowledge} /> : <p className="v4-hint">没有相关的页面。</p>}
@@ -43,11 +44,11 @@ export default function Search() {
                 <section className="v4-section" aria-label="工具">
                   <div className="v4-section-head"><h2 className="v4-h2">工具</h2>{more('/v4/share', tools.length, toolTotal)}</div>
                   {tools.length ? (
-                    <div className="v4-grid">
+                    <SwapGrid>
                       {tools.map(r => (
                         <ResourceCard key={r.id} resource={r} onFavorite={on => load.setData(old => ({ ...old, tools: old.tools.map(x => (x.id === r.id ? { ...x, favorited: on } : x)) }))} />
                       ))}
-                    </div>
+                    </SwapGrid>
                   ) : <p className="v4-hint">没有相关的 Prompt 或 Skill。</p>}
                 </section>
               </div>

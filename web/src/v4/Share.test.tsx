@@ -6,6 +6,7 @@ import type { ResourceSummary } from './api';
 import { FavoriteButton, TakeButton } from './parts';
 import { V4Provider } from './session';
 import Share from './Share';
+import { dropMotion, fakeMotion } from './motion.fake';
 
 const make = (over: Partial<ResourceSummary> = {}): ResourceSummary => ({
   id: 'r1', type: 'prompt', title: '周报助手', summary: '一句话介绍', tags: ['写作与表达'], authorName: '林夏', original: true, status: 'published',
@@ -48,7 +49,7 @@ beforeEach(() => {
     return new Response(JSON.stringify({ ok: true }));
   }));
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); dropMotion(); });
 
 const open = (path = '/v4/share') => render(<MemoryRouter initialEntries={[path]}><V4Provider><Share /></V4Provider></MemoryRouter>);
 
@@ -168,8 +169,8 @@ describe('分享页', () => {
     expect(screen.getByRole('button', { name: '收藏「周报助手」' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  test('弹窗打开时焦点进去，Tab 只在里面转；关闭先放退场动画，放完焦点还给原来的卡片（#206）', async () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('no-preference') }));
+  test('弹窗打开时焦点进去，Tab 只在里面转；关闭先缩回原来的卡片，缩完焦点还给它（#206、#208）', async () => {
+    const { finish } = fakeMotion();
     store = [make({ id: 'r1', title: '周报助手' })];
     open();
     const link = await screen.findByRole('link', { name: '周报助手' });
@@ -177,6 +178,10 @@ describe('分享页', () => {
     fireEvent.click(link);
     const dialog = await screen.findByRole('dialog', { name: '资源详情' });
     expect(dialog.contains(document.activeElement)).toBe(true);
+    // 卡片变成了弹窗：原位留空，正文没到时先有标题
+    const card = document.querySelector<HTMLElement>('.v4-masonry > .v4-tile')!;
+    expect(card.style.visibility).toBe('hidden');
+    expect(within(dialog).getByRole('heading', { name: '周报助手' })).toBeTruthy();
     await within(dialog).findByText('完整正文内容');
     const buttons = within(dialog).getAllByRole('button');
     buttons.at(-1)!.focus();
@@ -185,9 +190,67 @@ describe('分享页', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(buttons.at(-1));
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.getByRole('dialog').className).toContain('leaving');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await finish();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(link);
+    expect(card.style.visibility).toBe('');
+  });
+
+  test('正文没到就按 Esc、关闭途中再按：都能关，只关一次，卡片回到原位（#208）', async () => {
+    const { finish } = fakeMotion();
+    store = [make({ id: 'r1', title: '周报助手' }), make({ id: 'r2', title: '第二个' })];
+    open();
+    fireEvent.click(await screen.findByRole('link', { name: '周报助手' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await finish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect([...document.querySelectorAll<HTMLElement>('.v4-tile')].map(t => t.style.visibility)).toEqual(['', '']);
+    fireEvent.click(screen.getByRole('link', { name: '第二个' }));
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: '第二个' })).toBeTruthy();
+  });
+
+  test('正文取不到：弹窗里说原因，Esc 照样能关（#208）', async () => {
+    store = [make()];
+    open();
+    const link = await screen.findByRole('link', { name: '周报助手' });
+    vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify({ error: '取不到' }), { status: 500 }));
+    fireEvent.click(link);
+    expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toBe('取不到');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('换筛选等结果时，卡片墙不变淡、不加残影（常浩 2026-12-26 锁定，#208）', async () => {
+    const { played } = fakeMotion();
+    store = [make(), make({ id: 'r2', title: '第二个' })];
+    open();
+    await screen.findAllByRole('article');
+    let give!: (r: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(done => { give = done; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prompt' }));
+    const wall = document.querySelector<HTMLElement>('.v4-wall')!;
+    expect(wall.getAttribute('aria-busy')).toBe('true');
+    expect([wall.closest('[data-stale]'), wall.querySelector('[data-stale]'), wall.getAttribute('style')]).toEqual([null, null, null]);
+    give(new Response(JSON.stringify({ resources: store.slice(1), total: 1, favorites: 0 })));
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1));
+    expect(document.querySelector('.v4-ghosts')).toBeNull();
+    expect(played).toHaveLength(0);
+  });
+
+  test('点收藏图标马上变，没存上就退回去（#208）', async () => {
+    store = [make()];
+    open();
+    const button = await screen.findByRole('button', { name: '收藏「周报助手」' });
+    const on = () => button.querySelector('.v4-bk')!.classList.contains('on');
+    let fail!: (r: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(done => { fail = done; }));
+    fireEvent.click(button);
+    expect(on()).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    fail(new Response(JSON.stringify({ error: '没存上' }), { status: 500 }));
+    await waitFor(() => expect(on()).toBe(false));
   });
 });
 

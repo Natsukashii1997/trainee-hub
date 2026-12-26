@@ -5,6 +5,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { fetchQa, type QaEntry, resolveQa } from './api';
 import { type OpenTrail, type TrailFrom, type TrailKind, TrailLinks } from './coachParts';
 import { FeaturedList } from './Featured';
+import { SwapList } from './motion';
 import { Empty, Loaded, More, useLeave } from './parts';
 import { useQaPages, useReading, useWake } from './qaPages';
 import { Answer, askerOf, CHANNEL_TEXT, DELIVERY_TEXT, joined, missingOf, QaRow, timeOf } from './qaParts';
@@ -124,7 +125,7 @@ function AllList({ q, base, head, onTrail, onClear }: { q: string; base: string;
               ? <Empty action={<button type="button" className="v4-btn-s" onClick={onClear}>清空条件</button>}>没有符合条件的问答。</Empty>
               : <Empty>还没有问答。</Empty>
             : (
-              <div aria-busy={load.loading}>
+              <div aria-busy={load.loading} data-stale={load.stale || undefined}>
                 <QaList entries={rows} open={open} onToggle={toggle} onChange={e => load.setRow(e.id, { ...rows.find(r => r.id === e.id), ...e })} onTrail={onTrail} />
                 <More shown={rows.length} total={total} busy={load.moreBusy} onMore={() => void load.more()} />
               </div>
@@ -140,7 +141,7 @@ export function QaList({ entries, open, onToggle, onChange, onTrail }: {
 }) {
   const { me } = useV4();
   return (
-    <ul className="v4-qa">
+    <SwapList>
       {entries.map(e => (
         <QaRow
           key={e.id} question={e.question} open={open.has(e.id)} onToggle={() => onToggle(e.id)}
@@ -163,7 +164,7 @@ export function QaList({ entries, open, onToggle, onChange, onTrail }: {
           {me?.isAdmin && onChange && <Resolve entry={e} onChange={onChange} />}
         </QaRow>
       ))}
-    </ul>
+    </SwapList>
   );
 }
 

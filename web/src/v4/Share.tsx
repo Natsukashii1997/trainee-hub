@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchResources, fetchTagUse, type ResourceDetail, type ResourcePage, type ResourceSummary, type ResourceType } from './api';
 import { paintsOf } from './cover';
-import { DetailModal } from './Detail';
+import { DetailModal } from './DetailModal';
 import { Masonry } from './Masonry';
+import { Bookmark, Roll } from './motion';
 import { Empty, Loaded, More } from './parts';
 import { useLoad, usePages } from './session';
 import ShareCard from './ShareCard';
@@ -17,7 +18,7 @@ export default function Share() {
   const [params, setParams] = useSearchParams();
   /** 清空条件时搜索框重来，没提交的字也清掉 */
   const [cleared, setCleared] = useState(0);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [opened, setOpened] = useState<ResourceSummary | null>(null);
   const type = params.get('type') ?? '';
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
@@ -68,11 +69,9 @@ export default function Share() {
         beside={<Segmented label="类型" options={TYPES} value={TYPES.find(([v]) => v === type)?.[0] ?? ''} onChange={v => set('type', v)} />}
         actions={<>
           <button type="button" className="v4-btn-s v4-toggle" aria-pressed={onlyFav} onClick={() => set('fav', onlyFav ? '' : '1')}>
-            <svg viewBox="0 0 24 24" width="15" height="15" fill={onlyFav ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 3h12v18l-6-4.5L6 21z" />
-            </svg>
+            <Bookmark on={onlyFav} size={15} />
             <span>我的收藏</span>
-            {load.data && <span className="v4-toggle-n">{load.data.favorites}</span>}
+            {load.data && <span className="v4-toggle-n"><Roll value={load.data.favorites} /></span>}
           </button>
           <SearchBox key={cleared} label="搜索资源" placeholder="搜索标题、内容、标签" value={q} onSearch={v => set('q', v)} />
           <Link className="v4-btn-s primary" to={type === 'skill' ? '/v4/share/new?type=skill' : '/v4/share/new'}>
@@ -107,7 +106,7 @@ export default function Share() {
                     resource={r}
                     paint={paints.get(r.id)!}
                     onFavorite={on => onFavorite(r.id, on)}
-                    onOpen={item => setOpenId(item.id)}
+                    onOpen={setOpened}
                   />
                 ))}
               </Masonry>
@@ -116,7 +115,7 @@ export default function Share() {
           )}
         </Loaded>
       </Band>
-      {openId && <DetailModal id={openId} onClose={() => setOpenId(null)} onSync={syncFromModal} />}
+      {opened && <DetailModal key={opened.id} resource={opened} onClose={() => setOpened(null)} onSync={syncFromModal} />}
     </>
   );
 }

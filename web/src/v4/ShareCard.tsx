@@ -5,6 +5,7 @@ import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 're
 import { Link } from 'react-router-dom';
 import { type Paint, recordGithub, type ResourceSummary, type ResourceType, setFavorite, sizeText, takeResource, TYPE_TEXT } from './api';
 import { coverText, EXCERPT, parseGithubUrl, promptStyleOf } from './cover';
+import { Bookmark } from './motion';
 import { useAct } from './session';
 
 const CopyIco = () => (
@@ -55,12 +56,6 @@ const SkillLayers = ({ github }: { github: boolean }) => (
     <SkillGhost github={github} />
   </>
 );
-const BookmarkIco = ({ filled }: { filled: boolean }) => (
-  <svg viewBox="0 0 24 24" width="14" height="14" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-    <path d="M6 3h12v18l-6-4.5L6 21z" />
-  </svg>
-);
-
 /** 把 {{变量}} 渲染成不跨行折断的轻胶囊 */
 function renderPromptText(text: string): ReactNode {
   const parts = text.split(/(\{\{[^}]+\}\})/g);
@@ -80,6 +75,8 @@ export default function ShareCard({ resource: r, paint, onFavorite, onOpen }: {
   const text = coverText(r);
   const style = promptStyleOf(text);
   const { busy: favBusy, act: favAct } = useAct();
+  /** 刚点的那一下：图标先变，存好或失败后以真的为准 */
+  const [want, setWant] = useState<boolean | null>(null);
   const { busy: takeBusy, act: takeAct } = useAct();
   const [count, setCount] = useState(r.useCount);
   const [done, setDone] = useState(false);
@@ -116,7 +113,7 @@ export default function ShareCard({ resource: r, paint, onFavorite, onOpen }: {
   const skillOrigin = gh ? `${gh.display} · GitHub` : r.packageName ? `${r.packageName}${r.packageSize ? ` · ${sizeText(r.packageSize)}` : ''}` : 'ZIP 压缩包';
 
   return (
-    <article className={`v4-tile${isSkill ? ' is-skill' : ''}${r.favorited ? ' kept' : ''}`} data-paint={paint}>
+    <article className={`v4-tile${isSkill ? ' is-skill' : ''}${r.favorited ? ' kept' : ''}`} data-paint={paint} data-id={r.id}>
       {isSkill && <SkillLayers github={Boolean(gh)} />}
 
       <div className="v4-tile-head">
@@ -128,9 +125,9 @@ export default function ShareCard({ resource: r, paint, onFavorite, onOpen }: {
           aria-pressed={r.favorited}
           aria-label={`收藏「${r.title}」`}
           title={r.favorited ? '取消收藏' : '收藏'}
-          onClick={() => void favAct(async () => { await setFavorite(r.id, !r.favorited); onFavorite(!r.favorited); })}
+          onClick={() => { setWant(!r.favorited); void favAct(async () => { await setFavorite(r.id, !r.favorited); onFavorite(!r.favorited); }).finally(() => setWant(null)); }}
         >
-          <BookmarkIco filled={r.favorited} />
+          <Bookmark on={want ?? r.favorited} />
         </button>
       </div>
 
