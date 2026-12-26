@@ -94,34 +94,34 @@ export function checkDemoOutput(raw: Body): CheckResult {
   switch (kind as DemoKind) {
     case 'compare':
       if (items.length < 2 || items.length > 3) return null;
-      if (items.some(i => !inRange(i.label, 1, 12) || !inRange(i.text, 2, 46))) return null;
-      if (!inRange(result, 2, 48)) return null;
+      if (items.some(i => !inRange(i.label, 1, 16) || !inRange(i.text, 2, 64))) return null;
+      if (!inRange(result, 2, 64)) return null;
       break;
     case 'before_after':
       if (items.length !== 2) return null;
-      if (items.some(i => i.label !== '' || !inRange(i.text, 2, 46))) return null;
-      if (result !== '' && !inRange(result, 2, 48)) return null;
+      if (items.some(i => i.label !== '' || !inRange(i.text, 2, 64))) return null;
+      if (result !== '' && !inRange(result, 2, 64)) return null;
       break;
     case 'steps':
       if (items.length < 2 || items.length > 3) return null;
-      if (items.some(i => !inRange(i.label, 1, 14) || !inRange(i.text, 2, 46))) return null;
-      if (!inRange(result, 2, 48)) return null;
+      if (items.some(i => !inRange(i.label, 1, 16) || !inRange(i.text, 2, 64))) return null;
+      if (!inRange(result, 2, 64)) return null;
       break;
     case 'clarify':
       if (items.length < 1 || items.length > 3) return null;
-      if (items.some(i => !inRange(i.label, 0, 12) || !inRange(i.text, 2, 46))) return null;
+      if (items.some(i => !inRange(i.label, 0, 16) || !inRange(i.text, 2, 64))) return null;
       // 澄清类必须停在提问这一步，不允许抢跑给出最终方案
       if (result !== '') return null;
       break;
     case 'insights':
       if (items.length < 2 || items.length > 3) return null;
-      if (items.some(i => !inRange(i.label, 1, 12) || !inRange(i.text, 2, 46))) return null;
-      if (result !== '' && !inRange(result, 2, 48)) return null;
+      if (items.some(i => !inRange(i.label, 1, 16) || !inRange(i.text, 2, 64))) return null;
+      if (result !== '' && !inRange(result, 2, 64)) return null;
       break;
     case 'dialogue':
       if (items.length !== 1) return null;
-      if (items[0].label !== '' || !inRange(items[0].text, 2, 96)) return null;
-      if (result !== '' && !inRange(result, 2, 48)) return null;
+      if (items[0].label !== '' || !inRange(items[0].text, 2, 120)) return null;
+      if (result !== '' && !inRange(result, 2, 64)) return null;
       break;
   }
 
@@ -140,12 +140,14 @@ export function checkDemoOutput(raw: Body): CheckResult {
 export function demoPrompt(input: Body): string {
   const type = str(input.type) === 'skill' ? 'Skill' : 'Prompt';
   const title = str(input.title);
+  const summary = str(input.summary).slice(0, 600);
   const content = str(input.content).slice(0, MAX_SOURCE_READ);
   const context = str(input.demoContext).slice(0, MAX_CONTEXT);
   const files = Array.isArray(input.files) ? input.files.filter((x): x is string => typeof x === 'string').slice(0, 20) : [];
 
   const blocks = [
     ...(title ? [data('标题', title)] : []),
+    ...(summary ? [data('简介', summary)] : []),
     ...(content ? [data(type === 'Skill' ? '使用说明' : 'Prompt 正文', content)] : []),
     ...(context ? [data('SKILL.md 摘录', context)] : []),
     ...(files.length ? [data('包内文件列表', files.join('\n'))] : []),

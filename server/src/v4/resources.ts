@@ -222,13 +222,13 @@ type VersionRow = {
   demo_ai: { executor: string; model: string; at: string; wanted: string; handover: string } | null;
   package_name: string | null; package_size: number | null; package_sha256: string | null; package_files: string[] | null; has_image: boolean; github_url: string | null;
 };
-const toVersion = (resourceId: string, v: VersionRow) => ({
+const toVersion = (resourceId: string, v: VersionRow, summary = '') => ({
   no: v.no, content: v.content, exampleInput: v.example_input, exampleOutput: v.example_output, changelog: v.changelog, createdAt: v.created_at,
   exampleImage: v.has_image ? imagePath(resourceId, v.no) : null, ai: v.ai,
   demoSpec: v.demo_status === 'hidden' ? null : v.demo_spec,
   demoStatus: v.demo_status,
   demoRunning: v.demo_running,
-  canGenerateDemo: Boolean(v.content.trim() || v.has_demo_context),
+  canGenerateDemo: Boolean(v.content.trim() || summary.trim() || v.has_demo_context),
   demoAi: v.demo_status === 'hidden' ? null : v.demo_ai,
   package: v.package_name ? { name: v.package_name, size: v.package_size, sha256: v.package_sha256, files: v.package_files } : null,
   githubUrl: v.github_url,
@@ -252,7 +252,7 @@ export async function getResource(pool: pg.Pool, m: Member, id: string) {
     collected: await collectedOf(pool, id),
     tagsAi: await tagsAiOf(pool, id),
     help: await helpOf(pool, m, id),
-    version: toVersion(id, current.rows[0]),
+    version: toVersion(id, current.rows[0], rows[0].summary),
     versions: versions.rows,
   };
 }
